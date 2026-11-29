@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -31,6 +32,7 @@ namespace MiningSimulator.Ores
         public bool LegacyAllowed => document.legacyAllowed;
         public string LastError { get; private set; }
         private bool recovered;
+        private Task<string> pendingWrite;
 
         public GameSaveStore(string path)
         {
@@ -107,28 +109,64 @@ namespace MiningSimulator.Ores
             }
             if (any) { Writable = false; LastError = "No valid save or backup. Original files preserved; writing blocked."; }
         }
+        internal void FlushInBackground()
+        {
+            CompleteWrite(false);
+            if (!Writable || !Dirty || pendingWrite != null) return;
+            // Entries are replaced, never mutated after insertion.
+            var snapshot = new Document
+            {
+                version = document.version, legacyAllowed = document.legacyAllowed,
+                sections = new List<Entry>(document.sections)
+            };
+            bool preserveBackup = recovered;
+            pendingWrite = Task.Run(() => WriteSnapshot(snapshot, preserveBackup));
+            Dirty = false;
+        }
+
+        private void CompleteWrite(bool wait)
+        {
+            if (pendingWrite == null || (!wait && !pendingWrite.IsCompleted)) return;
+            string error = pendingWrite.GetAwaiter().GetResult();
+            pendingWrite = null;
+            LastError = error;
+            if (error == null) recovered = false;
+            else Dirty = true;
+        }
+
         public bool Flush()
         {
+            CompleteWrite(true);
             if (!Writable) return false;
             if (!Dirty) return true;
+            LastError = WriteSnapshot(document, recovered);
+            if (LastError != null) return false;
+            recovered = false;
+            Dirty = false;
+            return true;
+        }
+
+        private string WriteSnapshot(Document snapshot, bool preserveBackup)
+        {
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
-                string payload = JsonUtility.ToJson(document);
+                string payload = JsonUtility.ToJson(snapshot);
                 byte[] bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Envelope { payload = payload, checksum = Digest(payload) }, true));
                 using (var stream = new FileStream(Path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
                 { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (File.Exists(Path)) File.Replace(Path + ".tmp", Path, recovered ? null : Path + ".bak");
+                if (File.Exists(Path)) File.Replace(Path + ".tmp", Path, preserveBackup ? null : Path + ".bak");
                 else File.Move(Path + ".tmp", Path);
-                recovered = false; Dirty = false; LastError = null;
-                return true;
+                return null;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
-            { LastError = ex.Message; return false; }
+            { return ex.Message; }
         }
+
         /// <summary>Only called by explicit New Game/reset. Archive all old files before replacing them.</summary>
         public bool Reset()
         {
+            CompleteWrite(true);
             try
             {
                 string suffix = ".reset-" + Guid.NewGuid().ToString("N");
@@ -192,6 +230,10 @@ namespace MiningSimulator.Ores
         public static void DeleteKey(string key) { if(SuppressWrites)return; if (UseFiles) Store.Delete(key); else PlayerPrefs.DeleteKey(key); }
         // Existing callers request persistence; the host coalesces writes, rather than blocking each transaction.
         public static void Save() { if(SuppressWrites)return; if (!UseFiles) PlayerPrefs.Save(); }
+        internal static void FlushInBackground()
+        {
+            if (!SuppressWrites) ExistingStore?.FlushInBackground();
+        }
         public static bool Flush() => SuppressWrites || ExistingStore == null || ExistingStore.Flush();
         public static bool ResetAll() => !UseFiles || Store.Reset();
     }

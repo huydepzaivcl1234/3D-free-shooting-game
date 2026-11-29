@@ -14,7 +14,7 @@ namespace GameData.Player.Script
         private MiningAudioManager bombAudio;
         private readonly List<CharacterHealth> bombVictims = new();
 
-        private void RecordBombHit(CharacterHealth victim)
+        private void RecordBombHit(Vector3 point)
         {
             if (bombApplyingDamage || !health || health.Health <= 0 || Level(SurvivorUpgradeId.LegendaryBomb) <= 0)
                 return;
@@ -23,7 +23,7 @@ namespace GameData.Player.Script
             if (bombHits < required)
                 bombHits++;
 
-            bombAim = victim.transform.position;
+            bombAim = point;
         }
 
         private void TickBomb(float dt)
@@ -93,6 +93,18 @@ namespace GameData.Player.Script
                     if (repeat > 0 && victim.IsTargetable)
                         victim.DealDamageWithTrueBonus(RepeatedAbilityDamage(damage, repeat), rule.damageType,
                             gameObject, 0, abilityProc: true);
+                }
+                var native = NativeHordeRuntime.ActiveRun;
+                if (native)
+                {
+                    float damage = rule.damage.At(level);
+                    float radius = Mathf.Max(.01f, rule.radius);
+                    float healthFraction = rule.enemyMaxHealthPercent * .01f;
+                    native.DamageArea(bombLanding, radius, damage, rule.damageType, gameObject,
+                        abilityProc: true, targetMaxHealthFraction: healthFraction);
+                    if (repeat > 0)
+                        native.DamageArea(bombLanding, radius, RepeatedAbilityDamage(damage, repeat), rule.damageType,
+                            gameObject, abilityProc: true, targetMaxHealthFraction: healthFraction * .1f);
                 }
             }
             finally

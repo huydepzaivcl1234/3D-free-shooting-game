@@ -1,0 +1,1064 @@
+using System;
+using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using Unity.Profiling;
+using UnityEngine;
+
+namespace MiningSimulator.Ores
+{
+    internal sealed partial class HordeDataWorld : IDisposable
+    {
+        private const float GridSize = 1f;
+        private static readonly ProfilerMarker GridMarker = new("Horde.NativeGrid");
+        private static readonly ProfilerMarker MotionMarker = new("Horde.NativeSimulation");
+        public readonly HordeSpeciesData Species;
+        private struct Status
+        {
+            public float burnTime, burnDamage, burnInterval, nextBurn, slowTime, slowMultiplier, damageTaken, shockTime, hitFlash;
+        }
+
+        private NativeArray<Status> statuses;
+        private NativeList<EnemyHandle> burnTicks;
+        private readonly GameObject[] burnSources;
+        internal NativeArray<float3> positions;
+        internal NativeArray<float3> nextPositions;
+        internal NativeArray<float3> knockback;
+        internal NativeArray<float> verticalVelocities;
+        internal NativeArray<float> yaw;
+        internal NativeArray<float> currentHPs;
+        internal NativeArray<float> maxHPs;
+        internal NativeArray<float> damages;
+        internal NativeArray<float> armor;
+        internal NativeArray<float> resistance;
+        internal NativeArray<float> attackCooldowns;
+        internal NativeArray<float> animTimers;
+        internal NativeArray<byte> animStates;
+        internal NativeArray<byte> affiliations;
+        internal NativeArray<EnemyHandle> handles;
+        private NativeArray<EnemyHandle> attackTargets;
+        internal NativeArray<HordeGpuInstance> gpu;
+        internal NativeParallelMultiHashMap<int2, int> cells;
+        private NativeArray<int> generations, denseByHandle, freeHandles;
+        private readonly NativeList<int> allies;
+        private NativeList<AttackEvent> attackEvents;
+        private readonly HordeIndirectBatch[] renderers;
+        private readonly HordeSpeciesData[] species;
+        private readonly Dictionary<MonsterRewardData, int> speciesIndices = new();
+        internal NativeArray<SpeciesParams> tuning;
+        internal NativeArray<int> speciesIds;
+        private NativeArray<int> levels;
+        private NativeArray<byte> summons;
+        private NativeArray<StageEnemyVariant> variants;
+        private NativeArray<byte> isEliteFlags;
+        public int SummonCount { get; private set; }
+        internal NativeArray<float> scales;
+        private NativeArray<HordeGpuInstance> renderScratch;
+        private NativeArray<int> speciesActiveCounts;
+        private NativeArray<float> speedMultipliers, movementDebt;
+        private NativeArray<byte> climbing, holdsRangedPosition;
+        private int nextUnused;
+        private static int spawnGeneration;
+        internal float MaximumRadius { get; private set; }
+        internal float EliteStats { get; set; } = 1.35f;
+        internal float EliteSize { get; set; } = 1.35f;
+
+        internal struct SpeciesParams
+        {
+            public float speed, climb, height, radius, maxStackHeight, separationStrength, modelScale, range, hitHeight, hitMoment,
+                attackDuration, attackDelay, moveDuration;
+            public int moveFrames, attackFrames;
+            public float3 cullCenter;
+            public float cullRadius;
+            public bool flies, golem, ranged;
+            public float barHeight;
+        }
+        private float2 playableMin = new(float.NegativeInfinity), playableMax = new(float.PositiveInfinity);
+        private HordeEnvironmentGrid spawnEnvironment;
+
+        internal void ConfigurePerimeter(HordeEnvironmentGrid environment, Vector2 min, Vector2 max)
+        {
+            spawnEnvironment = environment;
+            playableMin = new float2(min.x, min.y);
+            playableMax = new float2(max.x, max.y);
+        }
+
+        private int freeCount;
+        private bool dirty = true;
+        public int Count { get; private set; }
+        public int HostileCount { get; private set; }
+        public int Capacity => positions.Length;
+        internal GameData.Player.Script.SurvivorAutoCombat ImpactAudio { get; set; }
+        public event Action<EnemyHandle, Vector3, float, GameObject, HordeSpeciesData, int, StageEnemyVariant> Defeated;
+        internal static event Action<Vector3, float, GameObject, bool> HostileDamaged;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetDamageObservers() => HostileDamaged = null;
+
+        public HordeDataWorld(HordeSpeciesData defaultSpecies, int capacity, HordeSpeciesData[] roster = null)
+        {
+            Species = defaultSpecies;
+            var lineup = new List<HordeSpeciesData> { defaultSpecies };
+            speciesIndices.Add(defaultSpecies.rewards, 0);
+            if (roster != null)
+                foreach (var entry in roster)
+                    if (entry && entry.rewards && entry.vat && speciesIndices.TryAdd(entry.rewards, lineup.Count))
+                        lineup.Add(entry);
+            species = lineup.ToArray();
+            renderers = new HordeIndirectBatch[species.Length];
+            speciesActiveCounts = new NativeArray<int>(species.Length, Allocator.Persistent);
+            speedMultipliers = new NativeArray<float>(capacity, Allocator.Persistent);
+            climbing = new NativeArray<byte>(capacity, Allocator.Persistent);
+            holdsRangedPosition = new NativeArray<byte>(capacity, Allocator.Persistent);
+            InitializeVisibility(capacity, species.Length);
+            InitializeContactWarnings(capacity);
+            tuning = new NativeArray<SpeciesParams>(species.Length, Allocator.Persistent);
+            speciesIds = new NativeArray<int>(capacity, Allocator.Persistent);
+            scales = new NativeArray<float>(capacity, Allocator.Persistent);
+            levels = new NativeArray<int>(capacity, Allocator.Persistent);
+            summons = new NativeArray<byte>(capacity, Allocator.Persistent);
+            variants = new NativeArray<StageEnemyVariant>(capacity, Allocator.Persistent);
+            isEliteFlags = new NativeArray<byte>(capacity, Allocator.Persistent);
+            renderScratch = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+            for (int id = 0; id < species.Length; id++)
+            {
+                var data = species[id];
+                var combat = data.rewards.combat;
+                var vat = data.vat;
+                bool ranged = combat.projectile || data.rewards is PotionMonsterData or BreadMonsterData;
+                renderers[id] = new HordeIndirectBatch(vat.mesh, capacity, vat.albedo, Color.white, vat, cutoff: data.flies ? .15f : 0f);
+                tuning[id] = new SpeciesParams
+                {
+                    speed = data.moveSpeed, climb = data.climbSpeed, height = data.height, radius = data.radius,
+                    maxStackHeight = data.maxStackHeight, separationStrength = data.separationStrength, modelScale = data.modelScale, flies = data.flies,
+                    golem = data.rewards is GolemData or ForestGolemData,
+                    ranged = ranged,
+                    barHeight = math.max(data.height, vat.mesh.bounds.max.y * data.modelScale),
+                    range = ranged ? combat.rangedRange : combat.attackRange,
+                    hitHeight = ranged ? combat.rangedRange : combat.hitHeight,
+                    hitMoment = data.flies ? 0f : math.saturate(ranged ? combat.releaseMoment : combat.hitMoment),
+                    attackDuration = data.flies ? .05f : math.max(.05f, vat.attackDuration / combat.SafeAttackSpeed),
+                    attackDelay = combat.attackCooldown / combat.SafeAttackSpeed, moveDuration = vat.moveDuration,
+                    moveFrames = vat.moveFrames, attackFrames = vat.attackFrames,
+                    cullCenter = vat.mesh.bounds.center, cullRadius = math.length((float3)vat.mesh.bounds.extents)
+                };
+                MaximumRadius = math.max(MaximumRadius, data.radius);
+            }
+            statuses = new NativeArray<Status>(capacity, Allocator.Persistent);
+            burnTicks = new NativeList<EnemyHandle>(capacity, Allocator.Persistent);
+            burnSources = new GameObject[capacity];
+            positions = new NativeArray<float3>(capacity, Allocator.Persistent);
+            nextPositions = new NativeArray<float3>(capacity, Allocator.Persistent);
+            knockback = new NativeArray<float3>(capacity, Allocator.Persistent);
+            verticalVelocities = new NativeArray<float>(capacity, Allocator.Persistent);
+            yaw = new NativeArray<float>(capacity, Allocator.Persistent);
+            currentHPs = new NativeArray<float>(capacity, Allocator.Persistent);
+            maxHPs = new NativeArray<float>(capacity, Allocator.Persistent);
+            damages = new NativeArray<float>(capacity, Allocator.Persistent);
+            armor = new NativeArray<float>(capacity, Allocator.Persistent);
+            resistance = new NativeArray<float>(capacity, Allocator.Persistent);
+            InitializeHealthBars(capacity);
+            attackCooldowns = new NativeArray<float>(capacity, Allocator.Persistent);
+            animTimers = new NativeArray<float>(capacity, Allocator.Persistent);
+            animStates = new NativeArray<byte>(capacity, Allocator.Persistent);
+            affiliations = new NativeArray<byte>(capacity, Allocator.Persistent);
+            handles = new NativeArray<EnemyHandle>(capacity, Allocator.Persistent);
+            attackTargets = new NativeArray<EnemyHandle>(capacity, Allocator.Persistent);
+            gpu = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+            generations = new NativeArray<int>(capacity, Allocator.Persistent);
+            denseByHandle = new NativeArray<int>(capacity, Allocator.Persistent);
+            freeHandles = new NativeArray<int>(capacity, Allocator.Persistent);
+            cells = new NativeParallelMultiHashMap<int2, int>(capacity, Allocator.Persistent);
+            allies = new NativeList<int>(capacity, Allocator.Persistent);
+            attackEvents = new NativeList<AttackEvent>(capacity, Allocator.Persistent);
+        }
+
+        public EnemyHandle Spawn(Vector3 point, bool ally = false, float inherit = 1f, float bonus = 0f,
+            HordeSpeciesData data = null, float size = 1f, int level = 1, float healthFactor = 1f, float damageFactor = 1f, bool summon = false, float yRotation = 0f, float speedMultiplier = 1f, StageEnemyVariant variant = StageEnemyVariant.Normal)
+        {
+            int speciesId = 0;
+            if (data && !speciesIndices.TryGetValue(data.rewards, out speciesId)) return default;
+            if (Count >= Capacity) return default;
+            int id = freeCount > 0 ? freeHandles[--freeCount] : nextUnused++;
+            int version = unchecked(++spawnGeneration);
+            if (version == 0) version = unchecked(++spawnGeneration);
+            generations[id] = version;
+            speciesActiveCounts[speciesId]++;
+            int i = Count++;
+            if (!ally) HostileCount++;
+            summons[i] = summon ? (byte)1 : (byte)0;
+            variants[i] = variant;
+            isEliteFlags[i] = variant != StageEnemyVariant.Normal && !ally ? (byte)1 : (byte)0;
+            if (summon) SummonCount++;
+            var rewards = species[speciesId].rewards;
+            speciesIds[i] = speciesId;
+            levels[i] = level;
+            scales[i] = size;
+            MaximumRadius = math.max(MaximumRadius, tuning[speciesId].radius * size);
+            var handle = new EnemyHandle(id, version);
+            handles[i] = handle;
+            statuses[i] = default;
+            burnSources[i] = null;
+            attackTargets[i] = default;
+            holdsRangedPosition[i] = 0;
+            denseByHandle[id] = i;
+            var spawnXZ = new float2(point.x, point.z);
+            float2 clamped = math.clamp(spawnXZ, playableMin + 1.5f, playableMax - 1.5f);
+            if (spawnEnvironment.groundHeights.IsCreated)
+            {
+                bool shifted = math.any(clamped != spawnXZ);
+                point.x = clamped.x;
+                point.z = clamped.y;
+                float ground = spawnEnvironment.Ground(point);
+                if (math.isfinite(ground) && (shifted || point.y < ground))
+                    point.y = ground + (tuning[speciesId].flies ? .45f : .035f);
+            }
+            positions[i] = point;
+            float elite = isEliteFlags[i] != 0 ? EliteStats : 1f;
+            currentHPs[i] = maxHPs[i] = math.max(1f, rewards.combat.maxHealth * healthFactor * inherit * elite + bonus);
+            float baseDamage = rewards is BreadMonsterData bread ? bread.AttackDamageAtLevel(level) : rewards.combat.damage;
+            damages[i] = baseDamage * damageFactor * inherit * elite + bonus;
+            armor[i] = CombatDamage.NonNegative(species[speciesId].startingArmor) * inherit * elite + bonus;
+            resistance[i] = CombatDamage.NonNegative(species[speciesId].startingMagicResistance) * inherit * elite + bonus;
+            barSlots[id] = -1;
+            if (isEliteFlags[i] != 0) TrackBarDamage(id, 1f);
+            verticalVelocities[i] = attackCooldowns[i] = movementDebt[i] = 0f;
+            yaw[i] = yRotation;
+            animTimers[i] = (math.hash(new uint2((uint)id, (uint)version)) & 0xffffu) * (1f / 65536f);
+            speedMultipliers[i] = math.max(0f, speedMultiplier);
+            climbing[i] = 0;
+            isVisible[i] = 1;
+            knockback[i] = float3.zero;
+            animStates[i] = 0;
+            affiliations[i] = ally ? (byte)1 : (byte)0;
+            gpu[i] = Pose(point, yRotation, (int)(animTimers[i] * tuning[speciesId].moveFrames), ally, size * tuning[speciesId].modelScale, isEliteFlags[i] != 0);
+            dirty = true;
+            return handle;
+        }
+
+        internal int Resolve(EnemyHandle handle)
+        {
+            if (handle.generation == 0 || (uint)handle.index >= (uint)nextUnused ||
+                generations[handle.index] != handle.generation) return -1;
+            int dense = denseByHandle[handle.index];
+            return (uint)dense < (uint)Count && handles[dense] == handle ? dense : -1;
+        }
+
+        internal int ActiveCountFor(HordeSpeciesData data) =>
+            data && speciesIndices.TryGetValue(data.rewards, out int id) ? speciesActiveCounts[id] : 0;
+
+        internal bool Despawn(EnemyHandle handle)
+        {
+            int slot = Resolve(handle);
+            if (slot < 0) return false;
+            Remove(slot, handle);
+            return true;
+        }
+
+        internal int RecycleOutOfRange(float3 playerPosition, float radius)
+        {
+            int removed = 0;
+            float radiusSq = radius * radius;
+            for (int i = Count - 1; i >= 0; i--)
+            {
+                if (affiliations[i] != 0 || summons[i] != 0 ||
+                    variants[i] is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss ||
+                    math.distancesq(playerPosition.xz, positions[i].xz) <= radiusSq) continue;
+                Remove(i, handles[i]);
+                removed++;
+            }
+            return removed;
+        }
+
+        internal void Clear()
+        {
+            Count = HostileCount = SummonCount = nextUnused = freeCount = 0;
+            for (int i = 0; i < speciesActiveCounts.Length; i++) speciesActiveCounts[i] = 0;
+            attackEvents.Clear();
+            burnTicks.Clear();
+            damagedBars.Clear();
+            VisibleCount = 0;
+            dirty = true;
+        }
+
+        public float Damage(EnemyHandle target, float amount, CombatDamageType type, GameObject source, float3 impulse, int critTier = 0, bool abilityProc = false)
+        {
+            int dense = Resolve(target);
+            if (dense < 0) return 0f;
+            var def = species[speciesIds[dense]];
+            int level = levels[dense];
+            var attackerStats = affiliations[dense] == 0 ? CombatDamage.AttackerStats(source) : null;
+            amount *= CombatDamage.OutgoingMultiplier(attackerStats, isEliteFlags[dense] != 0);
+            float dealt = math.min(currentHPs[dense],
+                CombatDamage.Resolve(amount * (1f + (statuses[dense].slowTime > 0f ? statuses[dense].damageTaken : 0f)),
+                    type, armor[dense], resistance[dense], 100f));
+            if (dealt <= 0f) return 0f;
+            CombatDamage.ApplyBlessingLeech(attackerStats, dealt);
+            var popup = FloatingDamagePoolManager.Instance;
+            if (popup && popup.CanPresent && affiliations[dense] == 0)
+                popup.SpawnDamage(HitCenter(dense) + new float3(0f, tuning[speciesIds[dense]].height * .55f, 0f),
+                    dealt, type, critTier);
+            if (source && affiliations[dense] == 0 && ImpactAudio)
+                ImpactAudio.PlayHordeImpact(HitCenter(dense));
+            knockback[dense] += impulse;
+            var hitStatus = statuses[dense];
+            hitStatus.hitFlash = .1f;
+            statuses[dense] = hitStatus;
+            float previous = currentHPs[dense];
+            currentHPs[dense] = previous - dealt;
+            Vector3 point = positions[dense];
+            bool hostile = affiliations[dense] == 0;
+            if (currentHPs[dense] > 0f)
+                TrackBarDamage(target.index, previous / maxHPs[dense]);
+            else
+            {
+                float facing = yaw[dense];
+                var variant = variants[dense];
+                Remove(dense, target);
+                if (hostile) Defeated?.Invoke(target, point, facing, source, def, level, variant);
+            }
+            if (hostile && source) HostileDamaged?.Invoke(point, dealt, source, abilityProc);
+            return dealt;
+        }
+
+        private void Remove(int dense, EnemyHandle target)
+        {
+            RemoveHealthBar(target.index);
+            if (affiliations[dense] == 0) HostileCount--;
+            if (summons[dense] != 0) SummonCount--;
+            speciesActiveCounts[speciesIds[dense]]--;
+            int last = --Count;
+            if (dense != last)
+            {
+                positions[dense] = positions[last];
+                statuses[dense] = statuses[last];
+                burnSources[dense] = burnSources[last];
+                knockback[dense] = knockback[last];
+                verticalVelocities[dense] = verticalVelocities[last];
+                yaw[dense] = yaw[last];
+                currentHPs[dense] = currentHPs[last];
+                maxHPs[dense] = maxHPs[last];
+                damages[dense] = damages[last];
+                armor[dense] = armor[last];
+                resistance[dense] = resistance[last];
+                attackCooldowns[dense] = attackCooldowns[last];
+                animTimers[dense] = animTimers[last];
+                animStates[dense] = animStates[last];
+                affiliations[dense] = affiliations[last];
+                handles[dense] = handles[last];
+                attackTargets[dense] = attackTargets[last];
+                holdsRangedPosition[dense] = holdsRangedPosition[last];
+                gpu[dense] = gpu[last];
+                speciesIds[dense] = speciesIds[last];
+                levels[dense] = levels[last];
+                summons[dense] = summons[last];
+                variants[dense] = variants[last];
+                isEliteFlags[dense] = isEliteFlags[last];
+                scales[dense] = scales[last];
+                speedMultipliers[dense] = speedMultipliers[last];
+                climbing[dense] = climbing[last];
+                movementDebt[dense] = movementDebt[last];
+                isVisible[dense] = isVisible[last];
+                denseByHandle[handles[dense].index] = dense;
+            }
+            burnSources[last] = null;
+            isEliteFlags[last] = 0;
+            denseByHandle[target.index] = -1;
+            generations[target.index] = unchecked(generations[target.index] + 1);
+            freeHandles[freeCount++] = target.index;
+            dirty = true;
+        }
+
+        internal void ApplyStatus(EnemyHandle target, ProjectileManager.Impact effect, GameObject source)
+        {
+            int i = Resolve(target);
+            if (i < 0) return;
+            var status = statuses[i];
+            if (effect.burnDuration > 0f)
+            {
+                status.burnTime = effect.burnDuration;
+                status.burnDamage = effect.burnDamage + effect.burnMaxHealth * maxHPs[i];
+                status.burnInterval = math.max(.1f, effect.burnInterval);
+                if (status.nextBurn <= 0f) status.nextBurn = status.burnInterval;
+                burnSources[i] = source;
+            }
+            if (effect.slowDuration > 0f)
+            {
+                status.slowTime = effect.slowDuration;
+                status.slowMultiplier = math.saturate(effect.slowMultiplier);
+                status.damageTaken = effect.damageTaken;
+            }
+            statuses[i] = status;
+        }
+
+        internal EnemyHandle FindBounceTarget(float3 point, float range, FixedList512Bytes<EnemyHandle> history, float3 origin = default, float attackRange = 0f)
+        {
+            if (range <= 0f) return default;
+            EnsureGrid();
+            float nearest = range * range;
+            EnemyHandle best = default;
+            var min = Cell(point - range);
+            var max = Cell(point + range);
+            if (range > 16f || (max.x - min.x + 1) * (max.y - min.y + 1) > Count)
+            {
+                for (int i = 0; i < Count; i++) Consider(i);
+            }
+            else
+            {
+                for (int z = min.y; z <= max.y; z++)
+                    for (int x = min.x; x <= max.x; x++)
+                        if (cells.TryGetFirstValue(new int2(x, z), out int i, out var iterator))
+                            do { Consider(i); } while (cells.TryGetNextValue(out i, ref iterator));
+            }
+            return best;
+
+            void Consider(int i)
+            {
+                if (affiliations[i] != 0 || (attackRange > 0f && math.distancesq(origin, positions[i]) > attackRange * attackRange)) return;
+                float distance = math.distancesq(point, positions[i]);
+                if (distance >= nearest || history.Contains(handles[i])) return;
+                nearest = distance;
+                best = handles[i];
+            }
+        }
+
+        internal void EnsureGrid()
+        {
+            if (!dirty) return;
+            using var measured = GridMarker.Auto();
+            cells.Clear();
+            allies.Clear();
+            new BuildGrid { positions = positions, cells = cells, affiliations = affiliations, allies = allies, count = Count }
+                .Schedule().Complete();
+            dirty = false;
+        }
+
+        public EnemyHandle GetNearestEnemy(Vector3 center, float range)
+        {
+            EnsureGrid();
+            return Nearest(center, range, 0, positions, handles, affiliations, cells, Count);
+        }
+
+        public void QuerySphere(Vector3 center, float radius, List<EnemyHandle> results, bool planar = false)
+        {
+            results.Clear();
+            if (!float.IsFinite(radius) || radius < 0f) return;
+            EnsureGrid();
+            float3 point = center;
+            float r2 = radius * radius;
+            if (radius > 32f)
+            {
+                for (int i = 0; i < Count; i++)
+                    if (affiliations[i] == 0 && DistanceSquared(point, positions[i], planar) <= r2) results.Add(handles[i]);
+                return;
+            }
+            int2 min = Cell(point - radius), max = Cell(point + radius);
+            for (int z = min.y; z <= max.y; z++)
+                for (int x = min.x; x <= max.x; x++)
+                    if (cells.TryGetFirstValue(new int2(x,z), out int i, out var iterator))
+                        do
+                        {
+                            if (affiliations[i] == 0 && DistanceSquared(point, positions[i], planar) <= r2) results.Add(handles[i]);
+                        } while (cells.TryGetNextValue(out i, ref iterator));
+        }
+
+        private static float DistanceSquared(float3 a, float3 b, bool planar) =>
+            planar ? math.distancesq(a.xz, b.xz) : math.distancesq(a, b);
+
+        public void Step(float dt, HordeEnvironmentGrid environment, CharacterHealth player, float3 goal,
+            bool attack, float allyRange, float aggroRange, ProjectileManager projectiles)
+        {
+            if (Count == 0 || dt <= 0f) return;
+            EnsureGrid();
+            bool playerAlive = player && player.IsTargetable;
+            burnTicks.Clear();
+            attackEvents.Clear();
+            using (MotionMarker.Auto())
+            {
+                new HordeSimulationJob
+                {
+                    positions = positions, nextPositions = nextPositions, handles = handles, cells = cells, allies = allies.AsArray(),
+                    height = environment.groundHeights, walls = environment.wallFlags, terrainOrigin = environment.origin,
+                    width = environment.width, depth = environment.depth, affiliations = affiliations, count = Count,
+                    vertical = verticalVelocities, yaw = yaw, knockback = knockback, states = animStates,
+                    timers = animTimers, cooldowns = attackCooldowns, attackTargets = attackTargets,
+                    gpu = gpu, attackEvents = attackEvents.AsParallelWriter(),
+                    statuses = statuses, burnTicks = burnTicks.AsParallelWriter(),
+                    goal = goal, playerAlive = playerAlive, doAttack = attack, dt = dt, maxRadius = MaximumRadius,
+                    playerHurtRadius = playerAlive ? player.ContactHurtRadius : 0f, playableMin = playableMin, playableMax = playableMax,
+                    tuning = tuning, speciesIds = speciesIds, scales = scales, isEliteFlags = isEliteFlags, eliteStats = EliteStats,
+                    allyRange = allyRange, aggroRange = aggroRange, speedMultipliers = speedMultipliers,
+                    climbing = climbing, visibility = isVisible, movementDebt = movementDebt,
+                    holdsRangedPosition = holdsRangedPosition,
+                    canThrottle = visibilityReady && throttleOffscreen, simTick = simTick++
+                }.Schedule(Count, 64).Complete();
+            }
+            (positions, nextPositions) = (nextPositions, positions);
+            dirty = true;
+
+            for (int eventIndex = 0; eventIndex < burnTicks.Length; eventIndex++)
+            {
+                var burned = burnTicks[eventIndex];
+                int index = Resolve(burned);
+                if (index >= 0)
+                {
+                    var source = burnSources[index];
+                    int tier = CombatCritical.RollAbility(source);
+                    Damage(burned, CombatCritical.Scale(statuses[index].burnDamage, CombatCritical.AbilityMultiplier(source), tier),
+                        CombatDamageType.Magic, source, float3.zero, tier);
+                }
+            }
+            for (int eventIndex = 0; eventIndex < attackEvents.Length; eventIndex++)
+            {
+                var strike = attackEvents[eventIndex];
+                int attacker = Resolve(strike.attacker);
+                if (attacker < 0) continue;
+                int speciesId = speciesIds[attacker];
+                var stats = tuning[speciesId];
+                var type = species[speciesId].rewards.attackDamageType;
+                float reach = stats.range * scales[attacker], hitHeight = stats.hitHeight * scales[attacker];
+                var reward = species[speciesId].rewards;
+                if (strike.target.generation == 0 && !stats.ranged && !IsElite(attacker)) continue;
+                if (stats.ranged)
+                {
+                    int victim = Resolve(strike.target);
+                    bool playerTarget = strike.target.generation == 0 && playerAlive && affiliations[attacker] == 0;
+                    if (!playerTarget && victim < 0) continue;
+                    float3 targetPoint = playerTarget ? (float3)player.transform.position : positions[victim];
+                    bool fired = InRange(targetPoint - positions[attacker], reach, hitHeight) &&
+                        projectiles.SpawnThrow(this, attacker, strike.target, playerTarget, reward, levels[attacker], player);
+                    holdsRangedPosition[attacker] = fired ? (byte)1 : (byte)0;
+                    continue;
+                }
+                if (strike.target.generation != 0)
+                {
+                    int victim = Resolve(strike.target);
+                    if (victim >= 0 && InRange(positions[victim] - positions[attacker], reach, hitHeight))
+                        Damage(strike.target, damages[attacker], type, null, float3.zero);
+                }
+                else if (affiliations[attacker] == 0 && playerAlive && InRange((float3)player.transform.position - positions[attacker], reach, hitHeight))
+                    player.DealDamage(damages[attacker], type);
+            }
+        }
+
+        internal int FindHealTarget(int caster, float radius)
+        {
+            EnsureGrid();
+            float3 center = positions[caster];
+            float nearest = radius * radius;
+            int target = caster;
+            var min = Cell(center - radius);
+            var max = Cell(center + radius);
+            for (int z = min.y; z <= max.y; z++)
+                for (int x = min.x; x <= max.x; x++)
+                    if (cells.TryGetFirstValue(new int2(x, z), out int i, out var iterator))
+                        do
+                        {
+                            if (affiliations[i] != affiliations[caster] || currentHPs[i] >= maxHPs[i]) continue;
+                            float distance = math.distancesq(center, positions[i]);
+                            if (distance >= nearest) continue;
+                            nearest = distance;
+                            target = i;
+                        } while (cells.TryGetNextValue(out i, ref iterator));
+            return target;
+        }
+
+        internal float3 HitCenter(int index)
+        {
+            var stats = tuning[speciesIds[index]];
+            return positions[index] + new float3(0f, stats.height * scales[index] * .5f, 0f);
+        }
+
+        internal float3 ProjectileOrigin(int index)
+        {
+            var data = species[speciesIds[index]];
+            float3 local = data.projectileMuzzle;
+            return math.lengthsq(local) > 0f
+                ? positions[index] + math.rotate(quaternion.RotateY(yaw[index]), local * scales[index] * data.modelScale)
+                : HitCenter(index);
+        }
+
+        internal float HitRadius(int index) => tuning[speciesIds[index]].radius * scales[index];
+
+        internal bool IsElite(int index) => isEliteFlags[index] != 0;
+
+        internal MonsterRewardData RewardAt(int speciesId) => species[speciesId].rewards;
+
+        internal void Capture(List<MonsterSpawnZone.SavedMonster> records)
+        {
+            for (int i = 0; i < Count; i++)
+                records.Add(new MonsterSpawnZone.SavedMonster
+                {
+                    prefab = species[speciesIds[i]].prefabName, level = levels[i], summon = summons[i] != 0, kind = affiliations[i] == 0 ? 3 : 4, position = positions[i],
+                    rotation = Quaternion.Euler(0, math.degrees(yaw[i]), 0), scale = Vector3.one * (scales[i] * tuning[speciesIds[i]].modelScale),
+                    directorVariant = variants[i], isElite = isEliteFlags[i] != 0, unifiedEliteStats = true, health = currentHPs[i], maxHealth = maxHPs[i], hasNativeSpeedMultiplier = true, nativeSpeedMultiplier = speedMultipliers[i],
+                    armor = armor[i], resistance = resistance[i], damage = damages[i], cooldown = attackCooldowns[i],
+                    clip = animStates[i], phase = animTimers[i]
+                });
+        }
+
+        internal bool Restore(MonsterSpawnZone.SavedMonster record, HordeSpeciesData data = null)
+        {
+            if (!data)
+                foreach (var entry in species)
+                    if (entry.prefabName == record.prefab || entry.rewards.name == record.prefab) { data = entry; break; }
+            if (!data && record.prefab == "Horde Mushroom") data = Species;
+            if (!data) return false;
+            float size = record.scale.x > 0 ? record.scale.x / math.max(.01f, data.modelScale) : 1f;
+            var variant = record.boss && record.directorVariant == StageEnemyVariant.Normal
+                ? StageEnemyVariant.EliteBoss : record.isElite && record.directorVariant == StageEnemyVariant.Normal
+                    ? StageEnemyVariant.Elite : record.directorVariant;
+            float healthFactor = 1f, damageFactor = 1f;
+            if (!record.unifiedEliteStats && variant != StageEnemyVariant.Normal)
+            {
+                var oldBoss = data.rewards.boss;
+                float oldHealth = variant switch
+                {
+                    StageEnemyVariant.Elite => 3f,
+                    StageEnemyVariant.Miniboss => 5f,
+                    StageEnemyVariant.PortalBoss => 12f,
+                    _ => oldBoss != null ? oldBoss.healthMultiplier : 1f
+                };
+                float oldDamage = variant switch
+                {
+                    StageEnemyVariant.Miniboss => 1.25f,
+                    StageEnemyVariant.PortalBoss => 1.6f,
+                    StageEnemyVariant.EliteBoss => oldBoss != null ? oldBoss.damageMultiplier : 1f,
+                    _ => 1f
+                };
+                size = EliteSize;
+                healthFactor = EliteStats / math.max(.01f, oldHealth);
+                damageFactor = EliteStats / math.max(.01f, oldDamage);
+            }
+            var handle = Spawn(record.position, record.kind == 4, data: data, size: size, level: math.max(1, record.level), summon: record.summon,
+                speedMultiplier: record.hasNativeSpeedMultiplier ? record.nativeSpeedMultiplier : 1f, variant: variant);
+            int i = Resolve(handle);
+            if (i < 0) return false;
+            yaw[i] = math.radians(record.rotation.eulerAngles.y);
+            maxHPs[i] = math.max(1f, record.maxHealth * healthFactor);
+            currentHPs[i] = math.saturate(record.health / math.max(1f, record.maxHealth)) * maxHPs[i];
+            if (currentHPs[i] > 0f && (currentHPs[i] < maxHPs[i] || IsElite(i)))
+                TrackBarDamage(handle.index, currentHPs[i] / maxHPs[i]);
+            armor[i] = record.armor;
+            resistance[i] = record.resistance;
+            damages[i] = record.damage * damageFactor;
+            attackCooldowns[i] = record.cooldown;
+            animStates[i] = record.kind is 3 or 4 ? (byte)record.clip : (byte)0;
+            animTimers[i] = record.kind is 3 or 4 ? record.phase : 0f;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            DisposeHealthBars();
+            attackEvents.Dispose(); allies.Dispose(); cells.Dispose();
+            statuses.Dispose(); burnTicks.Dispose();
+            generations.Dispose(); denseByHandle.Dispose(); freeHandles.Dispose();
+            positions.Dispose();
+            nextPositions.Dispose();
+            knockback.Dispose();
+            verticalVelocities.Dispose();
+            yaw.Dispose();
+            currentHPs.Dispose();
+            maxHPs.Dispose();
+            damages.Dispose();
+            armor.Dispose();
+            resistance.Dispose();
+            attackCooldowns.Dispose();
+            animTimers.Dispose();
+            animStates.Dispose();
+            affiliations.Dispose();
+            handles.Dispose();
+            attackTargets.Dispose();
+            gpu.Dispose();
+            contactWarnings?.Dispose();
+            foreach (var batch in renderers) batch.Dispose();
+            tuning.Dispose(); speciesIds.Dispose(); scales.Dispose(); levels.Dispose(); summons.Dispose(); variants.Dispose(); isEliteFlags.Dispose();
+            speciesActiveCounts.Dispose(); speedMultipliers.Dispose(); climbing.Dispose(); holdsRangedPosition.Dispose(); DisposeVisibility();
+        }
+
+        internal static int2 Cell(float3 position) => (int2)math.floor(position.xz / GridSize);
+
+        private struct AttackEvent { public EnemyHandle attacker, target; }
+
+        [BurstCompile]
+        private struct BuildGrid : IJob
+        {
+            [ReadOnly] public NativeArray<float3> positions;
+            [ReadOnly] public NativeArray<byte> affiliations;
+            public NativeParallelMultiHashMap<int2, int> cells;
+            public NativeList<int> allies;
+            public int count;
+
+            public void Execute()
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    cells.Add(Cell(positions[i]), i);
+                    if (affiliations[i] != 0) allies.AddNoResize(i);
+                }
+            }
+        }
+
+        private static EnemyHandle Nearest(float3 center, float range, byte side, NativeArray<float3> positions,
+            NativeArray<EnemyHandle> handles, NativeArray<byte> affiliations, NativeParallelMultiHashMap<int2,int> cells, int count)
+        {
+            float best = range > 0f ? range * range : float.PositiveInfinity;
+            int result = -1;
+            if (range <= 0f || range > 16f)
+            {
+                // An unlimited search usually finds a nearby target without a full pass.
+                if (range <= 0f)
+                {
+                    int local = FindInGrid(center, 4f, side, positions, affiliations, cells);
+                    if (local >= 0) return handles[local];
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    float distance = math.distancesq(positions[i], center);
+                    if (affiliations[i] != side || distance >= best) continue;
+                    best = distance;
+                    result = i;
+                }
+            }
+            else result = FindInGrid(center, range, side, positions, affiliations, cells);
+            return result < 0 ? default : handles[result];
+        }
+
+        private static int FindInGrid(float3 center, float range, byte side, NativeArray<float3> positions,
+            NativeArray<byte> affiliations, NativeParallelMultiHashMap<int2,int> cells)
+        {
+            int result = -1;
+            float best = range * range;
+            int2 lower = Cell(center - range), upper = Cell(center + range);
+            for (int z = lower.y; z <= upper.y; z++)
+                for (int x = lower.x; x <= upper.x; x++)
+                    if (cells.TryGetFirstValue(new int2(x,z), out int i, out var iterator))
+                        do
+                        {
+                            float d = math.distancesq(center, positions[i]);
+                            if (affiliations[i] != side || d >= best) continue;
+                            best = d;
+                            result = i;
+                        } while (cells.TryGetNextValue(out i, ref iterator));
+            return result;
+        }
+
+        private static bool InRange(float3 offset, float range, float height) =>
+            math.abs(offset.y) <= height && math.lengthsq(offset.xz) <= range * range;
+
+        internal static HordeGpuInstance Pose(float3 p, float angle, float frame, bool ally, float scale = 1f, bool elite = false) => new()
+        {
+            matrix = float4x4.TRS(p, quaternion.RotateY(angle), new float3(scale)),
+            pose = new float4(frame, ally ? 1f : 0f, 0f, elite ? 1f : 0f)
+        };
+
+        [BurstCompile]
+        private struct HordeSimulationJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float3> positions;
+            [ReadOnly] public NativeArray<EnemyHandle> handles;
+            [ReadOnly] public NativeArray<float> height;
+            [ReadOnly] public NativeArray<byte> affiliations, walls;
+            [ReadOnly] public NativeArray<int> allies;
+            [ReadOnly] public NativeParallelMultiHashMap<int2,int> cells;
+            [WriteOnly] public NativeArray<float3> nextPositions;
+            [WriteOnly] public NativeArray<HordeGpuInstance> gpu;
+            public NativeArray<float3> knockback;
+            public NativeArray<float> vertical, yaw, timers, cooldowns;
+            public NativeArray<byte> states;
+            public NativeArray<EnemyHandle> attackTargets;
+            public NativeList<AttackEvent>.ParallelWriter attackEvents;
+            public NativeList<EnemyHandle>.ParallelWriter burnTicks;
+            public NativeArray<Status> statuses;
+            [ReadOnly] public NativeArray<SpeciesParams> tuning;
+            [ReadOnly] public NativeArray<int> speciesIds;
+            [ReadOnly] public NativeArray<float> scales;
+            [ReadOnly] public NativeArray<float> speedMultipliers;
+            [ReadOnly] public NativeArray<byte> isEliteFlags;
+            [ReadOnly] public NativeArray<byte> visibility, holdsRangedPosition;
+            public NativeArray<float> movementDebt;
+            public NativeArray<byte> climbing;
+            public int count, width, depth, simTick;
+            public bool canThrottle;
+            public float2 terrainOrigin, playableMin, playableMax;
+            public float3 goal;
+            public bool playerAlive, doAttack;
+            public float dt, allyRange, aggroRange, maxRadius, eliteStats, playerHurtRadius;
+
+            private void KeepOutsidePlayer(ref float3 next, float3 previous, float bodyHeight, float radius, int id)
+            {
+                float stop = .85f * (playerHurtRadius + radius);
+                float2 relative = next.xz - goal.xz;
+                float distanceSq = math.lengthsq(relative);
+                if (distanceSq >= stop * stop || next.y >= goal.y + CharacterHealth.ContactBodyHeight ||
+                    next.y + bodyHeight <= goal.y) return;
+
+                // Pick a stable outward direction even when the player spawns inside a pack.
+                float2 away = math.normalizesafe(relative);
+                if (distanceSq < .000001f)
+                {
+                    float angle = id * 2.39996323f;
+                    away = math.normalizesafe(previous.xz - goal.xz, new float2(math.cos(angle), math.sin(angle)));
+                }
+                next.xz = goal.xz + away * stop;
+            }
+
+            public void Execute(int i)
+            {
+                float3 point = positions[i];
+                var stats = tuning[speciesIds[i]];
+                stats.speed *= speedMultipliers[i];
+                bool elite = isEliteFlags[i] != 0;
+                if (elite)
+                {
+                    stats.speed *= eliteStats;
+                    stats.climb *= eliteStats;
+                    stats.attackDuration /= eliteStats;
+                    stats.attackDelay /= eliteStats;
+                }
+                var status = statuses[i];
+                if (status.slowTime > 0f)
+                {
+                    status.slowTime -= dt;
+                    stats.speed *= status.slowMultiplier;
+                }
+                if (status.burnTime > 0f)
+                {
+                    status.nextBurn -= math.min(dt, status.burnTime);
+                    status.burnTime -= dt;
+                    if (status.nextBurn <= 0f)
+                    {
+                        status.nextBurn += status.burnInterval;
+                        burnTicks.AddNoResize(handles[i]);
+                    }
+                }
+                else status.nextBurn = 0f;
+                status.shockTime = math.max(0f, status.shockTime - dt);
+                status.hitFlash = math.max(0f, status.hitFlash - dt);
+                statuses[i] = status;
+                float size = scales[i];
+                float bodyHeight = stats.height * size, radius = stats.radius * size;
+                float3 target = goal;
+                bool ally = affiliations[i] != 0;
+                int chosen = -1;
+                if (ally)
+                {
+                    float search = allyRange > 0f ? math.min(allyRange, 5f) : 5f;
+                    chosen = FindInGrid(point, search, 0, positions, affiliations, cells);
+                    if (chosen < 0 && (allyRange <= 0 || allyRange > 5f))
+                    {
+                        float best = allyRange > 0f ? allyRange * allyRange : float.PositiveInfinity;
+                        for (int j = 0; j < count; j++)
+                        {
+                            float d = math.distancesq(point, positions[j]);
+                            if (affiliations[j] != 0 || d >= best) continue;
+                            best = d; chosen = j;
+                        }
+                    }
+                }
+                else
+                {
+                    float best = playerAlive ? math.distancesq(point, goal) : float.PositiveInfinity;
+                    if (aggroRange > 0f) best = math.min(best, aggroRange * aggroRange);
+                    for (int j = 0; j < allies.Length; j++)
+                    {
+                        int candidate = allies[j];
+                        float d = math.distancesq(point, positions[candidate]);
+                        if (d >= best) continue;
+                        best = d; chosen = candidate;
+                    }
+                }
+                if (chosen >= 0) target = positions[chosen];
+
+                float3 offset = target - point;
+                bool slam = elite && !ally && !stats.ranged && !stats.flies &&
+                    (states[i] == 1 ? attackTargets[i].generation == 0 : chosen < 0 && playerAlive);
+                float hitAt = slam ? EliteSlamHitTime(stats.attackDuration, stats.hitMoment) : stats.attackDuration * stats.hitMoment;
+                if (slam) stats.attackDuration = math.max(stats.attackDuration, hitAt + .12f);
+                bool canStrike = doAttack && (chosen >= 0 || ((elite || stats.ranged) && !ally && playerAlive));
+                float timer = timers[i];
+                byte state = states[i];
+                cooldowns[i] = math.max(0f, cooldowns[i] - dt);
+                if (state == 1)
+                {
+                    if (timer < hitAt && timer + dt >= hitAt)
+                        attackEvents.AddNoResize(new AttackEvent { attacker = handles[i], target = attackTargets[i] });
+                    timer += dt;
+                    if (timer >= stats.attackDuration) { state = 0; timer = 0; cooldowns[i] = stats.attackDelay; }
+                }
+                else if (canStrike && cooldowns[i] <= 0f && InRange(offset, stats.range * size, stats.hitHeight * size))
+                {
+                    state = 1; timer = 0f;
+                    attackTargets[i] = chosen < 0 ? default : handles[chosen];
+                    if (hitAt <= 0f)
+                        attackEvents.AddNoResize(new AttackEvent { attacker = handles[i], target = attackTargets[i] });
+                }
+                else timer += dt;
+                states[i] = state;
+                timers[i] = timer;
+
+                bool distant = canThrottle && !ally && state == 0 &&
+                    visibility[i] == 0 && math.distancesq(point.xz, goal.xz) > 25f * 25f &&
+                    math.lengthsq(offset.xz) > (stats.range * size + 2f) * (stats.range * size + 2f);
+                float elapsedMovement = movementDebt[i] + dt;
+                if (distant && ((uint)handles[i].index + (uint)simTick) % 3u != 0)
+                {
+                    movementDebt[i] = elapsedMovement;
+                    nextPositions[i] = point;
+                    return;
+                }
+                movementDebt[i] = 0f;
+                float moveDt = math.min(.15f, elapsedMovement);
+                climbing[i] = 0;
+
+                float distanceToTarget = math.length(offset.xz);
+                float2 dir = distanceToTarget > .0001f ? offset.xz / distanceToTarget : float2.zero;
+                if (distanceToTarget > .0001f) yaw[i] = math.atan2(dir.x, dir.y);
+
+                float3 impulse = knockback[i];
+                knockback[i] = impulse * math.max(0f, 1f - moveDt * 8f);
+                bool rooted = state == 1 && (!stats.golem || stats.attackDuration - timer <= 1f);
+                // Move closer after a blocked shot so a wall cannot lock the shooter in place.
+                float walkDistance = distanceToTarget;
+                if (stats.ranged && holdsRangedPosition[i] != 0 && (chosen >= 0 || (!ally && playerAlive)) &&
+                    math.abs(offset.y) <= math.min(stats.hitHeight * size, 3f))
+                    walkDistance = math.max(0f, walkDistance - stats.range * size * .82f);
+                float3 next = point;
+                if (!stats.flies)
+                {
+                    int original = HordeEnvironmentGrid.Cell(point, terrainOrigin, width, depth);
+                    float ground = original >= 0 ? height[original] : float.NaN;
+                    byte wall = original >= 0 ? walls[original] : (byte)0;
+                    float ceiling = ground + stats.maxStackHeight;
+                    bool wallAhead = (dir.x < -.35f && (wall & 1) != 0) || (dir.x > .35f && (wall & 2) != 0) ||
+                        (dir.y < -.35f && (wall & 4) != 0) || (dir.y > .35f && (wall & 8) != 0);
+                    float2 tangent = new(-dir.y, dir.x);
+                    float2 separation = float2.zero;
+                    float sideLoad = 0f, blocking = 0f, support = float.NegativeInfinity;
+                    int frontCount = 0;
+                    float maxReach = (radius + maxRadius) * 1.05f;
+                    int2 cell = Cell(point);
+                    int actorId = handles[i].index;
+
+                    for (int z = -1; !distant && z <= 1; z++)
+                        for (int x = -1; x <= 1; x++)
+                        {
+                            if (!cells.TryGetFirstValue(cell + new int2(x,z), out int other, out var iterator)) continue;
+                            do
+                            {
+                                if (other == i) continue;
+                                float3 delta = positions[other] - point;
+                                float d2 = math.lengthsq(delta.xz);
+                                if (d2 > maxReach * maxReach || delta.y >= bodyHeight) continue;
+                                var neighbor = tuning[speciesIds[other]];
+                                if (neighbor.flies) continue;
+                                float neighborSize = scales[other];
+                                float reach = radius + neighbor.radius * neighborSize;
+                                float reachSq = reach * reach;
+                                if (d2 > reachSq * (1.05f * 1.05f)) continue;
+                                float top = positions[other].y + neighbor.height * neighborSize;
+
+                                if (wall != 0 && d2 <= reachSq * (.65f * .65f) &&
+                                    point.y >= top - .16f && top <= ceiling)
+                                    support = math.max(support, top);
+
+                                float overlapY = math.min(point.y + bodyHeight, top) - math.max(point.y, positions[other].y);
+                                if (overlapY <= .12f) continue;
+                                float distance = math.sqrt(d2);
+                                float2 normal;
+                                if (distance > .0001f) normal = delta.xz / distance;
+                                else
+                                {
+                                    // The pair receives equal and opposite pushes even when spawned at exactly the same XZ.
+                                    int otherId = handles[other].index;
+                                    float2 axis = ((actorId ^ otherId) & 1) == 0 ? new float2(1f, 0f) : new float2(0f, 1f);
+                                    normal = actorId < otherId ? axis : -axis;
+                                }
+                                float penetration = math.max(0f, reach - distance);
+                                separation -= normal * penetration;
+                                float ahead = math.dot(dir, normal);
+                                float side = math.dot(tangent, normal);
+                                sideLoad += side * (penetration + .15f * reach);
+                                if (ahead > .55f)
+                                    blocking = math.max(blocking, math.saturate(.55f + penetration / reach));
+                                if (ahead > .72f && delta.y <= .3f) frontCount++;
+                            } while (cells.TryGetNextValue(out other, ref iterator));
+                        }
+
+                    bool bottlenecked = wallAhead || (wall != 0 && frontCount >= 2);
+                    bool swarmClimb = !rooted && bottlenecked && frontCount > 0 &&
+                        distanceToTarget > .08f && point.y < ceiling - .001f;
+                    float flank = math.abs(sideLoad) > .08f ? -math.sign(sideLoad) : (actorId & 1) == 0 ? 1f : -1f;
+                    if (wallAhead) blocking = 0f;
+                    float2 steer = dir * (1f - .55f * blocking) + tangent * (flank * blocking * .85f);
+                    float2 walk = rooted ? float2.zero : steer * math.min(stats.speed * moveDt, walkDistance);
+                    float2 push = separation * stats.separationStrength;
+                    float pushLimit = math.max(3f, stats.speed * 1.8f);
+                    float pushLengthSq = math.lengthsq(push);
+                    if (pushLengthSq > pushLimit * pushLimit) push *= pushLimit * math.rsqrt(pushLengthSq);
+                    float2 step = walk + (push + impulse.xz) * moveDt;
+                    next.xz += step;
+                    if (!ally && playerAlive) KeepOutsidePlayer(ref next, point, bodyHeight, radius, actorId);
+                    next.xz = math.clamp(next.xz, playableMin, playableMax);
+
+                    int prospective = HordeEnvironmentGrid.Cell(next, terrainOrigin, width, depth);
+                    float floor = prospective >= 0 ? height[prospective] : float.NaN;
+                    bool wallClimb = math.isfinite(floor) && floor > point.y + .35f &&
+                        (original < 0 || wall != 0 || prospective != original);
+                    if (wallClimb)
+                    {
+                        climbing[i] = 1;
+                        next.y = math.min(floor, point.y + stats.climb * moveDt);
+                        vertical[i] = 0f;
+                        if (next.y < floor)
+                        {
+                            // Project the attempted motion onto the first wall plane.
+                            float3 side = new(next.x, point.y, point.z);
+                            int sideCell = HordeEnvironmentGrid.Cell(side, terrainOrigin, width, depth);
+                            if (sideCell < 0 || height[sideCell] > point.y + .35f) next.x = point.x;
+                            side = new float3(point.x, point.y, next.z);
+                            sideCell = HordeEnvironmentGrid.Cell(side, terrainOrigin, width, depth);
+                            if (sideCell < 0 || height[sideCell] > point.y + .35f) next.z = point.z;
+                            if (next.x != point.x && next.z != point.z) next.x = point.x;
+                        }
+                    }
+                    else if (swarmClimb)
+                    {
+                        climbing[i] = 2;
+                        if (!math.isfinite(floor)) next.xz = point.xz;
+                        else ceiling = math.min(ceiling, floor + stats.maxStackHeight);
+                        next.y = math.max(point.y, math.min(ceiling, point.y + stats.climb * moveDt));
+                        vertical[i] = 0f;
+                    }
+                    else
+                    {
+                        if (!math.isfinite(floor))
+                        {
+                            next.xz = point.xz;
+                            floor = math.isfinite(ground) ? ground : point.y;
+                        }
+                        vertical[i] = math.max(-35f, vertical[i] - 30f * moveDt);
+                        next.y += vertical[i] * moveDt;
+                        float landing = math.max(floor, math.min(support, floor + stats.maxStackHeight));
+                        if (next.y <= landing) { next.y = landing; vertical[i] = 0f; }
+                    }
+                }
+                if (stats.flies)
+                {
+                    float3 flight = offset + new float3(0f, .25f, 0f);
+                    next = point + math.normalizesafe(flight) * math.min(stats.speed * moveDt, math.length(flight));
+                    if (!ally && playerAlive) KeepOutsidePlayer(ref next, point, bodyHeight, radius, handles[i].index);
+                    next.xz = math.clamp(next.xz, playableMin, playableMax);
+                }
+                nextPositions[i] = next;
+                int frame = state == 1 && stats.attackFrames > 0
+                    ? stats.moveFrames + math.min(stats.attackFrames - 1, (int)(timer / stats.attackDuration * stats.attackFrames))
+                    : (int)(math.frac(timer / math.max(.01f, stats.moveDuration) + handles[i].index * .6180339f) * stats.moveFrames);
+                gpu[i] = Pose(next, yaw[i], frame, ally, size * stats.modelScale, elite);
+            }
+        }
+    }
+}

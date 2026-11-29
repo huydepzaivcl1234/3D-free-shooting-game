@@ -21,6 +21,7 @@ namespace MiningSimulator.Ores
             public Vector2 scale = new(.85f, 1.15f);
             public bool solidTrunk;
             public bool staticBoulder;
+            [Min(1f)] public float verticalScale = 1f;
         }
 
         [SerializeField] private Decoration[] decorations = Array.Empty<Decoration>();
@@ -31,6 +32,7 @@ namespace MiningSimulator.Ores
         private MonsterSpawnZone stage;
         private Transform featureRoot;
         private StagePortalVisual stagePortal;
+        private Vector3 stagePortalOrigin;
         private Coroutine population;
         private readonly Dictionary<string, List<GameObject>> delayed = new();
         private readonly HashSet<string> activated = new();
@@ -52,7 +54,7 @@ namespace MiningSimulator.Ores
         internal static bool SpawnDensityLimitReached(Vector3 point, Vector3 origin, int currentCount) =>
             IsInsideSpawnDensityBand(point, origin) && currentCount >= SpawnDensityLimit;
 
-        internal const float LootSpacing = 12f;
+        internal const float LootSpacing = 16f;
 
         internal void CaptureLootPositions(List<Vector3> points)
         {
@@ -218,7 +220,9 @@ namespace MiningSimulator.Ores
                 }
                 var instance = Instantiate(rule.prefab, spot, Quaternion.identity, featureRoot);
                 stagePortal = instance.GetComponent<StagePortalVisual>();
-                if (grid) grid.SetPortalSpawnArea(instance.transform, radius);
+                stagePortalOrigin = spot;
+                if (stage && stage.UsesStageBossShrines) instance.SetActive(false);
+                else if (grid) grid.SetPortalSpawnArea(instance.transform, radius);
                 break;
             }
         }
@@ -305,6 +309,8 @@ namespace MiningSimulator.Ores
                             Mathf.Max(.1f, scale);
                     }
                     else prop.transform.localScale *= pillarPrefab ? scale * SupportUpgradePillar.LegacySizeMultiplier : scale;
+                    if (decoration.verticalScale > 1f)
+                        prop.transform.localScale = Vector3.Scale(prop.transform.localScale, new Vector3(1f, decoration.verticalScale, 1f));
                     PrepareDecoration(prop, decoration);
                     if (pillarPrefab)
                     {
@@ -419,8 +425,12 @@ namespace MiningSimulator.Ores
         {
             if (stagePortal && stage && !RunCheckpoint.IsRestoring)
             {
-                stagePortal.SetOpen(stage.CanActivateStagePortal);
-                stage.TickStagePortal(stagePortal.transform.position);
+                if (stage.UsesStageBossShrines) stage.TickShrineExit(stagePortal, stagePortalOrigin);
+                else
+                {
+                    stagePortal.SetOpen(stage.CanActivateStagePortal);
+                    stage.TickStagePortal(stagePortal.transform.position);
+                }
             }
             if (stage && !stage.IsOvertime) overtimeActivated = false;
             if (!PopulationReady || overtimeActivated || !stage || !stage.IsOvertime ||

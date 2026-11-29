@@ -7,6 +7,26 @@ namespace MiningSimulator.Ores
     /// <summary>Shared resistance rule; callers supply the receiving actor's stats.</summary>
     public static class CombatDamage
     {
+        internal static PlayerStats AttackerStats(GameObject source) =>
+            !source ? null : source.TryGetComponent<PlayerStats>(out var stats) ? stats :
+                source.transform.parent ? source.GetComponentInParent<PlayerStats>() : null;
+
+        internal static float OutgoingMultiplier(PlayerStats actor, bool eliteOrBoss)
+        {
+            if (!actor) return 1f;
+            float multiplier = actor.BlessDamageMultiplier;
+            return eliteOrBoss && actor.CoreData
+                ? multiplier * NonNegative(actor.CoreData.damageToElitesAndBosses) : multiplier;
+        }
+
+        internal static void ApplyBlessingLeech(PlayerStats actor, float dealt)
+        {
+            if (!actor || actor.LifeStealChance <= 0f || dealt <= 0f || actor.LifeStealHealFraction <= 0f ||
+                !actor.TryGetComponent<CharacterHealth>(out var health) || health.Health <= 0f ||
+                health.Health >= health.MaxHealth || actor.LifeStealChance < 1f && Random.value >= actor.LifeStealChance) return;
+            health.Heal(dealt * actor.LifeStealHealFraction);
+        }
+
         public static float NonNegative(float value) =>
             float.IsNaN(value) || float.IsInfinity(value) ? 0f : Mathf.Max(0f, value);
 

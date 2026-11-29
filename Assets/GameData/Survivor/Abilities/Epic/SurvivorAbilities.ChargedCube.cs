@@ -10,6 +10,8 @@ namespace GameData.Player.Script
         {
             public GameObject visual;
             public CharacterHealth target;
+            public uint targetLease;
+            public EnemyHandle nativeTarget;
             public Vector3 destination;
             public float remaining, damage, radius;
             public int repeatLevel;
@@ -18,6 +20,7 @@ namespace GameData.Player.Script
         }
         private readonly List<CubeShot> cubeShots=new();
         private readonly List<CharacterHealth> cubeVictims=new();
+        private readonly List<EnemyHandle> nativeCubeVictims = new(128);
         private GameObject chargingCube;
         private Material cubeMaterial;
         private float cubeCharge;
@@ -71,18 +74,29 @@ namespace GameData.Player.Script
             chargingCube.transform.localScale=Vector3.one*(Mathf.Lerp(rule.startingSize,CubeFullSize,CubeChargeProgress)/Mathf.Max(1,rule.chargeSizeDivisor));
             chargingCube.transform.Rotate(Vector3.up,rule.rotationDegreesPerSecond*dt,Space.World);
             if(CubeChargeProgress<1)return;
-            var target=Nearest(transform.position,combat.AttackRange,null);if(!target)return;
-            LaunchCube(target, rule.damage.At(level), 0);
+            var target = Nearest(transform.position, combat.AttackRange, null);
+            var native = NativeHordeRuntime.ActiveRun;
+            var handle = native ? native.GetNearestEnemy(transform.position, combat.AttackRange) : default;
+            Vector3 destination = target ? CubeTargetPoint(target) : default;
+            if (native && native.TryHitCenter(handle, out var point) && (!target ||
+                (point - transform.position).sqrMagnitude < (destination - transform.position).sqrMagnitude))
+            {
+                target = null;
+                destination = point;
+            }
+            else handle = default;
+            if (!target && handle.generation == 0) return;
+            LaunchCube(target, handle, destination, rule.damage.At(level), 0);
             int repeat = RollAbilityRepeat();
-            if (repeat > 0) LaunchCube(target, rule.damage.At(level), repeat);
+            if (repeat > 0) LaunchCube(target, handle, destination, rule.damage.At(level), repeat);
             cubeCharge=0;chargingCube.SetActive(false);
         }
 
-        private void LaunchCube(CharacterHealth target, float damage, int repeat)
+        private void LaunchCube(CharacterHealth target, EnemyHandle handle, Vector3 destination, float damage, int repeat)
         {
             CubeShot shot=cubeShots.Find(s=>!s.active);
             if(shot==null){shot=new CubeShot{visual=CreateCube("Arcane Cube - projectile",true)};cubeShots.Add(shot);}
-            shot.target=target;shot.destination=CubeTargetPoint(target);shot.damage=damage;shot.radius=CubeBlastRadius;shot.type=Settings.epic.chargedCube.damageType;
+            shot.target=target;shot.targetLease=target?target.PoolLease:0;shot.nativeTarget=handle;shot.destination=destination;shot.damage=damage;shot.radius=CubeBlastRadius;shot.type=Settings.epic.chargedCube.damageType;
             shot.repeatLevel = repeat;
             Vector3 origin = chargingCube.transform.position;
             if (repeat > 0) origin += transform.right * Mathf.Clamp(CubeFullSize * .35f, .15f, .6f);
@@ -95,12 +109,45 @@ namespace GameData.Player.Script
         private void StepCubeShots(float dt)
         {
             foreach(var shot in cubeShots){if(!shot.active)continue;
-                if(!shot.target||!shot.target.IsTargetable)shot.target=Nearest(shot.visual.transform.position,combat.AttackRange,null);
-                if(shot.target)shot.destination=CubeTargetPoint(shot.target);
+                var native = NativeHordeRuntime.ActiveRun;
+                if (native && native.TryHitCenter(shot.nativeTarget, out var current)) shot.destination = current;
+                else
+                {
+                    shot.nativeTarget = default;
+                    if (!shot.target || shot.target.PoolLease != shot.targetLease || !shot.target.IsTargetable)
+                    {
+                        var previous = shot.target;
+                        shot.target = Nearest(shot.visual.transform.position, combat.AttackRange, previous);
+                        shot.targetLease = shot.target ? shot.target.PoolLease : 0;
+                    }
+                    if (shot.target) shot.destination = CubeTargetPoint(shot.target);
+                    else if (native)
+                    {
+                        shot.nativeTarget = native.GetNearestEnemy(shot.visual.transform.position, combat.AttackRange);
+                        if (native.TryHitCenter(shot.nativeTarget, out var retarget)) shot.destination = retarget;
+                    }
+                }
                 var direction=shot.destination-shot.visual.transform.position;if(direction.sqrMagnitude>.0001f)shot.visual.transform.rotation=Quaternion.LookRotation(direction);
                 shot.visual.transform.position=Vector3.Lerp(shot.visual.transform.position,shot.destination,Mathf.Clamp01(dt/Mathf.Max(.0001f,shot.remaining)));
                 shot.remaining-=dt;if(shot.remaining>0)continue;
                 shot.active=false;shot.visual.SetActive(false);PlayCubeSound(true,shot.destination);cubeVictims.Clear();
+                int critTier = CombatCritical.RollAbility(gameObject);
+                float critMultiplier = stats ? stats.CriticalMultiplier : 2f;
+                if (native)
+                {
+                    native.QuerySphere(shot.destination, shot.radius + 2f, nativeCubeVictims);
+                    var world = native.Enemies;
+                    foreach (var handle in nativeCubeVictims)
+                    {
+                        int i = world.Resolve(handle);
+                        if (i < 0 || (native.TryHitCenter(handle, out var center) &&
+                            (center - shot.destination).sqrMagnitude > shot.radius * shot.radius)) continue;
+                        float damage = shot.damage + Mathf.Max(0f, world.maxHPs[i] - world.currentHPs[i]) * .1f;
+                        if (shot.repeatLevel > 0) damage = RepeatedAbilityDamage(damage, shot.repeatLevel);
+                        native.Damage(handle, CombatCritical.Scale(damage, critMultiplier, critTier), shot.type, gameObject, critTier);
+                    }
+                    nativeCubeVictims.Clear();
+                }
                 foreach(var target in CharacterHealth.ActiveMonsters)
                     if(target&&target.isActiveAndEnabled&&target.IsTargetable&&(CubeTargetPoint(target)-shot.destination).sqrMagnitude<=shot.radius*shot.radius)cubeVictims.Add(target);
                 foreach (var target in cubeVictims)
@@ -108,7 +155,7 @@ namespace GameData.Player.Script
                     if (!target || !target.IsTargetable) continue;
                     float damage = shot.damage + Mathf.Max(0, target.MaxHealth - target.Health) * .1f;
                     if (shot.repeatLevel > 0) damage = RepeatedAbilityDamage(damage, shot.repeatLevel);
-                    target.DealDamageWithTrueBonus(damage, shot.type, gameObject, 0, false, false, true);
+                    target.DealDamageWithTrueBonus(CombatCritical.Scale(damage, critMultiplier, critTier), shot.type, gameObject, 0, false, false, true, critTier);
                 }
             }
         }

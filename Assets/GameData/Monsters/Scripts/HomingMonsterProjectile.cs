@@ -20,6 +20,7 @@ namespace MiningSimulator.Ores
         private MushroomMonster owner;
         private Transform victim;
         private CharacterHealth victimHealth;
+        private uint ownerLease, victimLease;
         private float age,travelled;
         private bool straightFlight;
         private float travelLimit;
@@ -36,6 +37,8 @@ namespace MiningSimulator.Ores
             data = attacker != null ? attacker.CombatData : null;
             victim = target;
             victimHealth = target != null ? target.GetComponent<CharacterHealth>() : null;
+            ownerLease = owner && owner.Health ? owner.Health.PoolLease : 0;
+            victimLease = victimHealth ? victimHealth.PoolLease : 0;
             age = travelled = 0f;
             straightFlight=attacker && attacker.SpeciesData is MushranonData;
             travelLimit=straightFlight?Mathf.Max(.1f,((MushranonData)attacker.SpeciesData).projectileTravelDistance):float.PositiveInfinity;
@@ -59,7 +62,8 @@ namespace MiningSimulator.Ores
             if (!launched) return false;
             if (resolved) return true;
             age += seconds;
-            if (owner == null || owner.IsDespawning || age >= lifetime ||
+            if (owner == null || !owner.Health || owner.Health.PoolLease != ownerLease ||
+                (victimHealth && victimHealth.PoolLease != victimLease) || owner.IsDespawning || age >= lifetime ||
                 !straightFlight && (victim == null || victimHealth != null && victimHealth.Health <= 0f))
             { Resolve(false); return true; }
             Vector3 aim = !straightFlight && victim ? AimPoint(victim) - transform.position : Vector3.zero;

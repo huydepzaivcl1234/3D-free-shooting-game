@@ -20,7 +20,7 @@ MonoBehaviour:
   ink: {r: 1, g: 0.9607843, b: 0.8901961, a: 1}
   muted: {r: 0.80784315, g: 0.8627451, b: 0.9529412, a: 1}
   accent: {r: 0.88235295, g: 0.98039216, b: 0.50980395, a: 1}
-  pixelFont: {fileID: 0}
-  bodyFont: {fileID: 11400000, guid: 537c75d78c0fadc40888756262893a31, type: 2}
-  headingFont: {fileID: 11400000, guid: 1ea3de15669b78349a752117e415cdc1, type: 2}
-  pixelAsset: {fileID: 11400000, guid: 0a4c808dd358f0e488f6f9d1be13db54, type: 2}
+  pixelFont: {fileID: 12800000, guid: f02341501ff00d342bdedc1534bfbbff, type: 3}
+  bodyFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
+  headingFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
+  pixelAsset: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}

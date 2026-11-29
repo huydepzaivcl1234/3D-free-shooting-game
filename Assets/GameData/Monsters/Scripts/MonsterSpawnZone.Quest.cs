@@ -15,7 +15,7 @@ namespace MiningSimulator.Ores
                 var dialogue = Resources.Load<QuestDialogueData>("Quest Dialogue");
                 if (!dialogue) return;
                 questNpcEncounter = new QuestNpcEncounter(dialogue, player, playerStats, uiCoordinator,
-                    audioManager, gameObject.scene, TryFindGround, () => spawnElapsedSeconds, () => SaveWorld());
+                    audioManager, gameObject.scene, TryFindGround, () => spawnElapsedSeconds, () => CaptureWorldsIfDue(force: true));
             }
             questNpcEncounter.Start();
         }

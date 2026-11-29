@@ -17,18 +17,28 @@ namespace MiningSimulator.Ores
         {
             if (Time.unscaledTime < nextSave) return;
             nextSave = Time.unscaledTime + 1f;
-            FlushAndReport();
+            FlushAndReport(background: true);
         }
-        private void FlushAndReport()
+        private void FlushAndReport(bool background = false)
         {
             MonsterSpawnZone.CaptureWorldsIfDue();
-            GameSave.Flush();
+            if (background) GameSave.FlushInBackground();
+            else GameSave.Flush();
             string error = GameSave.Store.LastError;
             if (error != null && error != reportedError) Debug.LogError("Game save: " + error);
             reportedError = error;
         }
-        private void OnApplicationPause(bool paused) { if (paused) {MonsterSpawnZone.CaptureWorldsIfDue(force:true);FlushAndReport();} }
-        private void OnApplicationFocus(bool focused) { if (!focused) {MonsterSpawnZone.CaptureWorldsIfDue(force:true);FlushAndReport();} }
+        private void OnApplicationPause(bool paused)
+        {
+            if (!paused) return;
+            MonsterSpawnZone.CaptureWorldsIfDue(force: true);
+            FlushAndReport(background: true);
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) GameSave.FlushInBackground();
+        }
         private void OnApplicationQuit() { MonsterSpawnZone.CaptureWorldsIfDue(true);FlushAndReport(); }
         private void OnDestroy() { FlushAndReport(); }
     }

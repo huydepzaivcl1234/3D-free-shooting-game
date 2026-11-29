@@ -135,6 +135,11 @@ namespace MiningSimulator.Ores
 
 
 
+        private void OnDestroy()
+        {
+            if (graph.IsValid()) graph.Destroy();
+        }
+
         private void PlayMenuClip(AnimationClip clip)
         {
             if (!clip || !menuAnimator) return;

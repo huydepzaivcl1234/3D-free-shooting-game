@@ -8,10 +8,15 @@ namespace GameData.Player.Script
     {
         [Header("Survivor — base attack") ]
         [Min(0)] public float damage=20f;
+        [Min(0), Tooltip("Damage multiplier against Elite and Boss targets. 1.15 means +15%.")]
+        public float damageToElitesAndBosses = 1f;
+        [Min(0), Tooltip("Added to stage difficulty when rolling Elite waves.")] public float curseDifficulty;
         [HideInInspector,Min(.08f)] public float attackInterval=.65f; // Old seconds/attack; migrated once.
         [Min(.01f),Tooltip("Base attacks per second, before bonuses.")] public float attackSpeed=1f/.65f;
         [Min(0),Tooltip("Attacks/second added by +100% bonus attack speed.")] public float attackSpeedRatio=1f/.65f;
         public float baseBonusAttackSpeedPercent;
+        [Min(0f), Tooltip("Base critical chance in percent. Values above 100% can overcrit.")]
+        public float criticalChancePercent;
         [Min(.01f)] public float maximumAttackSpeed=12.5f;
         [SerializeField,HideInInspector] private int attackSpeedVersion;
         public void MigrateAttackSpeed(){
@@ -45,6 +50,13 @@ namespace GameData.Player.Script
         [Min(1)] public int magazineCapacity=9;
         [HideInInspector,Min(.1f)] public float reloadSeconds=1.5f;
         public SurvivorAbilityData abilities;
+        public EnergyOrbWeaponData energyOrb;
+        public AuraWeaponData aura;
+        public MagicRapierWeaponData magicRapier;
+        public RocketWeaponData rocket;
+        public TMPro.TMP_FontAsset draftHeadingFont;
+        public BlessingData[] blessings = System.Array.Empty<BlessingData>();
+        [Min(0)] public float luck;
         [HideInInspector]
         public AudioClip[] igniteSfx=System.Array.Empty<AudioClip>();
         [HideInInspector,Range(0,1)] public float igniteVolume=.65f;
@@ -54,6 +66,8 @@ namespace GameData.Player.Script
         [Min(0f)] public float regenAmount;
         [Min(.1f)] public float regenInterval = 5f;
         [Header("Defenses - includes level growth; equipment is added at runtime")]
+        [Range(0f, 100f), Tooltip("Chance to dodge a direct incoming hit, in percent.")]
+        public float evasionPercent;
         [Min(0f)] public float armor;
         [Min(0f)] public float armorPerLevel;
         [Min(0f)] public float magicResistance;

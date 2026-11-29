@@ -26,35 +26,36 @@ namespace GameData.Player.Script
         public float PreviewAngle=>activeVisual?activeVisual.transform.eulerAngles.y:0;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetSession(){current=null;}
-        public static void AnnouncePrefab(MushroomMonster prefab,MonsterSpawnEntry entry)
+        public static void AnnouncePrefab(MushroomMonster prefab,MonsterSpawnEntry entry,bool elite = false)
         {
             if(!prefab)return;
-            Announce(prefab,prefab,string.IsNullOrWhiteSpace(entry.displayName)?prefab.name:entry.displayName,false);
+            Announce(prefab,prefab,string.IsNullOrWhiteSpace(entry.displayName)?prefab.name:entry.displayName,elite,elite);
         }
         public static void Announce(MushroomMonster monster,MonsterSpawnEntry entry,bool boss)
         {
             if(!monster||entry==null||!entry.prefab)return;
             string name=string.IsNullOrWhiteSpace(entry.displayName)?entry.prefab.name:entry.displayName;
-            Announce(monster,entry.prefab,name,boss);
+            Announce(monster,entry.prefab,name,boss, elite: boss);
         }
         public static string DiscoveryKey(Object identity,bool boss)=>"Survivor.Discovery.v1/"+identity.name+"/"+(boss?"boss":"normal");
         public static void Remember(Object identity,bool boss=false){if(identity)GameSave.SetInt(DiscoveryKey(identity,boss),1);}
-        public static void Announce(Component monster,Object identity,string name,bool boss)
+        public static void Announce(Component monster,Object identity,string name,bool boss,bool elite = false)
         {
             if(!monster||!identity)return;
             if(GameSave.GetInt(DiscoveryKey(identity,boss))!=0)return;
             if(!current)current=new GameObject("Survivor — Monster Discovery").AddComponent<SurvivorMonsterDiscovery>();
             if(!current.seen.Add((identity,boss)))return;
             Remember(identity,boss);
-            current.StartCoroutine(current.PrepareVisual(monster,identity,name,boss));
+            current.StartCoroutine(current.PrepareVisual(monster,identity,name,boss,elite));
         }
-        private System.Collections.IEnumerator PrepareVisual(Component monster,Object identity,string name,bool boss)
+        private System.Collections.IEnumerator PrepareVisual(Component monster,Object identity,string name,bool boss,bool elite = false)
         {
             // Let the newly spawned Animator evaluate before baking its visible pose.
             yield return null;
             var visual=monster?CopyVisual(monster):null;
             if(!visual){seen.Remove((identity,boss));GameSave.DeleteKey(DiscoveryKey(identity,boss));yield break;}
-            waiting.Enqueue((visual,boss?"BOSS · "+name:name));
+            string label = elite ? MiningLocalization.TextKey("SURVIVOR_ELITE_BOSS_LABEL", "Elite Boss") + " · " + name : name;
+            waiting.Enqueue((visual,label));
         }
         private GameObject CopyVisual(Component source)
         {
@@ -97,7 +98,7 @@ namespace GameData.Player.Script
             panel=new GameObject("New monster",typeof(RectTransform),typeof(Image),typeof(CanvasGroup)).GetComponent<RectTransform>();panel.SetParent(canvas.transform,false);panel.anchorMin=panel.anchorMax=panel.pivot=new Vector2(1,1);panel.anchoredPosition=new Vector2(-28,-112);panel.sizeDelta=new Vector2(294,190);
             panel.GetComponent<Image>().color=new Color(.055f,.08f,.095f,.94f);fade=panel.GetComponent<CanvasGroup>();fade.blocksRaycasts=false;fade.interactable=false;
             image=new GameObject("Rotating model",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();image.transform.SetParent(panel,false);image.rectTransform.anchorMin=new Vector2(0,.22f);image.rectTransform.anchorMax=Vector2.one;image.rectTransform.offsetMin=image.rectTransform.offsetMax=Vector2.zero;image.raycastTarget=false;
-            label=new GameObject("Monster name",typeof(RectTransform),typeof(TextMeshProUGUI)).GetComponent<TMP_Text>();label.transform.SetParent(panel,false);label.rectTransform.anchorMin=Vector2.zero;label.rectTransform.anchorMax=new Vector2(1,.24f);label.rectTransform.offsetMin=new Vector2(10,4);label.rectTransform.offsetMax=new Vector2(-10,-2);label.font=Resources.Load<TMP_FontAsset>("SurvivorRoboto");label.fontSize=20;label.enableAutoSizing=true;label.fontSizeMin=15;label.fontSizeMax=20;label.overflowMode=TextOverflowModes.Ellipsis;label.alignment=TextAlignmentOptions.Center;label.color=new Color(.94f,.85f,.62f);label.raycastTarget=false;
+            label=new GameObject("Monster name",typeof(RectTransform),typeof(TextMeshProUGUI)).GetComponent<TMP_Text>();label.transform.SetParent(panel,false);label.rectTransform.anchorMin=Vector2.zero;label.rectTransform.anchorMax=new Vector2(1,.24f);label.rectTransform.offsetMin=new Vector2(10,4);label.rectTransform.offsetMax=new Vector2(-10,-2);label.font=TMP_Settings.defaultFontAsset;label.fontSize=20;label.enableAutoSizing=true;label.fontSizeMin=15;label.fontSizeMax=20;label.overflowMode=TextOverflowModes.Ellipsis;label.alignment=TextAlignmentOptions.Center;label.color=new Color(.94f,.85f,.62f);label.raycastTarget=false;
             texture=new RenderTexture(384,256,24,RenderTextureFormat.ARGB32);texture.Create();image.texture=texture;
             previewCamera=new GameObject("Discovery render camera",typeof(Camera)).GetComponent<Camera>();previewCamera.transform.SetParent(transform,false);previewCamera.transform.position=new Vector3(10000,10000,9996);previewCamera.transform.LookAt(new Vector3(10000,10000,10000));previewCamera.orthographic=true;previewCamera.orthographicSize=1.28f;previewCamera.nearClipPlane=.1f;previewCamera.farClipPlane=10;previewCamera.clearFlags=CameraClearFlags.SolidColor;previewCamera.backgroundColor=Color.clear;previewCamera.cullingMask=1<<31;previewCamera.targetTexture=texture;previewCamera.enabled=false;
             var light=new GameObject("Preview light",typeof(Light));light.transform.SetParent(transform,false);light.transform.position=new Vector3(9998,10003,9997);var l=light.GetComponent<Light>();l.type=LightType.Point;l.range=10;l.intensity=16;l.shadows=LightShadows.None;l.cullingMask=1<<31;

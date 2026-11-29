@@ -13,10 +13,13 @@ MonoBehaviour:
   m_Name: SurvivorCombat
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.SurvivorCombatData
   damage: 1
+  damageToElitesAndBosses: 1
+  curseDifficulty: 0
   attackInterval: 3
   attackSpeed: 0.33333334
   attackSpeedRatio: 0.33333334
   baseBonusAttackSpeedPercent: 0
+  criticalChancePercent: 0
   maximumAttackSpeed: 12.5
   attackSpeedVersion: 1
   range: 4
@@ -42,6 +45,24 @@ MonoBehaviour:
   magazineCapacity: 9
   reloadSeconds: 1.5
   abilities: {fileID: 11400000, guid: 13917a56e1f8fa64c95ad82cd6ecd04e, type: 2}
+  energyOrb: {fileID: 11400000, guid: 1b3c50409eb0f3b4681f6f1501dcb4cc, type: 2}
+  aura: {fileID: 11400000, guid: 5d4344e006213a045ad95e68ef600498, type: 2}
+  magicRapier: {fileID: 11400000, guid: a6c050a9b34af8c43becde877441c85f, type: 2}
+  rocket: {fileID: 11400000, guid: cc561afdd56b16e4ab70c5a153d8600b, type: 2}
+  draftHeadingFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
+  blessings:
+  - {fileID: 11400000, guid: 0a926e2d2ad92014482f385bd7c77336, type: 2}
+  - {fileID: 11400000, guid: a5a39881a517f964f8e96ed237a07b1f, type: 2}
+  - {fileID: 11400000, guid: 240f4cf104de7474cbd0dc83b1c05219, type: 2}
+  - {fileID: 11400000, guid: a4f9f98f545c1274e85ea516a7f9dfa2, type: 2}
+  - {fileID: 11400000, guid: ee0d555a35b438a45ab36403a85907b6, type: 2}
+  - {fileID: 11400000, guid: 2334cc4f6ed913844838f2360d3df172, type: 2}
+  - {fileID: 11400000, guid: 0216b8d62d529d941b94d38a120f73e7, type: 2}
+  - {fileID: 11400000, guid: bb83d7036638b0a4cb3b5dc4eb2177fd, type: 2}
+  - {fileID: 11400000, guid: 5ae2ba117e70fb94eb0f6e122a8a595d, type: 2}
+  - {fileID: 11400000, guid: 60100acf6e62fc1439b19e5073c51603, type: 2}
+  - {fileID: 11400000, guid: e6d40de97f4f88548b37de2374089ba6, type: 2}
+  luck: 0
   igniteSfx:
   - {fileID: 8300000, guid: ba061553227689344bc7e06afe62f875, type: 3}
   - {fileID: 8300000, guid: 3a26242b98b0ee64eabcd44110c6315f, type: 3}
@@ -50,6 +71,7 @@ MonoBehaviour:
   healthPerLevel: 1
   regenAmount: 1
   regenInterval: 5
+  evasionPercent: 0
   armor: 1
   armorPerLevel: 0
   magicResistance: 1

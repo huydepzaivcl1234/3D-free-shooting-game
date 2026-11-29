@@ -26,7 +26,6 @@ namespace MiningSimulator.Ores
         private RectTransform design;
         private TMP_FontAsset body, pixel;
         private Texture2D dither, hazard;
-        private bool ownsPixelFont;
         private readonly UpgradeCardView[] cards = new UpgradeCardView[3];
         private bool descriptionsDirty;
 
@@ -34,18 +33,9 @@ namespace MiningSimulator.Ores
         {
             if (design) return;
             sharedStyle = UIStyle.Shared;
-            body = sharedStyle ? sharedStyle.bodyFont : Resources.Load<TMP_FontAsset>("SurvivorRoboto");
+            body = sharedStyle ? sharedStyle.bodyFont : TMP_Settings.defaultFontAsset;
             if (!body) body = fallback;
-            if (sharedStyle) pixel = sharedStyle.Pixel;
-            else
-            {
-                var font = Resources.Load<Font>("SurvivorPixelify");
-                if (font)
-                {
-                    pixel = TMP_FontAsset.CreateFontAsset(font);
-                    ownsPixelFont = true;
-                }
-            }
+            pixel = sharedStyle ? sharedStyle.Pixel : body;
 
             var root = (RectTransform)transform;
             foreach (Transform child in root) child.gameObject.SetActive(false);
@@ -83,9 +73,9 @@ namespace MiningSimulator.Ores
                 foreach (float y in new[]{29f, 778f}) Flat(design, "Rivet", x, y, 3, 3, C(0x77695E));
 
             Surface(design, "Recessed card tray", 38, 184, 1356, 532, Tray, C(0x44382F), C(0x0A0706), 5, 2, true);
-            Label(design, "Mode", "SURVIVOR / THE SANCTUARY", 55, 50, 400, 22, 14, Muted, bold:true);
+            Localize(Label(design, "Mode", "SURVIVOR / THE SANCTUARY", 55, 50, 400, 22, 14, Muted, bold:true), "DRAFT_HEADER");
             view.title = Label(design, "Title", "", 55, 79, 820, 69, 52, Ink, heading:true);
-            Label(design, "Subtitle", "One choice. A stronger run.", 55, 145, 460, 26, 18, Muted);
+            Localize(Label(design, "Subtitle", "One choice. A stronger run.", 55, 145, 460, 26, 18, Muted), "DRAFT_SUBTITLE");
             view.queueCount = Label(design, "Queued cards", "", 1140, 145, 236, 28, 14, Muted, TextAlignmentOptions.MidlineRight, bold:true);
             view.close = Control(design, "Close", 1354, 47, 34, 32, "×", out _);
             BuildOwned(view);
@@ -103,7 +93,7 @@ namespace MiningSimulator.Ores
             later.margin = new Vector4(15, 0, 0, 0);
             Label((RectTransform)view.later.transform, "Esc", "Esc", 104, 0, 43, 33, 13, Muted, TextAlignmentOptions.MidlineRight);
             Label(design, "Keys", "1–3", 420, 748, 42, 33, 17, Teal, bold:true);
-            Label(design, "Hint", "Choose an offer", 463, 748, 250, 33, 15, Ink);
+            Localize(Label(design, "Hint", "Choose an offer", 463, 748, 250, 33, 15, Ink), "DRAFT_KEYBOARD_HINT");
             view.transparent = null;
             view.transparentLabel = null;
             view.sceneryCover = null;
@@ -119,16 +109,16 @@ namespace MiningSimulator.Ores
             Raised(design, "Your build", 48, 192, 341, 512, C(0x1C1714), C(0x57493D), 4);
             Raised(design, "Level badge", 65, 209, 39, 34, ButtonFill, ButtonEdge, 3);
             view.playerLevel = Label(design, "Player level", "", 65, 209, 39, 34, 20, Ink, TextAlignmentOptions.Center, bold:true);
-            Label(design, "Build title", "YOUR BUILD", 116, 208, 230, 24, 18, Ink, heading:true);
-            Label(design, "Combat mode", "SURVIVOR / AUTOMATIC ATTACKS", 116, 232, 245, 16, 11, Muted, bold:true);
+            Localize(Label(design, "Build title", "YOUR BUILD", 116, 208, 230, 24, 18, Ink, heading:true), "DRAFT_BUILD_TITLE");
+            Localize(Label(design, "Combat mode", "SURVIVOR / AUTOMATIC ATTACKS", 116, 232, 245, 16, 11, Muted, bold:true), "DRAFT_COMBAT_MODE");
             Flat(design, "Stats divider", 67, 263, 303, 1, Line);
-            Label(design, "Current stats", "CURRENT STATS", 67, 278, 220, 20, 13, Muted, bold:true);
-            view.damage = Stat("Damage", 309);
-            view.attackSpeed = Stat("Attack speed", 340);
-            view.attackRange = Stat("Attack range", 371);
-            view.projectileSpeed = Stat("Projectile speed", 402);
+            Localize(Label(design, "Current stats", "CURRENT STATS", 67, 278, 220, 20, 13, Muted, bold:true), "DRAFT_CURRENT_STATS");
+            view.damage = Stat("Damage", "DRAFT_BUILD_DAMAGE", 309);
+            view.attackSpeed = Stat("Attack speed", "DRAFT_BUILD_ATTACK_SPEED", 340);
+            view.attackRange = Stat("Attack range", "DRAFT_BUILD_ATTACK_RANGE", 371);
+            view.projectileSpeed = Stat("Projectile speed", "DRAFT_BUILD_PROJECTILE_SPEED", 402);
             Flat(design, "Owned divider", 67, 450, 303, 1, Line);
-            Label(design, "Owned cards", "OWNED CARDS", 67, 473, 190, 25, 17, Ink, heading:true);
+            Localize(Label(design, "Owned cards", "OWNED CARDS", 67, 473, 190, 25, 17, Ink, heading:true), "DRAFT_OWNED_CARDS");
             view.ownedCount = Label(design, "Owned count", "", 284, 475, 81, 20, 12, Muted, TextAlignmentOptions.MidlineRight, bold:true);
             var scroll = Rect(design, "Owned scroll", 66, 503, 302, 174).gameObject.AddComponent<ScrollRect>();
             Flat(scroll.transform, "Scroll target", 0, 0, 302, 174, Color.clear).raycastTarget = true;
@@ -146,7 +136,7 @@ namespace MiningSimulator.Ores
             group.childForceExpandHeight = false;
             group.childForceExpandWidth = false;
             view.ownedContent.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            view.ownedEmpty = Label(view.ownedContent, "Empty", "Your journey begins here.", 0, 0, 302, 36, 15, Muted);
+            view.ownedEmpty = Localize(Label(view.ownedContent, "Empty", "Your journey begins here.", 0, 0, 302, 36, 15, Muted), "DRAFT_OWNED_EMPTY");
             var row = view.ownedRowTemplate = Rect(view.ownedContent, "Owned row template", 0, 0, 302, 41);
             Flat(row, "Icon slot", 0, 3, 32, 32, Well);
             Icons(row, 2, 5, 28, out _, out _);
@@ -156,9 +146,16 @@ namespace MiningSimulator.Ores
             row.gameObject.SetActive(false);
         }
 
-        private TMP_Text Stat(string name, float y)
+        private static TMP_Text Localize(TMP_Text label, string key)
         {
-            Label(design, name, name, 69, y, 190, 25, 16, Muted);
+            var translation = label.gameObject.AddComponent<Lean.Localization.LeanLocalizedTextMeshProUGUI>();
+            translation.TranslationName = key;
+            return label;
+        }
+
+        private TMP_Text Stat(string name, string key, float y)
+        {
+            Localize(Label(design, name, name, 69, y, 190, 25, 16, Muted), key);
             return Label(design, name + " value", "", 247, y, 117, 25, 17, Ink, TextAlignmentOptions.MidlineRight, bold:true);
         }
 
@@ -236,6 +233,7 @@ namespace MiningSimulator.Ores
             private readonly Image tag, rail;
             private readonly Image[] cells;
             private readonly TMP_Text rarityLabel, actionLabel;
+            private string selectText, selectedText;
             private readonly ScrollRect descriptionScroll;
             private readonly TMP_Text description;
             private Color accent;
@@ -247,10 +245,12 @@ namespace MiningSimulator.Ores
                 this.descriptionScroll = descriptionScroll; this.description = description;
             }
 
-            internal void UpdateOffer(SurvivorUpgradeData.Offer offer, int level)
+            internal void UpdateOffer(SurvivorUpgradeData.Offer offer, int level, string action = null, string selected = null, Color? draftAccent = null, int draftCap = 0)
             {
+                selectText = action;
+                selectedText = selected;
                 int rarity = Mathf.Clamp(offer.rarity, 0, Rarity.Length - 1);
-                accent = Rarity[rarity];
+                accent = draftAccent ?? Rarity[rarity];
                 var bg = accent;
                 bg.a = rarity == 4 ? 1f : .15f;
                 tag.color = bg;
@@ -259,7 +259,8 @@ namespace MiningSimulator.Ores
                     RarityTagWidths[rarity] + (offer.shiny ? 65 : 0));
                 rail.color = rarity is 1 or 4 ? accent : Color.clear;
                 rail.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, rarity == 4 ? 3 : 2);
-                float progress = level * cells.Length / (float)SurvivorUpgradeData.LevelCap;
+                int maximum = draftCap > 0 ? draftCap : SurvivorUpgradeData.LevelCap;
+                float progress = level * cells.Length / (float)maximum;
                 for (int i = 0; i < cells.Length; i++)
                 {
                     cells[i].color = accent;
@@ -287,7 +288,7 @@ namespace MiningSimulator.Ores
                 var color = focused ? Teal : accent;
                 Paint(frame, Card, color, 4);
                 Paint(action, focused ? C(0x20352D) : ButtonFill, focused ? Teal : ButtonEdge, 3);
-                actionLabel.text = acquired ? "ACQUIRED" : "SELECT UPGRADE";
+                actionLabel.text = acquired ? selectedText ?? "ACQUIRED" : selectText ?? "SELECT UPGRADE";
                 actionLabel.color = focused ? Teal : Ink;
             }
         }
@@ -418,10 +419,6 @@ namespace MiningSimulator.Ores
         {
             if (dither) Destroy(dither);
             if (hazard) Destroy(hazard);
-            if (!ownsPixelFont || !pixel) return;
-            foreach (var atlas in pixel.atlasTextures) if (atlas) Destroy(atlas);
-            if (pixel.material) Destroy(pixel.material);
-            Destroy(pixel);
         }
     }
 }

@@ -42,11 +42,16 @@ namespace MiningSimulator.Ores
         private PlayerGraphicsOptions graphicsOptions;
         private PlayerGraphicsPanel graphicsPanel;
 
-        private UIStyle survivorTheme;
+        [SerializeField, HideInInspector] private UIStyle survivorTheme;
 
         internal void ApplySurvivorTheme(UIStyle theme, Sprite bevel)
         {
-            if (!settingsPanel || !theme || !bevel || survivorTheme == theme) return;
+            if (!settingsPanel || !theme || !bevel) return;
+            if (survivorTheme == theme)
+            {
+                graphicsPanel?.ApplySurvivorTheme(theme, bevel);
+                return;
+            }
             survivorTheme = theme;
             var root = settingsPanel.transform;
             SetSurface(settingsPanel.GetComponent<Image>(), theme.panel);
@@ -109,6 +114,13 @@ namespace MiningSimulator.Ores
             }
         }
 
+#if UNITY_EDITOR
+        internal void AuthorMenuSettings(UIStyle theme, Sprite bevel)
+        {
+            ApplySurvivorTheme(theme, bevel);
+            PositionSurvivorSettings();
+        }
+
         private void PositionSurvivorSettings()
         {
             if (!survivorTheme || !(settingsPanel.transform is RectTransform panel) ||
@@ -119,6 +131,8 @@ namespace MiningSimulator.Ores
             float available = Mathf.Max(0f, (parent.rect.width - panel.rect.width * panel.localScale.x) * .5f - 38f);
             panel.anchoredPosition = new Vector2(-Mathf.Min(available, parent.rect.width * .245f), 0f);
         }
+
+#endif
 
         public event Action PanelOpened;
         public event Action PanelClosed;
@@ -215,7 +229,6 @@ namespace MiningSimulator.Ores
             {
                 settingsPanel?.SetActive(true);
             }
-            PositionSurvivorSettings();
             UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(closeButton ? closeButton.gameObject : null);
             PanelOpened?.Invoke();
         }

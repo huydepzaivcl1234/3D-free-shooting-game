@@ -11,14 +11,17 @@ namespace GameData.Player.Script
         private CharacterHealth health;
         public int EncounterDay { get; private set; }
         public bool DefeatedByPlayer => health && health.Health <= 0f && MonsterKillCredit.IsPlayerOwned(health.LastDamageSource);
-        private void OnEnable()
+        private void Awake()
         {
             health = GetComponent<CharacterHealth>();
-            if (!clock) clock = FindAnyObjectByType<DayNightSystem>();
-            EncounterDay = clock ? clock.DayNumber : 0;
             health.Died += OnDeath;
         }
-        private void OnDisable() { if (health) health.Died -= OnDeath; }
+        private void OnEnable()
+        {
+            if (!clock) clock = FindAnyObjectByType<DayNightSystem>();
+            EncounterDay = clock ? clock.DayNumber : 0;
+        }
+        private void OnDestroy() { if (health) health.Died -= OnDeath; }
         private void OnDeath()
         {
             if (!DefeatedByPlayer) return;

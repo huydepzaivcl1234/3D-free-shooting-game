@@ -32,9 +32,15 @@ namespace MiningSimulator.Ores
         [SerializeField] private Sprite goldIcon, gemIcon;
         [SerializeField] private UnityEngine.UI.Image selectedSwatch;
         private Sprite bevel, focusOutline;
+        private Vector3 authoredFrameScale;
+        private Vector4 authoredActionMargin;
+        private TextAlignmentOptions authoredActionAlignment;
 
         private void BindLayout(GameMainMenu menu)
         {
+            authoredFrameScale = frame.localScale;
+            authoredActionMargin = actionLabel.margin;
+            authoredActionAlignment = actionLabel.alignment;
             playButton.onClick.AddListener(menu.Play);
             skinsButton.onClick.AddListener(EnterSkins);
             shopButton.onClick.AddListener(() => menu.OpenShopFor(shopButton));
@@ -54,7 +60,6 @@ namespace MiningSimulator.Ores
 #if UNITY_EDITOR
         public bool HasEditableLayout => frame && home && selector;
         public bool IsEditableSkinPageOpen => selector && selector.gameObject.activeSelf;
-        public void ApplyEditableHomeDesign() => ApplyHomeDesign();
 
         public IReadOnlyList<UnityEngine.Object> BuildEditableLayout(GameMainMenu menu)
         {
@@ -494,10 +499,16 @@ namespace MiningSimulator.Ores
         {
             costIcon.enabled = locked && (skin.unlockCostGold > 0 ^ skin.unlockCostGems > 0);
             costIcon.sprite = skin.unlockCostGold > 0 ? goldIcon : gemIcon;
-            var labelRect = actionLabel.rectTransform;
-            labelRect.anchoredPosition = new Vector2(costIcon.enabled ? 73 : 12, 0);
-            labelRect.sizeDelta = new Vector2(costIcon.enabled ? 334 : 396, 78);
-            actionLabel.alignment = costIcon.enabled ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center;
+            if (!Application.isPlaying) return;
+            Vector4 margin = authoredActionMargin;
+            if (costIcon.enabled)
+            {
+                var labelRect = actionLabel.rectTransform;
+                var iconBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(labelRect, costIcon.rectTransform);
+                margin.x = Mathf.Max(margin.x, iconBounds.max.x - labelRect.rect.xMin + 8);
+            }
+            actionLabel.margin = margin;
+            actionLabel.alignment = costIcon.enabled ? TextAlignmentOptions.MidlineLeft : authoredActionAlignment;
         }
 
         private static string Cost(CharacterSkinData skin)
@@ -552,7 +563,7 @@ namespace MiningSimulator.Ores
         {
             var bounds = ((RectTransform)transform).rect;
             float scale = Mathf.Min(bounds.width / 1920f, bounds.height / 1080f);
-            frame.localScale = Vector3.one * Mathf.Max(.01f, scale);
+            frame.localScale = authoredFrameScale * Mathf.Max(.01f, scale);
             var shown = page == Page.SkinSelect ? selector : page == Page.Quests ? questPage : home;
             shown.alpha = Mathf.MoveTowards(shown.alpha, 1f, Time.unscaledDeltaTime / .16f);
         }

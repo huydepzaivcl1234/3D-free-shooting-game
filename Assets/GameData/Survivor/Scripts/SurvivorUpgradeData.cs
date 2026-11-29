@@ -4,7 +4,7 @@ using UnityEngine;
 using MiningSimulator.Ores;
 namespace GameData.Player.Script
 {
-    public enum SurvivorUpgradeId { PhysicalDamage,AttackSpeed,ReloadSpeed,AttackRange,ProjectileSpeed,Armor,MagicResistance,MoveSpeed,Magazine,LifeSteal,Regeneration,MaxHealth,SplitShot,FleetForce,ArmorStrike,LifeSpring,PowerSurge,Burn,ProjectileSize,Shield,Airborne,Aura,Ricochet,Invulnerability,Quickening,FlatPower,TwinMagic,ReactiveArmor,Weaken,EmergencyHeal,Retaliate,BossVitality,DoubleBasics,OrbBarrage,TripleBasics,Frostbite,CardFortune,TrueBarrage,TitanBlessing,MissingHealthArmor,ChargedCube,CardMagnet,FlyingSword,LegendaryBomb,Count }
+    public enum SurvivorUpgradeId { PhysicalDamage,AttackSpeed,ReloadSpeed,AttackRange,ProjectileSpeed,Armor,MagicResistance,MoveSpeed,Magazine,LifeSteal,Regeneration,MaxHealth,SplitShot,FleetForce,ArmorStrike,LifeSpring,PowerSurge,Burn,ProjectileSize,Shield,Airborne,Aura,Ricochet,Invulnerability,Quickening,FlatPower,TwinMagic,ReactiveArmor,Weaken,EmergencyHeal,Retaliate,BossVitality,DoubleBasics,OrbBarrage,TripleBasics,Frostbite,CardFortune,TrueBarrage,TitanBlessing,MissingHealthArmor,ChargedCube,CardMagnet,FlyingSword,LegendaryBomb,OrbDamage,OrbCount,OrbBounces,OrbSpeed,OrbSize,OrbRank,AuraRank,AuraDamage,AuraSize,BlessStrength,BlessAttackSpeed,BlessSpeed,BlessProjectileSpeed,BlessPrecision,BlessCrit,BlessQuantity,BlessLuck,BlessCurse,BlessLifeSteal,BlessChaos,ChaosArmor,ChaosResistance,RapierRank,RapierDamage,RapierCount,RapierSize,RapierCritChance,RapierCritDamage,RapierAttackSpeed,RocketRank,RocketDamage,RocketCount,RocketSpeed,RocketSize,RocketCritChance,RocketCritDamage,ChaosSize,ChaosRegen,ChaosEvasion,ChaosJumps,ChaosPickupRange,ChaosXpGain,ChaosGoldGain,Count }
     [CreateAssetMenu(menuName="Survivor/Upgrade Cards")]
     public sealed class SurvivorUpgradeData : ScriptableObject
     {
@@ -17,9 +17,9 @@ namespace GameData.Player.Script
             public string unit="%";
             public Sprite icon;
             public bool Ability=>id>=SurvivorUpgradeId.SplitShot&&id!=SurvivorUpgradeId.ProjectileSize;
-            public bool Retired=>id==SurvivorUpgradeId.Magazine||id==SurvivorUpgradeId.ReloadSpeed;
+            public bool Retired=>id is SurvivorUpgradeId.Magazine or SurvivorUpgradeId.ReloadSpeed or SurvivorUpgradeId.Aura;
         }
-        [Serializable] public struct Offer { public SurvivorUpgradeId id; public int rarity; public float amount; public bool shiny; }
+        [Serializable] public struct Offer { public SurvivorUpgradeId id; public int rarity; public float amount; public bool shiny; public SurvivorUpgradeId secondStat; public float secondAmount; public SurvivorUpgradeId thirdStat; public float thirdAmount; public SurvivorUpgradeId item; }
         public SurvivorAbilityData abilityData;
         public string Title(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.LegendaryBomb&&abilityData&&abilityData.legendary.giantBomb.title=="Giant Bomb"?MiningLocalization.TextKey("SURVIVOR_GIANT_BOMB", "Giant Bomb"):abilityData&&abilityData.Find(id)!=null?abilityData.Find(id).title:Find(id)?.title??"";
         public string Description(SurvivorUpgradeId id)=>abilityData&&abilityData.Find(id)!=null?abilityData.Description(id):Find(id)?.description??"";
@@ -121,7 +121,7 @@ namespace GameData.Player.Script
             return result;
         }
         public bool HasEligible(PlayerStats player,bool abilities)=>Eligible(player,abilities).Count>0;
-        public List<Offer> Roll(PlayerStats player,int count=3,bool abilities=false,float rarityMultiplier=1f, IReadOnlyList<Offer> previous=null)
+        public List<Offer> Roll(PlayerStats player,int count=3,bool abilities=false,float rarityMultiplier=1f, IReadOnlyList<Offer> previous=null, bool legendaryStats=false)
         {
             var offers=new List<Offer>(Mathf.Max(0,count));var available=Eligible(player,abilities);var pool=abilities?abilityCards:basicCards;if(pool==null)return offers;
             if (previous != null)
@@ -139,7 +139,9 @@ namespace GameData.Player.Script
                 rarePercent=Mathf.Min(100,chances.rarePercent*rarityMultiplier),uncommonPercent=Mathf.Min(100,chances.uncommonPercent*rarityMultiplier)};
             while(offers.Count<count&&SequentialRarity.TryRoll(available,chances,c=>(MiningItemRarity)c.rarity,c=>c.card.weight,out int index))
             {
-                var pick=available[index];var def=Find(pick.card.id);float rarityBonus=basicRarityBonusPercent!=null&&pick.rarity<basicRarityBonusPercent.Length?Mathf.Max(0,basicRarityBonusPercent[pick.rarity]):0;float amount=def.Ability?1:def.amount*pick.card.amountMultiplier*(1+rarityBonus*.01f);
+                var pick=available[index];
+                if (legendaryStats && !abilities) pick.rarity = 4;
+                var def=Find(pick.card.id);float rarityBonus=basicRarityBonusPercent!=null&&pick.rarity<basicRarityBonusPercent.Length?Mathf.Max(0,basicRarityBonusPercent[pick.rarity]):0;float amount=def.Ability?1:def.amount*pick.card.amountMultiplier*(1+rarityBonus*.01f);
                 if(float.IsNaN(amount)||float.IsInfinity(amount)||amount<=0)break;
                 bool shiny=!def.Ability&&UnityEngine.Random.value<shinyPercent*.01f;
                 if(shiny)amount+=ShinyBaseBonus(player,def.id);

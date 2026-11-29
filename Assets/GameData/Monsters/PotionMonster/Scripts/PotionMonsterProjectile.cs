@@ -11,10 +11,12 @@ namespace MiningSimulator.Ores
         private float yellowDamage;
         private int kind;
         private bool resolved;
-        public void Launch(MushroomMonster attacker,CharacterHealth target,int potion){owner=attacker;victim=target;data=attacker.SpeciesData as PotionMonsterData;start=transform.position;age=0;kind=potion;yellowDamage=data?data.YellowDamage(attacker.Level):0;resolved=false;PotionMonsterAbility.FitPotion(gameObject,data?data.potionSize:.24f);} 
+        private uint ownerLease, victimLease;
+        public void Launch(MushroomMonster attacker,CharacterHealth target,int potion){owner=attacker;victim=target;ownerLease=owner&&owner.Health?owner.Health.PoolLease:0;victimLease=victim?victim.PoolLease:0;data=attacker.SpeciesData as PotionMonsterData;start=transform.position;age=0;kind=potion;yellowDamage=data?data.YellowDamage(attacker.Level):0;resolved=false;PotionMonsterAbility.FitPotion(gameObject,data?data.potionSize:.24f);}
         private void Update(){if(!RuneStation.PlayerUsesRuneTime&&Step(Time.deltaTime))SceneProjectilePool.Release(gameObject);}
         public bool Step(float seconds){
-            if(resolved||!data||!victim||!victim.IsTargetable)return true;
+            if(resolved||!data||!victim||victim.PoolLease!=victimLease||!victim.IsTargetable)return true;
+            if(owner&&owner.Health&&owner.Health.PoolLease!=ownerLease)owner=null;
             age+=Mathf.Max(0,seconds);float t=Mathf.Clamp01(age/Mathf.Max(.1f,data.flightSeconds));
             var collider=victim.GetComponent<Collider>();var end=collider&&collider.enabled?collider.bounds.center:victim.transform.position+Vector3.up*.5f;
             transform.position=Vector3.Lerp(start,end,t)+Vector3.up*(4*data.arcHeight*t*(1-t));transform.Rotate(Vector3.right,360*seconds,Space.Self);

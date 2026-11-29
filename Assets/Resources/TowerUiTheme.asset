@@ -12,5 +12,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ac8b8ce59b4c5da40891935beed6de02, type: 3}
   m_Name: TowerUiTheme
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.TowerUiTheme
-  titleFont: {fileID: 11400000, guid: 69135959ec3bbf442921e2eccf9aa4e3, type: 2}
-  bodyFont: {fileID: 11400000, guid: 60f29145b3cdd8245a4a736dafa0c126, type: 2}
+  titleFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
+  bodyFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}

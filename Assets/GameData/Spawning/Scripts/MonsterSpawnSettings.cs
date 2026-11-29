@@ -31,8 +31,14 @@ namespace MiningSimulator.Ores
         [Header("Survivor stage and overtime")]
         [Min(1)] public float stageSeconds = 600, stageTwoSeconds = 540, stageThreeSeconds = 480;
         [Min(0)] public float difficultyPerStage = .35f;
-        [Min(0)] public float eliteChancePerDifficulty = .006f;
-        [Min(1)] public float eliteHealth = 3, eliteSize = 1.25f, eliteExperience = 10;
+        [Range(0, 1)] public float baseEliteSpawnChance = .03f;
+        [Min(0)] public float eliteChancePerMinute = .004f;
+        [UnityEngine.Serialization.FormerlySerializedAs("eliteHealth"), Min(1)] public float eliteStats = 1.35f;
+        [Min(1)] public float eliteSize = 1.35f;
+        [UnityEngine.Serialization.FormerlySerializedAs("eliteExperience"), Min(1)] public float eliteXpMultiplier = 3.5f;
+        [Min(1)] public float eliteGoldMultiplier = 4f;
+        [Range(0, 1)] public float eliteFreeChestDropChance = .35f;
+        public bool firstEliteFreeChestGuaranteed = true;
         [Range(0, 1)] public float rewardChestChance = .02f;
         [Min(0)] public float firstMinibossSecond = 180, secondMinibossSecond = 480;
         public MushroomMonster firstMiniboss, secondMiniboss, stageBoss;

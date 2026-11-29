@@ -28,7 +28,7 @@ namespace MiningSimulator.Ores
         void SanctuaryInput()
         {
             if(!choiceOpen||Keyboard.current==null)return;
-            if(Keyboard.current.escapeKey.wasPressedThisFrame){ClosePending();return;}
+            if(Keyboard.current.escapeKey.wasPressedThisFrame){if(!orbChoice)ClosePending();return;}
             if(Keyboard.current.digit1Key.wasPressedThisFrame)PickWithFeedback(0);
             if(Keyboard.current.digit2Key.wasPressedThisFrame)PickWithFeedback(1);
             if(Keyboard.current.digit3Key.wasPressedThisFrame)PickWithFeedback(2);

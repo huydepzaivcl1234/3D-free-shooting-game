@@ -71,7 +71,9 @@ namespace GameData.Player.Script
             if(!data||!victim||!victim.IsMonster)return;
             // Reserve before nested damage listeners; one independent gate per victim.
             bool ethereal=progress.etherealWeapon&&!basicAttack&&victim.Health>0&&MonsterKillCredit.IsPlayerOwned(source)&&TryEthereal(victim);
-            MiningDamagePopup.ShowForTarget(actualDamage,victim,data.damagePopup,type,victim.IsPeriodicDamage);
+            var popup = FloatingDamagePoolManager.Instance;
+            if (!popup || !popup.CanPresent)
+                MiningDamagePopup.ShowForTarget(actualDamage,victim,data.damagePopup,type,victim.IsPeriodicDamage);
             if(progress.bloodTears&&playerHealth&&MonsterKillCredit.IsPlayerOwned(source))playerHealth.Heal(actualDamage*data.bloodTears.bloodTearsHealFraction);
             if(progress.giantBomb&&!GiantBombWaves.ApplyingDamage)
             {

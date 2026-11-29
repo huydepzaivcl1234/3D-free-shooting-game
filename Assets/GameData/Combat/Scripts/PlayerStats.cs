@@ -18,6 +18,136 @@ namespace MiningSimulator.Ores
         private int[] upgradeLevels=new int[(int)SurvivorUpgradeId.Count];
         private float[] upgradeTotals=new float[(int)SurvivorUpgradeId.Count];
         private float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
+        private int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed;
+        public int EnergyOrbLevel => 1 + UpgradeLevel(SurvivorUpgradeId.OrbRank);
+        internal int PendingOrbDrafts => orbDrafts;
+        internal bool OrbBanned(SurvivorUpgradeId id) => (orbBanishMask & (1 << ((int)id - (int)SurvivorUpgradeId.OrbDamage))) != 0;
+        internal int OrbRerolls => Mathf.Max(0, coreData.energyOrb.rerollsPerRun - orbRerollsUsed);
+        internal int OrbBanishes => Mathf.Max(0, coreData.energyOrb.banishesPerRun - orbBanishesUsed);
+
+        internal bool SpendOrbReroll()
+        {
+            if (saveBlocked || orbDrafts <= 0 || OrbRerolls <= 0) return false;
+            orbRerollsUsed++;
+            dirty = true;
+            SaveProgress();
+            return true;
+        }
+
+        public const int WeaponSlotLimit = 4, BlessingSlotLimit = 4;
+        private readonly SurvivorUpgradeId[] blessingSlots = new SurvivorUpgradeId[BlessingSlotLimit];
+        public int BlessingCount { get; private set; }
+        public int AuraLevel => UpgradeLevel(SurvivorUpgradeId.AuraRank);
+        public int RapierLevel => UpgradeLevel(SurvivorUpgradeId.RapierRank);
+        public int RocketLevel => UpgradeLevel(SurvivorUpgradeId.RocketRank);
+        public int WeaponCount => (coreData && coreData.energyOrb ? 1 : 0) + (AuraLevel > 0 ? 1 : 0) + (RapierLevel > 0 ? 1 : 0) + (RocketLevel > 0 ? 1 : 0);
+        public float LuckBonus => ((coreData ? coreData.luck : 0f) + UpgradeBonus(SurvivorUpgradeId.BlessLuck)) * .01f;
+        public float CurseBonus => UpgradeBonus(SurvivorUpgradeId.BlessCurse) * .01f;
+        public float BlessDamageMultiplier => 1f + UpgradeBonus(SurvivorUpgradeId.BlessStrength) * .01f;
+        public float CriticalChance => ((coreData ? coreData.criticalChancePercent : 0f) + UpgradeBonus(SurvivorUpgradeId.BlessPrecision)) * .01f;
+        public float CriticalMultiplier => 2f * (1f + UpgradeBonus(SurvivorUpgradeId.BlessCrit) * .01f);
+        public float WeaponSizeMultiplier => 1f + UpgradeBonus(SurvivorUpgradeId.ChaosSize) * .01f;
+        public float EvasionChance => Mathf.Clamp01(((coreData ? coreData.evasionPercent : 0f) +
+            UpgradeBonus(SurvivorUpgradeId.ChaosEvasion)) * .01f);
+        public float PickupRangeMultiplier => 1f + UpgradeBonus(SurvivorUpgradeId.ChaosPickupRange) * .01f;
+        public float GoldGainMultiplier => 1f + UpgradeBonus(SurvivorUpgradeId.ChaosGoldGain) * .01f;
+        public int ExtraJumps => Mathf.FloorToInt(UpgradeBonus(SurvivorUpgradeId.ChaosJumps));
+        public int BonusProjectileCount => Mathf.FloorToInt(UpgradeBonus(SurvivorUpgradeId.BlessQuantity));
+        public float LifeStealChance => Mathf.Clamp01(UpgradeBonus(SurvivorUpgradeId.BlessLifeSteal) * .01f);
+        public float LifeStealHealFraction { get; private set; } = .1f;
+
+        public SurvivorUpgradeId EquippedBlessing(int index) =>
+            (uint)index < (uint)BlessingCount ? blessingSlots[index] : SurvivorUpgradeId.Count;
+
+        internal BlessingData FindBlessing(SurvivorUpgradeId id)
+        {
+            if (!coreData || coreData.blessings == null) return null;
+            foreach (var blessing in coreData.blessings)
+                if (blessing && blessing.stat == id) return blessing;
+            return null;
+        }
+
+        internal int LoadoutLevel(SurvivorUpgradeId id) =>
+            id == SurvivorUpgradeId.OrbRank ? EnergyOrbLevel : UpgradeLevel(id);
+
+        internal bool CanDraftLoadout(SurvivorUpgradeId id)
+        {
+            if (OrbBanned(id)) return false;
+            if (id == SurvivorUpgradeId.OrbRank) return coreData.energyOrb && EnergyOrbLevel < WeaponData.LevelCap;
+            if (id == SurvivorUpgradeId.AuraRank) return coreData.aura && AuraLevel < WeaponData.LevelCap &&
+                (AuraLevel > 0 || WeaponCount < WeaponSlotLimit);
+            if (id == SurvivorUpgradeId.RapierRank) return coreData.magicRapier && RapierLevel < WeaponData.LevelCap &&
+                (RapierLevel > 0 || WeaponCount < WeaponSlotLimit);
+            if (id == SurvivorUpgradeId.RocketRank) return coreData.rocket && RocketLevel < WeaponData.LevelCap &&
+                (RocketLevel > 0 || WeaponCount < WeaponSlotLimit);
+            int level = UpgradeLevel(id);
+            return BlessingData.IsBlessing(id) && level < BlessingData.LevelCap &&
+                (level > 0 || BlessingCount < BlessingSlotLimit);
+        }
+
+        internal bool ResolveOrbDraft(SurvivorUpgradeData.Offer offer, bool take, bool banish, out ChaosBlessing.Roll chaos)
+        {
+            chaos = default;
+            if (saveBlocked || orbDrafts <= 0) return false;
+            if (banish)
+            {
+                if (OrbBanishes <= 0 || !CanDraftLoadout(offer.item)) return false;
+                orbBanishMask |= 1 << ((int)offer.item - (int)SurvivorUpgradeId.OrbDamage);
+                orbBanishesUsed++;
+            }
+            else if (take && offer.item != SurvivorUpgradeId.Count)
+            {
+                if (!CanDraftLoadout(offer.item)) return false;
+                if (BlessingData.IsBlessing(offer.item) && UpgradeLevel(offer.item) == 0)
+                    blessingSlots[BlessingCount++] = offer.item;
+                upgradeLevels[(int)offer.item]++;
+                if (offer.item == SurvivorUpgradeId.BlessChaos)
+                {
+                    chaos = ChaosBlessing.ApplyRoll(offer.rarity);
+                    Add(chaos.Stat, chaos.Amount);
+                }
+                else
+                {
+                    Add(offer.id, offer.amount);
+                    Add(offer.secondStat, offer.secondAmount);
+                    Add(offer.thirdStat, offer.thirdAmount);
+                }
+            }
+            orbDrafts--;
+            dirty = true;
+            if (chaos.Amount <= 0f) SaveProgress();
+            return true;
+
+            void Add(SurvivorUpgradeId stat, float value)
+            {
+                if (value > 0f) upgradeTotals[(int)stat] += value;
+            }
+        }
+
+        private void RestoreLoadout(SurvivorUpgradeId[] savedSlots)
+        {
+            if (!coreData) return;
+            if (coreData.aura && AuraLevel == 0)
+            {
+                int old = UpgradeLevel(SurvivorUpgradeId.Aura);
+                if (old > 0)
+                {
+                    int rank = Mathf.Min(old, WeaponData.LevelCap);
+                    upgradeLevels[(int)SurvivorUpgradeId.AuraRank] = rank;
+                    upgradeTotals[(int)SurvivorUpgradeId.AuraDamage] = (rank - 1) * coreData.aura.damagePerUpgrade;
+                    upgradeTotals[(int)SurvivorUpgradeId.AuraSize] = (rank - 1) * coreData.aura.sizePerUpgrade;
+                }
+            }
+            BlessingCount = 0;
+            if (savedSlots != null)
+                foreach (var id in savedSlots)
+                {
+                    if (BlessingCount == BlessingSlotLimit) break;
+                    if (!BlessingData.IsBlessing(id) || UpgradeLevel(id) == 0 ||
+                        System.Array.IndexOf(blessingSlots, id, 0, BlessingCount) >= 0) continue;
+                    blessingSlots[BlessingCount++] = id;
+                }
+        }
         private void EnsureUpgradeCapacity(){if(upgradeLevels.Length!=(int)SurvivorUpgradeId.Count)System.Array.Resize(ref upgradeLevels,(int)SurvivorUpgradeId.Count);if(upgradeTotals.Length!=(int)SurvivorUpgradeId.Count)System.Array.Resize(ref upgradeTotals,(int)SurvivorUpgradeId.Count);}
         public int UpgradeLevel(SurvivorUpgradeId id)=>(uint)id<(uint)upgradeLevels.Length?upgradeLevels[(int)id]:0;
         public float UpgradeBonus(SurvivorUpgradeId id)=>(uint)id<(uint)upgradeTotals.Length?upgradeTotals[(int)id]:0;
@@ -60,7 +190,7 @@ namespace MiningSimulator.Ores
             transform.localScale = authoredBodyScale * size;
             appliedBodySize = size;
         }
-        public float MovementMultiplier=>1f+UpgradeBonus(SurvivorUpgradeId.MoveSpeed)*.01f;
+        public float MovementMultiplier=>1f+(UpgradeBonus(SurvivorUpgradeId.MoveSpeed)+UpgradeBonus(SurvivorUpgradeId.BlessSpeed))*.01f;
         public float WalkSpeed => ((coreData ? coreData.walkSpeed : 3f) * MovementMultiplier +
             (itemEffects ? Mathf.Max(0, itemEffects.PlayerMoveSpeedBonus) : 0)) * OvertimeMultiplier;
         public float RunSpeed => (WalkSpeed + (3f + (Support ? Support.RunBonus : 0f)) * OvertimeMultiplier) *
@@ -84,10 +214,10 @@ namespace MiningSimulator.Ores
             Resources.Load<RuneUpgradeData>("RuneUpgradeData"),
             Application.isPlaying ? GameSave.GetString(RuneUpgradeProgress.SaveKey, "") : null);
         public float Armor => ((DefenseAtLevel(coreData != null ? coreData.armor : data != null ? data.armor : 0f,
-            coreData != null ? coreData.armorPerLevel : data != null ? data.armorPerLevel : 0f) + RuneUpgrades.Bonus(RuneStat.Armor)+legacyArmorFlat) *
+            coreData != null ? coreData.armorPerLevel : data != null ? data.armorPerLevel : 0f) + RuneUpgrades.Bonus(RuneStat.Armor)+legacyArmorFlat+UpgradeBonus(SurvivorUpgradeId.ChaosArmor)) *
             (1+UpgradeBonus(SurvivorUpgradeId.Armor)*.01f) + (Support ? Support.Level(SupportUpgradeId.Armor) + Support.LeechArmor : 0f)) * OvertimeMultiplier;
         public float MagicResistance => ((DefenseAtLevel(coreData != null ? coreData.magicResistance : data != null ? data.magicResistance : 0f,
-            coreData != null ? coreData.magicResistancePerLevel : data != null ? data.magicResistancePerLevel : 0f) + RuneUpgrades.Bonus(RuneStat.MagicResistance)+legacyMagicFlat) *
+            coreData != null ? coreData.magicResistancePerLevel : data != null ? data.magicResistancePerLevel : 0f) + RuneUpgrades.Bonus(RuneStat.MagicResistance)+legacyMagicFlat+UpgradeBonus(SurvivorUpgradeId.ChaosResistance)) *
             (1+UpgradeBonus(SurvivorUpgradeId.MagicResistance)*.01f) + (Support ? Support.Level(SupportUpgradeId.MagicArmor) : 0f)) * OvertimeMultiplier;
         private float DefenseAtLevel(float baseline, float growth) => (float)System.Math.Min(float.MaxValue,
             (double)CombatDamage.NonNegative(baseline) + (double)CombatDamage.NonNegative(growth) * (Level - 1));
@@ -99,7 +229,7 @@ namespace MiningSimulator.Ores
         public float CalculateMaxHealth(float addedPercent=0) => (((((coreData != null ? Mathf.Max(1f, coreData.maxHealth) :
             data != null ? Mathf.Max(1, data.maxHealth + Mathf.Max(0, data.healthPerLevel) * (Level - 1)) : 100) * (1f + CardHealthPercent * .01f) + CardHealth) * (1f + RuneUpgrades.Bonus(RuneStat.Health) * .01f) * (itemEffects != null ? itemEffects.PlayerHealthMultiplier : 1f) + (coreData==null&&gunSpecials?gunSpecials.HunterBonusHealth:0))*(1f+(addedPercent+UpgradeBonus(SurvivorUpgradeId.MaxHealth))*.01f)+BossBonusHealth)*(1+(HasTitan?AbilityData.epic.titanBlessing.maxHealthPercent*.01f:0))+TitanFlatHealth) * OvertimeMultiplier;
         public float ResistanceScale => Mathf.Max(.01f, coreData != null ? coreData.resistanceScale : data != null ? data.resistanceScale : 100f);
-        public float RegenAmount => (Mathf.Max(0, coreData != null ? coreData.regenAmount : data != null ? data.regenAmount : 0f)+legacyRegenFlat)*(1+UpgradeBonus(SurvivorUpgradeId.Regeneration)*.01f) * OvertimeMultiplier;
+        public float RegenAmount => (Mathf.Max(0, coreData != null ? coreData.regenAmount : data != null ? data.regenAmount : 0f)+legacyRegenFlat+UpgradeBonus(SurvivorUpgradeId.ChaosRegen))*(1+UpgradeBonus(SurvivorUpgradeId.Regeneration)*.01f) * OvertimeMultiplier;
         public float RegenInterval => Mathf.Max(.1f, coreData != null ? coreData.regenInterval : data != null ? data.regenInterval : 5f);
         public float ConsumableDamageReduction => itemEffects != null ? itemEffects.PlayerDamageReduction : 0f;
         public float ConsumableMonsterTrueDamageFraction => itemEffects != null ? itemEffects.MonsterTrueDamageFraction : 0f;
@@ -108,7 +238,7 @@ namespace MiningSimulator.Ores
         public float CalculateAttacksPerSecond(float addedPercent=0){
             if(!coreData)return CalculateAttackSpeed(addedPercent);
             float quickening=UpgradeLevel(SurvivorUpgradeId.Quickening)>0?AbilityData.uncommon.quickening.bonus.At(UpgradeLevel(SurvivorUpgradeId.Quickening)):0;
-            float bonus=addedPercent+CardAttackSpeedPercent+CardAttackSpeed*100f+(AttackSpeedPotionMultiplier-1)*100f+RuneUpgrades.Bonus(RuneStat.AttackSpeed)+UpgradeBonus(SurvivorUpgradeId.AttackSpeed)+quickening;
+            float bonus=addedPercent+UpgradeBonus(SurvivorUpgradeId.BlessAttackSpeed)+CardAttackSpeedPercent+CardAttackSpeed*100f+(AttackSpeedPotionMultiplier-1)*100f+RuneUpgrades.Bonus(RuneStat.AttackSpeed)+UpgradeBonus(SurvivorUpgradeId.AttackSpeed)+quickening;
             float supportSpeed = Support ? Support.Level(SupportUpgradeId.AttackSpeed) + Support.MissingHealthPercent : 0f;
             return coreData.AttacksPerSecond(bonus) * (1f + supportSpeed * .01f) * OvertimeMultiplier *
                 (TryGetComponent<PotionPlayerEffect>(out var potionStatus) ? potionStatus.AttackSpeedMultiplier : 1f);
@@ -133,7 +263,7 @@ namespace MiningSimulator.Ores
         public float CalculateSurvivorDamage(float baseDamage,float extraPhysicalDamage=0) =>
             UpgradeDamage(((Mathf.Max(0,baseDamage)+GunLevelDamageBonus)*(1f+CardDamagePercent*.01f)+CardDamage)
             *GunDamageMultiplier*DamagePotionMultiplier*(1f+RuneUpgrades.Bonus(RuneStat.Damage)*.01f),extraPhysicalDamage);
-        public float GunBulletSpeedMultiplier => (1f + (GunCardBulletSpeedPercent+UpgradeBonus(SurvivorUpgradeId.ProjectileSpeed)) * .01f) * OvertimeMultiplier;
+        public float GunBulletSpeedMultiplier => (1f + (GunCardBulletSpeedPercent+UpgradeBonus(SurvivorUpgradeId.ProjectileSpeed)+UpgradeBonus(SurvivorUpgradeId.BlessProjectileSpeed)) * .01f) * OvertimeMultiplier;
         public bool AddCardBonus(MiningCardChoice choice, float amount)
         {
             if (amount <= 0f || float.IsNaN(amount) || float.IsInfinity(amount)) return false;
@@ -162,6 +292,7 @@ namespace MiningSimulator.Ores
         public float Experience => progression.Experience;
         public float ExperienceRequired => progression.Required;
         public float ExperienceProgress => Mathf.Clamp01(Experience / Mathf.Max(1, ExperienceRequired));
+        public event System.Action<float, float, int> ExperienceChanged;
         private const string ProgressSaveKey = "MiningSimulator.PlayerProgress.v1";
         private bool dirty, saveBlocked;
         private float nextSave;
@@ -171,6 +302,8 @@ namespace MiningSimulator.Ores
             public int version = 8;
             public float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
             public int bossesDefeated; public float bossBonusHealth;
+            public int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed;
+            public SurvivorUpgradeId[] blessingSlots;
             public int[] upgradeLevels;
             public float[] upgradeTotals;
             public float gunCardDamagePercent, gunCardBulletSpeedPercent;
@@ -188,6 +321,8 @@ namespace MiningSimulator.Ores
                 Support = TryGetComponent<PlayerSupportUpgrades>(out var support)
                     ? support : gameObject.AddComponent<PlayerSupportUpgrades>();
             authoredBodyScale=transform.localScale;
+            var leech = FindBlessing(SurvivorUpgradeId.BlessLifeSteal);
+            if (leech) LifeStealHealFraction = leech.healPercentOfDamage * .01f;
             gunSpecials=GetComponent<GameData.Player.Script.GunSpecialUpgrades>();
             itemEffects = FindFirstObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
             if (coreData != null) SetProgress(coreData.startingLevel, coreData.startingExperience, coreData.experienceRequired);
@@ -203,13 +338,17 @@ namespace MiningSimulator.Ores
             amount *= itemEffects != null ? itemEffects.PlayerExperienceMultiplier : 1f;
             if (amount <= 0 || float.IsNaN(amount) || float.IsInfinity(amount)) return;
             float growth = coreData != null ? Mathf.Max(1, coreData.experienceRequirementGrowth) : data != null ? Mathf.Max(1, data.experienceRequirementGrowth) : 1.25f;
-            progression.Add(amount, growth);
+            int oldLevel = Level;
+            progression.Add(amount * (1f + CurseBonus) * (1f + UpgradeBonus(SurvivorUpgradeId.ChaosXpGain) * .01f), growth);
+            if (coreData && coreData.energyOrb && Level > oldLevel) orbDrafts += Level - oldLevel;
             dirty = true;
+            ExperienceChanged?.Invoke(Experience, ExperienceRequired, Level);
         }
         public void SetProgress(int level, float experience, float requiredExperience)
         {
             progression.Set(level, experience, requiredExperience);
             dirty = true;
+            ExperienceChanged?.Invoke(Experience, ExperienceRequired, Level);
         }
         private void LoadProgress()
         {
@@ -226,11 +365,16 @@ namespace MiningSimulator.Ores
                     Debug.LogWarning("Player progression save is invalid or from an unsupported version. It is preserved until Reset Data.", this);
                     return;
                 }
+                orbDrafts = Mathf.Max(0, saved.orbDrafts);
+                orbBanishMask = saved.orbBanishMask;
+                orbRerollsUsed = Mathf.Max(0, saved.orbRerollsUsed);
+                orbBanishesUsed = Mathf.Max(0, saved.orbBanishesUsed);
                 for(int i=0;i<upgradeLevels.Length;i++)
                 {
                     upgradeLevels[i]=saved.upgradeLevels!=null&&i<saved.upgradeLevels.Length?Mathf.Clamp(saved.upgradeLevels[i],0,SurvivorUpgradeData.LevelCap):0;
                     upgradeTotals[i]=saved.upgradeTotals!=null&&i<saved.upgradeTotals.Length?SafeBonus(saved.upgradeTotals[i]):0;
                 }
+                RestoreLoadout(saved.blessingSlots);
                 legacyPhysicalPercent=SafeBonus(saved.legacyPhysicalPercent);legacyArmorFlat=SafeBonus(saved.legacyArmorFlat);legacyMagicFlat=SafeBonus(saved.legacyMagicFlat);legacyRegenFlat=SafeBonus(saved.legacyRegenFlat);
                 // Preserve earned effects while new stat cards use the new plan's flat/percent units.
                 if(saved.version<8){legacyPhysicalPercent=upgradeTotals[(int)SurvivorUpgradeId.PhysicalDamage];legacyArmorFlat=upgradeTotals[(int)SurvivorUpgradeId.Armor];legacyMagicFlat=upgradeTotals[(int)SurvivorUpgradeId.MagicResistance];legacyRegenFlat=upgradeTotals[(int)SurvivorUpgradeId.Regeneration];foreach(var id in new[]{SurvivorUpgradeId.PhysicalDamage,SurvivorUpgradeId.Armor,SurvivorUpgradeId.MagicResistance,SurvivorUpgradeId.Regeneration})upgradeTotals[(int)id]=0;}
@@ -255,6 +399,8 @@ namespace MiningSimulator.Ores
             if (!Application.isPlaying || !dirty || saveBlocked || (data == null && coreData == null)) return;
             GameSave.SetString(ProgressSaveKey, JsonUtility.ToJson(new SavedProgress
             { legacyPhysicalPercent=legacyPhysicalPercent,legacyArmorFlat=legacyArmorFlat,legacyMagicFlat=legacyMagicFlat,legacyRegenFlat=legacyRegenFlat,bossesDefeated=BossesDefeated,bossBonusHealth=BossBonusHealth,upgradeLevels=upgradeLevels,upgradeTotals=upgradeTotals,level = Level, experience = Experience, requiredExperience = ExperienceRequired,
+                orbDrafts = orbDrafts, orbBanishMask = orbBanishMask, orbRerollsUsed = orbRerollsUsed, orbBanishesUsed = orbBanishesUsed,
+                blessingSlots = blessingSlots,
                 cardDamage = CardDamage, cardHealth = CardHealth, cardAttackSpeed = CardAttackSpeed,
                 cardDamagePercent = CardDamagePercent, cardHealthPercent = CardHealthPercent,
                 cardAttackSpeedPercent = CardAttackSpeedPercent,
@@ -274,6 +420,9 @@ namespace MiningSimulator.Ores
                 var defaults = player.Data;
                 player.RuneUpgrades.Reset();
                 System.Array.Clear(player.upgradeLevels,0,player.upgradeLevels.Length);System.Array.Clear(player.upgradeTotals,0,player.upgradeTotals.Length);
+                player.BlessingCount = 0;
+                System.Array.Clear(player.blessingSlots, 0, BlessingSlotLimit);
+                player.orbDrafts = player.orbBanishMask = player.orbRerollsUsed = player.orbBanishesUsed = 0;
                 player.legacyPhysicalPercent=player.legacyArmorFlat=player.legacyMagicFlat=player.legacyRegenFlat=0;
                 player.CardDamage = player.CardHealth = player.CardAttackSpeed = 0f;
                 player.CardDamagePercent = player.CardHealthPercent = player.CardAttackSpeedPercent = 0f;

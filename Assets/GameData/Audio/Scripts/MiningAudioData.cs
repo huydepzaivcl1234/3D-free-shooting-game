@@ -71,16 +71,18 @@ namespace MiningSimulator.Ores
 
         [Header("UI SFX")]
         [SerializeField] private AudioClip buttonClickSfx;
-        [SerializeField] private AudioClip mainMenuHoverSfx;
-        [SerializeField] private AudioClip mainMenuClickSfx;
-        internal AudioClip MainMenuHoverSfx => mainMenuHoverSfx;
-        internal AudioClip MainMenuClickSfx => mainMenuClickSfx;
         [SerializeField] private AudioClip panelOpenSfx;
         [SerializeField] private AudioClip panelCloseSfx;
         [Tooltip("Optional. Falls back to Ore Hit SFX when empty.")]
         [SerializeField] private AudioClip wheelSpinSfx;
         [Tooltip("Optional. Falls back to Level Up SFX when empty.")]
         [SerializeField] private AudioClip wheelRewardSfx;
+
+        [Header("Main Menu SFX")]
+        [SerializeField] private AudioClip mainMenuHoverSfx;
+        [SerializeField] private AudioClip mainMenuClickSfx;
+        internal AudioClip MainMenuHoverSfx => mainMenuHoverSfx;
+        internal AudioClip MainMenuClickSfx => mainMenuClickSfx;
 
         [Header("SFX Playback")]
         [Header("World SFX distance")]

@@ -68,10 +68,14 @@ namespace MiningSimulator.Ores
                 if (godShrines.Count < count) PopulateGodShrines(count);
             }
 
-            if (!godBoss && !(uiCoordinator && uiCoordinator.BlocksGameplay) &&
+            if (!(uiCoordinator && uiCoordinator.BlocksGameplay) &&
                 UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
                 (!stageLoot || !stageLoot.ClaimsInteract))
-                TrySummonGod(FindNearbyShrine());
+            {
+                var shrine = FindNearbyShrine();
+                if (UsesStageBossShrines) TryStartShrineBoss(shrine);
+                else if (!godBoss) TrySummonGod(shrine);
+            }
         }
 
         private void PopulateGodShrines(int count)
@@ -97,7 +101,7 @@ namespace MiningSimulator.Ores
                 Vector3 point;
                 if (arena != null)
                 {
-                    if (!arena.TryGetFlatSpot(0, arena.MaxTier, 1.25f, 4f, Clear, out point, out _)) break;
+                    if (!arena.TryGetFlatSpot(0, arena.MaxTier, UsesStageBossShrines ? 3.25f : 1.25f, 6f, Clear, out point, out _)) break;
                 }
                 else
                 {
@@ -124,7 +128,7 @@ namespace MiningSimulator.Ores
 
         private bool TrySummonGod(GodShrineState shrine)
         {
-            if (shrine == null || shrine.used || godBoss) return false;
+            if (HordeOnly || shrine == null || shrine.used || godBoss) return false;
 
             var motor = godBossData.prefab.GetComponent<CharacterController>();
             if (!motor) return false;
@@ -139,15 +143,16 @@ namespace MiningSimulator.Ores
                     ~LayerMask.GetMask("Ragdoll"), QueryTriggerInteraction.Ignore)) continue;
 
                 int appearance = Mathf.Max(1, GameSave.GetInt(GodAppearanceKey) + 1);
-                godBoss = Instantiate(godBossData.prefab, ground.point + Vector3.up * .1f, Quaternion.identity, transform);
+                godBoss = RentEnemy(godBossData.prefab, ground.point + Vector3.up * .1f, Quaternion.identity);
+                if (!godBoss) return false;
                 godBoss.Initialize(this, player, SpawnDayNumber, appearance, godBossData.ShrineMultiplier(spawnElapsedSeconds));
                 godBoss.Defeated += OnGodDefeated;
                 shrine.used = true;
-                shrine.instance.SetActive(false);
+                if (shrine.instance) shrine.instance.SetActive(false);
                 GameSave.SetInt(GodAppearanceKey, appearance);
-                SaveWorld();
+                CaptureWorldsIfDue(force: true);
                 GameSave.Save();
-                GameData.Player.Script.SurvivorMonsterDiscovery.Announce(godBoss, godBossData.prefab, "God Boss", true);
+                GameData.Player.Script.SurvivorMonsterDiscovery.Announce(godBoss, godBossData.prefab, MiningLocalization.TextKey("SURVIVOR_BOSS_LABEL", "Boss"), true);
                 ForecastChanged?.Invoke();
                 return true;
             }
@@ -182,7 +187,7 @@ namespace MiningSimulator.Ores
                 if (entry == null || !entry.prefab || !seen.Add(entry.prefab)) continue;
                 for (int variant = 0; variant < (godBossData.summonBossVariants ? 2 : 1); variant++)
                 {
-                    if (godSummons.Count >= godBossData.maxLivingSummons || LivingCountOnField() >= LivingMonsterLimit) return;
+                    if (godSummons.Count + (nativeHorde ? nativeHorde.SummonCount : 0) >= godBossData.maxLivingSummons || LivingCountOnField() >= LivingMonsterLimit) return;
                     if (variant == 1 && (entry.prefab.RewardData == null || entry.prefab.RewardData.boss == null)) continue;
                     for (int attempt = 0; attempt < 12; attempt++)
                     {
@@ -200,7 +205,16 @@ namespace MiningSimulator.Ores
                         Vector3 bottom = hit.point + Vector3.up * (radius + .1f);
                         Vector3 top = hit.point + Vector3.up * Mathf.Max(radius + .1f, height - radius);
                         if (Physics.CheckCapsule(bottom, top, radius, ~LayerMask.GetMask("Ragdoll"), QueryTriggerInteraction.Ignore)) continue;
-                        var minion = Instantiate(entry.prefab, hit.point + Vector3.up * .05f, Quaternion.identity, transform);
+                        if (variant == 0 && NativeSpeciesFor(entry.prefab) is { } data)
+                        {
+                            if (SpawnNativeRegular(entry, data, hit.point + Vector3.up * .05f, StageEnemyVariant.Normal,
+                                overtime: false, summon: true,
+                                summonHP: Mathf.Lerp(1, godBossData.summonHealthAtZeroBossHP, missingHealth),
+                                summonDamage: Mathf.Lerp(1, godBossData.summonDamageAtZeroBossHP, missingHealth))) break;
+                            continue;
+                        }
+                        var minion = RentEnemy(entry.prefab, hit.point + Vector3.up * .05f, Quaternion.identity);
+                        if (!minion) break;
                         minion.Initialize(this, player, variant == 1, true);
                         GameData.Player.Script.SurvivorMonsterDiscovery.Announce(minion,entry,variant==1);
                         minion.ApplyEncounterModifiers(1, Mathf.Lerp(1, godBossData.summonDamageAtZeroBossHP, missingHealth),
@@ -214,14 +228,16 @@ namespace MiningSimulator.Ores
         }
         private void ResetGodEncounter()
         {
-            if (godBoss) { godBoss.Defeated -= OnGodDefeated; godBoss.gameObject.SetActive(false); Destroy(godBoss.gameObject); }
+            if (godBoss) { godBoss.Defeated -= OnGodDefeated; legacyPool.Return(godBoss.gameObject); }
             foreach (var shrine in godShrines)
             {
                 if (!shrine.instance) continue;
-                shrine.instance.SetActive(false);
+                if (shrine.instance) shrine.instance.SetActive(false);
                 Destroy(shrine.instance);
             }
             godShrines.Clear();
+            StageExitReady = false;
+            bossShrinePosition = null;
             godBoss = null; godRetry = 0; godSummons.Clear();
         }
     }

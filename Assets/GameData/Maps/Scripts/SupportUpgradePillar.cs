@@ -29,6 +29,10 @@ namespace MiningSimulator.Ores
         private UiPanelCoordinator coordinator;
         private GameMainMenu menu;
         private PlayerSupportUpgrades upgrades;
+        private MiningCardSystem cards;
+        private MaterialPropertyBlock lanternProperties;
+        private bool golden;
+        private Color ShrineColor => golden ? new Color(1f, .84f, .24f, .95f) : InactiveColor;
         private string saveKey;
         private Camera view;
         private LineRenderer groundRing, chargeTrack, chargeFill;
@@ -44,9 +48,12 @@ namespace MiningSimulator.Ores
             this.coordinator = coordinator;
             this.menu = menu;
             saveKey = MakeSaveKey(arena.Seed, slot);
+            golden = new System.Random(unchecked(arena.Seed * 397 ^ slot * 7919)).NextDouble() < .10;
+            cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
+            lanternProperties = new MaterialPropertyBlock();
             if (!ringMaterial) return;
 
-            groundRing = CreateLine("Activation radius", .09f, InactiveColor);
+            groundRing = CreateLine("Activation radius", golden ? .18f : .12f, ShrineColor);
             groundRing.positionCount = RingSegments;
             groundRing.loop = true;
             groundRing.useWorldSpace = true;
@@ -106,7 +113,7 @@ namespace MiningSimulator.Ores
             bool restoring = RunCheckpoint.IsRestoring || (stage && stage.IsRestoringWorld);
             bool live = !restoring && player.isActiveAndEnabled && player.Health > 0f && Time.deltaTime > 0f &&
                 (!coordinator || !coordinator.BlocksGameplay) && (!menu || !menu.IsOpen);
-            if (groundRing) groundRing.enabled = horizontalDistance <= 16f * 16f && Mathf.Abs(offset.y) <= 7f;
+            if (groundRing) groundRing.enabled = horizontalDistance <= 28f * 28f && Mathf.Abs(offset.y) <= 7f;
 
             if (restoring)
             {
@@ -122,20 +129,14 @@ namespace MiningSimulator.Ores
                 if (upgrades) SetClaimed(upgrades.HasClaimedPillar(saveKey));
             }
 
-            if (!near || player.Health <= 0f)
+            if (player.Health <= 0f) { ResetCharge(); return; }
+            if (!near)
             {
-                ResetCharge();
+                if (live) elapsed = Mathf.Max(0f, elapsed - Time.deltaTime * .5f);
+                ShowCharge(false);
                 return;
             }
             if (!live || !upgrades || claimed || exhausted) return;
-            if (elapsed == 0f && System.Array.TrueForAll(PlayerSupportUpgrades.Definitions,
-                definition => upgrades.Level(definition.Id) >= PlayerSupportUpgrades.LevelCap))
-            {
-                exhausted = true;
-                if (groundRing) groundRing.startColor = groundRing.endColor = ClaimedColor;
-                return;
-            }
-
             elapsed += Time.deltaTime;
             float progress = Mathf.Clamp01(elapsed / Mathf.Max(.1f, settings ? settings.chargeSeconds : chargeSeconds));
             if (progress < 1f)
@@ -144,9 +145,17 @@ namespace MiningSimulator.Ores
                 return;
             }
 
-            bool granted = upgrades.TryGrantFromPillar(saveKey, out _);
-            SetClaimed(granted || upgrades.HasClaimedPillar(saveKey));
-            ResetCharge();
+            if (cards && cards.OpenShrineDraft(golden))
+            {
+                upgrades.MarkPillarClaimed(saveKey);
+                SetClaimed(true);
+                ResetCharge();
+            }
+            else
+            {
+                exhausted = true;
+                ResetCharge();
+            }
         }
 
         private void ResetCharge()
@@ -159,13 +168,12 @@ namespace MiningSimulator.Ores
         {
             if (claimed == value) return;
             claimed = value;
-            if (groundRing) groundRing.startColor = groundRing.endColor = value ? ClaimedColor : InactiveColor;
+            if (groundRing) groundRing.startColor = groundRing.endColor = value ? ClaimedColor : ShrineColor;
             if (!lantern) return;
 
-            var properties = new MaterialPropertyBlock();
-            lantern.GetPropertyBlock(properties, emissiveMaterialIndex);
-            properties.SetColor(EmissionColor, value ? new Color(4f, 1.63f, .36f) : Color.black);
-            lantern.SetPropertyBlock(properties, emissiveMaterialIndex);
+            lantern.GetPropertyBlock(lanternProperties, emissiveMaterialIndex);
+            lanternProperties.SetColor(EmissionColor, value || golden ? new Color(4f, 1.63f, .36f) : Color.black);
+            lantern.SetPropertyBlock(lanternProperties, emissiveMaterialIndex);
         }
 
         private void DrawCharge(float progress)

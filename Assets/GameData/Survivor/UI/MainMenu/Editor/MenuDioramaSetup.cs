@@ -173,16 +173,11 @@ namespace MiningSimulator.Ores.Editor
             var font = styleData.FindProperty("pixelAsset");
             if (!font.objectReferenceValue)
             {
-                var pixel = TMP_FontAsset.CreateFontAsset(style.pixelFont);
-                pixel.name = "Survivor Pixelify Menu";
-                AssetDatabase.CreateAsset(pixel, Root + "/Resources/Survivor Pixelify Menu.asset");
-                AssetDatabase.AddObjectToAsset(pixel.material, pixel);
-                foreach (var atlas in pixel.atlasTextures)
-                    if (atlas) AssetDatabase.AddObjectToAsset(atlas, pixel);
-                font.objectReferenceValue = pixel;
+                font.objectReferenceValue = TMP_Settings.defaultFontAsset;
                 styleData.ApplyModifiedPropertiesWithoutUndo();
             }
             var art = presentation.BuildEditableLayout(menu);
+            presentation.AuthorEditableSubpages(menu);
             if (art.Count > 0 && !AssetDatabase.Contains(art[0]))
             {
                 AssetDatabase.CreateAsset(art[0], AssetDatabase.GenerateUniqueAssetPath(Art + "/Menu Sprites.asset"));

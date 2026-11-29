@@ -26,7 +26,7 @@ namespace MiningSimulator.Ores
             label.rectTransform.anchorMax = Vector2.one;
             label.rectTransform.offsetMin = new Vector2(8, 2);
             label.rectTransform.offsetMax = new Vector2(-8, -2);
-            label.font = Resources.Load<TMP_FontAsset>("SurvivorRoboto");
+            label.font = TMP_Settings.defaultFontAsset;
             label.fontStyle = FontStyles.Bold;
             label.alignment = TextAlignmentOptions.Center;
             label.textWrappingMode = TextWrappingModes.NoWrap;

@@ -74,7 +74,7 @@ namespace MiningSimulator.Ores
 
         internal static bool IsSupportEnemy(CharacterHealth actor) =>
             actor && actor.IsMonster && actor.IsTargetable && actor.isActiveAndEnabled &&
-            (!actor.TryGetComponent<MushroomMonster>(out var monster) || !monster.IsSupportAlly);
+            !actor.IsSupportAlly;
 
         private static bool ValidAlly(CharacterHealth ally, Scene scene) =>
             ally && ally.IsTargetable && ally.isActiveAndEnabled && ally.gameObject.scene == scene;

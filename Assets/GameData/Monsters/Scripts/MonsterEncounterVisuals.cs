@@ -26,7 +26,22 @@ namespace MiningSimulator.Ores
             float seconds = boss != null || data is SkullclawData || data is MushnightData ? 0f : Mathf.Max(0f, data.combatSeconds);
             deadline = seconds > 0f ? Time.time + seconds : 0f;
             color = boss != null ? boss.effectColor : data.dissolveColor;
-            if (boss != null) CreateAura();
+            if (boss != null)
+            {
+                if (!aura) CreateAura();
+                if (aura) { var main = aura.main; main.startColor = color; aura.Play(); }
+            }
+        }
+
+        internal void ResetForPool()
+        {
+            CancelExpiry();
+            dissolving = false;
+            dissolveStarted = 0f;
+            monster = null;
+            settings = null;
+            foreach (var material in dissolveMaterials) if (material) Destroy(material);
+            dissolveMaterials.Clear();
         }
 
         public void CancelExpiry()
@@ -48,11 +63,11 @@ namespace MiningSimulator.Ores
                 if (aura != null) aura.Stop(true, ParticleSystemStopBehavior.StopEmitting);
                 PrepareDissolve();
                 // Still clean up if the owning world/spawner is disabled during the fade.
-                Destroy(gameObject, Mathf.Max(.1f, settings.dissolveSeconds));
+                EnemyGameObjectPool.ReturnOrDestroy(gameObject, Mathf.Max(.1f, settings.dissolveSeconds));
             }
             float progress = Mathf.Clamp01((Time.time - dissolveStarted) / Mathf.Max(.1f, settings.dissolveSeconds));
             foreach (var material in dissolveMaterials) material.SetFloat(Amount, progress);
-            if (progress >= 1f) Destroy(gameObject);
+            if (progress >= 1f) EnemyGameObjectPool.ReturnOrDestroy(gameObject);
         }
 
         private void PrepareDissolve()

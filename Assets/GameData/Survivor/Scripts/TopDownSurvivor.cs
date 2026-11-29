@@ -121,6 +121,7 @@ namespace GameData.Player.Script
             if(Time.timeScale<=0||(health&&health.Health<=0)||(combat&&!combat.CanAttack))return;
             Vector3 facing=input?MovementDirection(input.Move):Vector3.zero;
             if(facing.sqrMagnitude<.001f&&combat&&combat.CurrentTarget)facing=Vector3.ProjectOnPlane(combat.CurrentTarget.transform.position-transform.position,Vector3.up);
+            if(facing.sqrMagnitude<.001f&&combat&&combat.NativeAimPoint is Vector3 aim)facing=Vector3.ProjectOnPlane(aim-transform.position,Vector3.up);
             if(facing.sqrMagnitude<.001f)return;
             Quaternion rotation=Quaternion.Slerp(body?body.rotation:transform.rotation,Quaternion.LookRotation(facing),1-Mathf.Exp(-14*Time.fixedDeltaTime));
             if(body)body.MoveRotation(rotation);else transform.rotation=rotation;

@@ -23,7 +23,8 @@ namespace MiningSimulator.Ores
             public Vector3 position;
             public float xp, pullSpeed;
             public int merges;
-            public bool falling;
+            public bool falling, magnetized;
+            public byte pickupType;
             public float fallTime, fallStartY, groundY;
             [NonSerialized] public Vector3 trailNear, trailFar;
             [NonSerialized] public bool hasTrail;
@@ -37,9 +38,14 @@ namespace MiningSimulator.Ores
         private PlayerStats stats;
         private CharacterHealth health;
         private TerrainGenerator terrain;
+        private PickupManager pickups;
+        private PlayerWallet wallet;
         private Mesh mesh;
         private Material material, nearMaterial, farMaterial;
         private Camera view;
+        private MiningCardSystem chestCards;
+        private GameData.Player.Script.SurvivorDailyLoot chestLoot;
+        private Func<bool> openFreeChest;
 
         internal static XPGemManager For(PlayerStats player) =>
             player.TryGetComponent<XPGemManager>(out var manager) ? manager : player.gameObject.AddComponent<XPGemManager>();
@@ -49,6 +55,8 @@ namespace MiningSimulator.Ores
             stats = GetComponent<PlayerStats>();
             health = GetComponent<CharacterHealth>();
             terrain = FindAnyObjectByType<TerrainGenerator>();
+            wallet = GetComponent<PlayerWallet>();
+            if (!wallet) wallet = FindAnyObjectByType<PlayerWallet>();
         }
 
         internal void Drop(Vector3 position, float xp)
@@ -57,8 +65,31 @@ namespace MiningSimulator.Ores
             float groundY = terrain && terrain.TrySample(position, out var floor, out _)
                 ? floor.y + Hover : position.y;
             position.y = Mathf.Max(position.y + .35f, groundY + .85f);
+            if (PrepareNativePickups() && pickups.Spawn(PickupType.XP, position, xp, groundY, drop: true)) return;
             Store(new Gem { position = position, xp = xp, falling = true, fallStartY = position.y, groundY = groundY });
         }
+
+        internal bool PrepareNativePickups()
+        {
+            if (pickups != null) return true;
+            if (!SystemInfo.supportsIndirectArgumentsBuffer || !Shader.Find("Survivor/Horde/Indirect") ||
+                !Shader.Find("Survivor/Horde/Indirect").isSupported) return false;
+            chestLoot = FindAnyObjectByType<GameData.Player.Script.SurvivorDailyLoot>(FindObjectsInactive.Include);
+            chestCards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
+            openFreeChest = TryOpenFreeChest;
+            pickups = new PickupManager(5000, chestLoot && chestLoot.data ? chestLoot.data.abilityBoxPrefab : null);
+            return true;
+        }
+
+        internal bool DropPickup(PickupType type, Vector3 point, float value)
+        {
+            if (!PrepareNativePickups()) return false;
+            float floor = terrain && terrain.TrySample(point, out var surface, out _) ? surface.y + Hover : point.y;
+            point.y = Mathf.Max(point.y + .35f, floor + .85f);
+            return pickups.Spawn(type, point, value, floor, drop: true);
+        }
+
+        private bool TryOpenFreeChest() => chestCards && chestCards.QueueLootDraft(1f, chestLoot);
 
         private void Store(Gem gem)
         {
@@ -83,6 +114,7 @@ namespace MiningSimulator.Ores
 
         public void MagnetizeAllGems()
         {
+            pickups?.MagnetizeAll();
             for (int i = 0; i < count; i++)
                 gems[i].pullSpeed = Mathf.Max(gems[i].pullSpeed, 1.1f);
         }
@@ -90,8 +122,19 @@ namespace MiningSimulator.Ores
         private void Update()
         {
             float dt = Time.deltaTime;
-            if (count == 0 || dt <= 0f || RunCheckpoint.IsRestoring || (health && !health.IsTargetable)) return;
+            if (dt <= 0f || RunCheckpoint.IsRestoring || (health && !health.IsTargetable)) return;
             Vector3 center = transform.position + Vector3.up * .8f;
+            if (pickups != null)
+            {
+                pickups.Step(dt, center, MagnetRadius * stats.PickupRangeMultiplier, out float awardedXp, out float awardedGold, openFreeChest);
+                if (awardedXp > 0f)
+                {
+                    stats.AddExperience(awardedXp);
+                    XpCollected?.Invoke(awardedXp);
+                }
+                if (wallet && awardedGold > 0f) wallet.AddMoney(awardedGold * stats.GoldGainMultiplier);
+            }
+            if (count == 0) return;
             float collected = 0f;
             for (int i = count - 1; i >= 0; i--)
             {
@@ -112,7 +155,8 @@ namespace MiningSimulator.Ores
                 {
                     if (gem.pullSpeed <= 0f)
                     {
-                        if (distance > MagnetRadius * MagnetRadius) continue;
+                        float range = MagnetRadius * stats.PickupRangeMultiplier;
+                        if (distance > range * range) continue;
                         gem.pullSpeed = .9f;
                     }
                     Vector3 previous = gem.position;
@@ -141,6 +185,13 @@ namespace MiningSimulator.Ores
 
         private void LateUpdate()
         {
+            if (pickups != null && pickups.Count > 0)
+            {
+                if (!view || !view.isActiveAndEnabled) view = Camera.main;
+                var bounds = terrain ? terrain.HordeBakeBounds : new Bounds(transform.position, Vector3.one * 300f);
+                bounds.Expand(10f);
+                pickups.Draw(view, bounds, Time.time);
+            }
             if (count == 0) return;
             if (!mesh && !material) CreateVisual();
             if (!view || !view.isActiveAndEnabled) view = Camera.main;
@@ -219,7 +270,7 @@ namespace MiningSimulator.Ores
 
         internal List<Gem> Capture()
         {
-            var result = new List<Gem>(count);
+            var result = pickups != null ? pickups.Capture() : new List<Gem>(count);
             for (int i = 0; i < count; i++) result.Add(gems[i]);
             return result;
         }
@@ -227,9 +278,14 @@ namespace MiningSimulator.Ores
         internal void Restore(List<Gem> saved)
         {
             count = 0;
+            if (pickups != null || (saved is { Count: > 0 } && PrepareNativePickups()))
+            {
+                pickups.Restore(saved);
+                return;
+            }
             if (saved == null) return;
             foreach (var gem in saved)
-                if (gem.xp > 0f && float.IsFinite(gem.xp)) Store(gem);
+                if (gem.xp > 0f && float.IsFinite(gem.xp) && gem.pickupType == (byte)PickupType.XP) Store(gem);
         }
 
         internal static void Reground(List<Gem> saved, TerrainGenerator terrain)
@@ -247,6 +303,7 @@ namespace MiningSimulator.Ores
 
         private void OnDestroy()
         {
+            pickups?.Dispose();
             if (material) Destroy(material);
             if (nearMaterial) Destroy(nearMaterial);
             if (farMaterial) Destroy(farMaterial);

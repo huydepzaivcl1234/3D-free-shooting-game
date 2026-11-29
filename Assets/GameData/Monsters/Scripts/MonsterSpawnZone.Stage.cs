@@ -10,15 +10,17 @@ namespace MiningSimulator.Ores
         private float? pendingOvertimeMusicPosition;
         private AudioClip FirstOvertimeTrack => UsesStageDirector && CurrentStage == 1 ? spawnSettings.firstOvertimeTrack : null;
         private Canvas stageCanvas;
-        private TMP_Text stageTimer, shrinePrompt;
+        private TMP_Text shrinePrompt;
         private Camera stageCamera;
         private GameMainMenu stageMenu;
         private GameData.Player.Script.SurvivorDailyLoot stageLoot;
         private WorldProximityLabel chestWorldLabel, shrineWorldLabel;
         private MonsterSpawnEntry overtimeEntry;
-        private int lastDisplayedSeconds = -1;
-        private bool displayedOvertime;
-        private MiningLanguage displayedLanguage;
+        public event System.Action OnFinalSwarmStarted;
+        internal int HudEnemyCount => LivingCountOnField() + horde.Count + (godBoss && godBoss.Health && godBoss.Health.Health > 0f ? 1 : 0);
+        internal int HudEnemyCap => !HordeOnly && !IsOvertime && StagePhase is { } phase
+            ? StageRosterLimit(phase)
+            : LivingMonsterLimit;
 
         internal float OvertimeMinutes => Mathf.Max(0f, (spawnElapsedSeconds - CurrentStageDuration) / 60f);
         internal static readonly MonsterSpawnSettings.GhostSettings DefaultGhostSettings = new();
@@ -44,12 +46,16 @@ namespace MiningSimulator.Ores
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920,1080);
             scaler.matchWidthOrHeight = .5f;
-            stageTimer = CreateStageLabel("Stage timer", -24, 300, 59, 38, false);
             shrinePrompt = CreateStageLabel("Stage portal prompt", -92, 520, 38, 21);
             chestWorldLabel = new WorldProximityLabel(transform, "Chest price (world)");
             shrineWorldLabel = new WorldProximityLabel(transform, "Boss shrine (world)");
-            hud.AddComponent<SurvivorPlayHud>().Initialize(this, player, wallet, (RectTransform)stageCanvas.transform);
-            stageTimer.transform.parent.SetAsLastSibling();
+            var combatHud = FindAnyObjectByType<HordeHudController>();
+            if (combatHud)
+            {
+                combatHud.Bind(this, player ? player.GetComponent<PlayerStats>() : null, wallet, stageCanvas);
+                FloatingDamagePoolManager.Instance?.Bind(stageCanvas);
+            }
+            hud.AddComponent<SurvivorPlayHud>().Initialize(this, player, wallet, (RectTransform)stageCanvas.transform, combatHud);
             shrinePrompt.transform.parent.SetAsLastSibling();
         }
 
@@ -71,7 +77,7 @@ namespace MiningSimulator.Ores
             label.rectTransform.anchorMin = Vector2.zero;
             label.rectTransform.anchorMax = Vector2.one;
             label.rectTransform.sizeDelta = Vector2.zero;
-            label.font = Resources.Load<TMP_FontAsset>("SurvivorRoboto");
+            label.font = TMP_Settings.defaultFontAsset;
             label.fontSize = fontSize;
             label.alignment = TextAlignmentOptions.Center;
             label.raycastTarget = false;
@@ -84,8 +90,23 @@ namespace MiningSimulator.Ores
             return label;
         }
 
+        internal bool ShowsEnemyWorldBars => !restoringWorld && (!stageMenu || !stageMenu.IsOpen) &&
+            (!uiCoordinator || !uiCoordinator.BlocksGameplay);
+        private HordeHealthBarRenderer legacyHealthBars;
+
         private void LateUpdate()
         {
+            if (!nativeHorde && ShowsEnemyWorldBars && !RunCheckpoint.IsRestoring &&
+                (CharacterHealth.HostileWorldBarActors.Count > 0 || CharacterHealth.ActiveSupportAllies.Count > 0))
+            {
+                if (!stageCamera || !stageCamera.isActiveAndEnabled) stageCamera = Camera.main;
+                if (stageCamera)
+                {
+                    legacyHealthBars ??= new HordeHealthBarRenderer(256);
+                    legacyHealthBars.Draw(stageCamera, new Bounds(stageCamera.transform.position, Vector3.one * 74f),
+                        null, default, default, gameObject.scene);
+                }
+            }
             if (!stageCanvas) return;
             stageCanvas.enabled = (!stageMenu || !stageMenu.IsOpen) && (!uiCoordinator || !uiCoordinator.BlocksGameplay);
             if (!stageCanvas.enabled || RunCheckpoint.IsRestoring || restoringWorld)
@@ -95,24 +116,6 @@ namespace MiningSimulator.Ores
                 return;
             }
             TickWorldPrompts();
-            bool overtime = IsOvertime;
-            int seconds = overtime
-                ? Mathf.FloorToInt(spawnElapsedSeconds - CurrentStageDuration)
-                : Mathf.Max(0, Mathf.CeilToInt(CurrentStageDuration - spawnElapsedSeconds));
-            var language = MiningLocalization.CurrentLanguage;
-            if (seconds != lastDisplayedSeconds || overtime != displayedOvertime || language != displayedLanguage)
-            {
-                lastDisplayedSeconds = seconds;
-                displayedOvertime = overtime;
-                displayedLanguage = language;
-                string time = $"{seconds / 60:00}:{seconds % 60:00}";
-                string stage = MiningLocalization.Text("STAGE", "MÀN") + $" {CurrentStage}";
-                stageTimer.text = StageRunComplete
-                    ? MiningLocalization.Text("RUN COMPLETE", "HOÀN THÀNH")
-                    : stage + (overtime ? "  +" : "  ") + time;
-                stageTimer.color = overtime ? new Color(1,.56f,.42f) : Color.white;
-            }
-
             string prompt = StagePortalPrompt();
             shrinePrompt.transform.parent.gameObject.SetActive(prompt != null);
             if (prompt != null && shrinePrompt.text != prompt) shrinePrompt.text = prompt;
@@ -134,12 +137,13 @@ namespace MiningSimulator.Ores
                     stageLoot.CanAffordNext ? new Color32(255, 218, 125, 255) : new Color32(255, 142, 121, 255));
             else chestWorldLabel.Hide();
 
-            var shrine = !IsOvertime && !StageRunComplete && !RuneStation.PlayerUsesRuneTime
+            var shrine = !IsOvertime && !StageRunComplete && !RuneStation.PlayerUsesRuneTime &&
+                (!UsesStageBossShrines || CanActivateStagePortal)
                 ? FindNearbyShrine() : null;
             if (shrine != null)
                 shrineWorldLabel.Show(shrine.instance.transform, stageCamera,
-                    godBoss ? MiningLocalization.Text("Boss active", "Boss đang hoạt động") :
-                        MiningLocalization.Text("Summon Boss", "Triệu hồi Boss"),
+                    godBoss ? MiningLocalization.TextKey("SURVIVOR_GOD_ALREADY_ACTIVE", "Boss is already active") :
+                        MiningLocalization.TextKey("SURVIVOR_SUMMON_BOSS_WORLD", "Summon Boss"),
                     new Color32(255, 226, 179, 255));
             else shrineWorldLabel.Hide();
         }

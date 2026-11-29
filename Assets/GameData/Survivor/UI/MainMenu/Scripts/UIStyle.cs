@@ -19,9 +19,6 @@ namespace MiningSimulator.Ores
         public TMP_FontAsset headingFont;
         [SerializeField] private TMP_FontAsset pixelAsset;
         internal static UIStyle Shared => Resources.Load<UIStyle>("Capsule Bonk UI Style");
-        private TMP_FontAsset generatedFont;
-        internal TMP_FontAsset Pixel => pixelAsset ? pixelAsset : pixelFont
-            ? generatedFont ? generatedFont : generatedFont = TMP_FontAsset.CreateFontAsset(pixelFont)
-            : bodyFont;
+        internal TMP_FontAsset Pixel => pixelAsset ? pixelAsset : TMP_Settings.defaultFontAsset;
     }
 }

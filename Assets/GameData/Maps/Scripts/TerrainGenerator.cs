@@ -28,7 +28,6 @@ namespace MiningSimulator.Ores
         private const int PaintResolution = 512;
         private const int DefaultLootCount = 10;
         private const int MapSize = 10;
-        [SerializeField] private float fallRecoveryHeight = -12f;
         private static readonly Vector2Int[] Directions =
             { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
 
@@ -56,8 +55,14 @@ namespace MiningSimulator.Ores
 
         internal void ClearDecorationReservations() => decorationSpots.Clear();
         private float tierHeight;
+        private bool[] reachableGround;
+        private int reachableResolution;
         private int query;
         private string SeedKey => "Survivor.UnityTerrain.TileSeed/" + gameObject.scene.path;
+
+        private string SizeKey => SeedKey + "/World Size";
+        private string TerraceVersionKey => SeedKey + "/Terrace Version";
+        private bool legacyTerraces;
 
         public int Seed => seed;
         public int MaxTier => terraceSteps - 1;
@@ -77,11 +82,22 @@ namespace MiningSimulator.Ores
             int nextSeed = resume
                 ? GameSave.GetInt(SeedKey, GameSave.GetInt("Survivor.UnityTerrain.Seed/" + gameObject.scene.path, GameSave.GetInt(previousKey, seed)))
                 : randomizeNewRun ? Guid.NewGuid().GetHashCode() : seed;
+            if (resume)
+            {
+                worldSize = Mathf.Max(80f, GameSave.GetFloat(SizeKey, 160f));
+                legacyTerraces = !GameSave.HasKey(TerraceVersionKey);
+                if (legacyTerraces) { maxHeight = 28f; terraceSteps = 5; }
+            }
             Generate(nextSeed);
-            if (HasLayout && !MigratesLegacyRun) GameSave.SetInt(SeedKey, seed);
+            if (HasLayout && !MigratesLegacyRun) SaveSeed();
         }
 
-        internal void SaveSeed() => GameSave.SetInt(SeedKey, seed);
+        internal void SaveSeed()
+        {
+            GameSave.SetInt(SeedKey, seed);
+            GameSave.SetFloat(SizeKey, worldSize);
+            if (!legacyTerraces) GameSave.SetInt(TerraceVersionKey, 1);
+        }
 
         internal Vector3 RegroundActor(Vector3 point)
         {
@@ -154,12 +170,8 @@ namespace MiningSimulator.Ores
                 Paint(data, dirt);
                 terrain.Flush();
             }
-            if (border)
-            {
-                border.enabled = !UsesBlocks;
-                if (border.enabled)
-                    border.SetSize(new Vector3(worldSize, Mathf.Max(border.Size.y, maxHeight + 8f), worldSize));
-            }
+            if (border) border.gameObject.SetActive(false);
+            ConfigureIslandPerimeter();
             Physics.SyncTransforms();
             HasLayout = true;
             query = 0;
@@ -176,7 +188,10 @@ namespace MiningSimulator.Ores
 
             Physics.SyncTransforms();
             if (player && player.TryGetComponent<GameData.Player.Script.PlayerController1>(out var motor))
+            {
+                motor.BindIsland(this);
                 motor.ResetMotion();
+            }
             var grid = navigation ? navigation : WorldNavigationGrid.Instance;
             if (grid) grid.ConfigureArea(Vector3.zero, Vector2.one * worldSize);
             OnMapGenerated?.Invoke();
@@ -192,6 +207,15 @@ namespace MiningSimulator.Ores
             point = default;
             if ((uint)index >= lootSpawnPoints.Length) return false;
             return TryGetFlatSupport(lootSpawnPoints[index], .7f, out point, out _);
+        }
+
+        internal bool IsOnConnectedGround(Vector3 point)
+        {
+            if (reachableGround == null) return false;
+            Vector3 local = (point - transform.position) * (reachableResolution / worldSize);
+            int x = Mathf.FloorToInt(local.x), z = Mathf.FloorToInt(local.z);
+            return (uint)x < reachableResolution && (uint)z < reachableResolution &&
+                reachableGround[z * reachableResolution + x];
         }
 
         private bool GrowTiles(System.Random random, out int[,] tiers, out int[,] slopes)
@@ -236,7 +260,7 @@ namespace MiningSimulator.Ores
                 lockedDirection = -1;
                 var next = current + Directions[direction];
                 int level = levels[current.y, current.x];
-                bool canRise = !landing && level < MaxTier && tierHeight / tileSize < .46f &&
+                bool canRise = !landing && level < MaxTier && tierHeight / tileSize < (legacyTerraces ? .46f : .70f) &&
                     Free(next + Directions[direction]);
                 if (canRise && random.NextDouble() < climbChance)
                 {
@@ -247,6 +271,11 @@ namespace MiningSimulator.Ores
                 levels[next.y, next.x] = level;
                 current = next;
                 filled++;
+            }
+            if (!legacyTerraces)
+            {
+                foreach (var level in levels) if (level == MaxTier) return true;
+                return false;
             }
             return true;
 
@@ -326,7 +355,7 @@ namespace MiningSimulator.Ores
                     var next = current + direction;
                     if ((uint)next.x >= size || (uint)next.y >= size) continue;
                     int index = next.y * size + next.x;
-                    if (reachable[index] || Mathf.Abs(Sample(heights, ToLocal(next)) * maxHeight - height) > .47f) continue;
+                    if (reachable[index] || Mathf.Abs(Sample(heights, ToLocal(next)) * maxHeight - height) > (legacyTerraces ? .47f : .74f)) continue;
                     reachable[index] = true;
                     queue.Enqueue(next);
                 }
@@ -382,6 +411,8 @@ namespace MiningSimulator.Ores
                 }
             }
             lootSpawnPoints = points.ToArray();
+            reachableGround = reachable;
+            reachableResolution = size;
             return true;
 
             Vector2 ToLocal(Vector2Int cell) => ((Vector2)cell + Vector2.one * .5f) * step;
@@ -425,15 +456,6 @@ namespace MiningSimulator.Ores
         {
             if (blockTiers != null && SampleBlock(Vector3.zero, out var center, out _)) return center;
             return new Vector3(0f, GetComponent<Terrain>().terrainData.GetInterpolatedHeight(.5f, .5f), 0f);
-        }
-
-        private void FixedUpdate()
-        {
-            if (!UsesBlocks || !HasLayout || !player || player.position.y >= fallRecoveryHeight) return;
-            if (player.TryGetComponent<CharacterHealth>(out var health) && health.Health <= 0f) return;
-            PlacePlayer(Center + Vector3.up * 2f);
-            if (player.TryGetComponent<GameData.Player.Script.PlayerController1>(out var controller))
-                controller.ResetMotion();
         }
 
         private void PlacePlayer(Vector3 position)
@@ -545,6 +567,7 @@ namespace MiningSimulator.Ores
 
         private void OnDestroy()
         {
+            if (islandWallMaterial) Destroy(islandWallMaterial);
             ReleaseBlockMeshes();
             if (runtimeData) Destroy(runtimeData);
         }

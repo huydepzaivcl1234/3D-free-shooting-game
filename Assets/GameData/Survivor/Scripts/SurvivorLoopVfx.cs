@@ -7,7 +7,7 @@ namespace GameData.Player.Script
     public sealed class SurvivorLoopVfx : MonoBehaviour
     {
         private WorldActorVisibility visibility;
-        private ParticleSystem[] particles;
+        private ParticleSystem[] particles, boundedParticles;
         private Renderer[] renderers;
         private Renderer[] bodyRenderers;
         private SurvivorAbilityData.LoopVisual visual;
@@ -19,7 +19,11 @@ namespace GameData.Player.Script
             visual=settings;if(settings.worldSpace)innerParticles=new ParticleSystem.Particle[256];
             visibility=actor.GetComponent<WorldActorVisibility>();
             particles=GetComponentsInChildren<ParticleSystem>(true);renderers=GetComponentsInChildren<Renderer>(true);
-            if(settings.followBodyBounds)bodyRenderers=actor.GetComponentsInChildren<Renderer>();
+            if(settings.worldSpace)
+                boundedParticles=System.Array.FindAll(particles,ps=>ps.name=="Sparks"||ps.name=="DarkSparks");
+            if(settings.followBodyBounds)
+                bodyRenderers=System.Array.FindAll(actor.GetComponentsInChildren<Renderer>(),
+                    r=>!(r is ParticleSystemRenderer)&&!r.TryGetComponent<TMPro.TMP_Text>(out _));
         }
         public static void Set(ref GameObject instance,SurvivorAbilityData.LoopVisual settings,Transform actor,bool show,float radiusScale=1)
         {
@@ -34,7 +38,7 @@ namespace GameData.Player.Script
         {
             bool hide=visibility&&(!visibility.IsVisible||visibility.SimulationPaused);
             if(!hide&&bodyRenderers!=null){Bounds bounds=default;bool found=false;
-                foreach(var r in bodyRenderers)if(r&&r.gameObject.activeInHierarchy&&!(r is ParticleSystemRenderer)&&!r.GetComponent<TMPro.TMP_Text>()&&r.bounds.size.sqrMagnitude>.0001f){if(!found){bounds=r.bounds;found=true;}else bounds.Encapsulate(r.bounds);}
+                foreach(var r in bodyRenderers)if(r&&r.gameObject.activeInHierarchy&&r.bounds.size.sqrMagnitude>.0001f){if(!found){bounds=r.bounds;found=true;}else bounds.Encapsulate(r.bounds);}
                 if(found)transform.position=bounds.center+transform.parent.TransformVector(visual.offset);
             }
             if(visual.worldSpace){
@@ -43,7 +47,7 @@ namespace GameData.Player.Script
                 // Set() records the authored world scale before actor-scale compensation.
                 transform.localScale=new Vector3(worldScale.x/Mathf.Max(.0001f,Mathf.Abs(p.x)),worldScale.y/Mathf.Max(.0001f,Mathf.Abs(p.y)),worldScale.z/Mathf.Max(.0001f,Mathf.Abs(p.z)));
             }
-            if(!hide&&innerParticles!=null)foreach(var ps in particles)if(ps&&(ps.name=="Sparks"||ps.name=="DarkSparks")){
+            if(!hide&&boundedParticles!=null)foreach(var ps in boundedParticles)if(ps){
                 int count=ps.GetParticles(innerParticles);float radius=visual.referenceRadius*worldScale.x;
                 for(int i=0;i<count;i++){var particle=innerParticles[i];Vector3 world=ps.transform.TransformPoint(particle.position),flat=Vector3.ProjectOnPlane(world-transform.position,Vector3.up);float allowed=Mathf.Max(0,radius-particle.GetCurrentSize(ps)*Mathf.Abs(ps.transform.lossyScale.x)*.5f);
                     if(flat.sqrMagnitude>allowed*allowed){world=transform.position+flat.normalized*allowed+Vector3.up*(world.y-transform.position.y);particle.position=ps.transform.InverseTransformPoint(world);innerParticles[i]=particle;}}

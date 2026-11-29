@@ -4,23 +4,27 @@ using UnityEngine.InputSystem;
 
 namespace MiningSimulator.Ores
 {
-    public enum StageEnemyVariant { Normal, Elite, Miniboss, PortalBoss }
+    public enum StageEnemyVariant { Normal, Elite, Miniboss, PortalBoss, EliteBoss }
 
     public sealed partial class MonsterSpawnZone
     {
         private int minibossMask;
         private float difficultyBonus, nextMinibossAttempt;
-        private bool portalBossActive;
+        private bool portalBossActive, eliteChestDropped;
         private Vector3? portalPosition;
+        [SerializeField] private bool stageBossShrines;
+        private Vector3? bossShrinePosition;
+        public bool StageExitReady { get; private set; }
+        internal bool UsesStageBossShrines => stageBossShrines && UsesStageDirector && spawnSettings.stageBoss;
 
         public int CurrentStage { get; private set; } = 1;
         public bool StageRunComplete { get; private set; }
         public float CurrentStageDuration => spawnSettings ? spawnSettings.StageDuration(CurrentStage) : 600f;
         internal bool UsesStageDirector => PlayerHuntMode && spawnSettings && spawnSettings.PhaseAt(0) != null;
         public float Difficulty => UsesStageDirector
-            ? 1 + (CurrentStage - 1) * Mathf.Max(0, spawnSettings.difficultyPerStage) + difficultyBonus : 1;
+            ? 1 + (CurrentStage - 1) * Mathf.Max(0, spawnSettings.difficultyPerStage) + difficultyBonus + (playerStats ? playerStats.CurseBonus : 0f) : 1;
         public bool CanActivateStagePortal => UsesStageDirector && spawnSettings.stageBoss &&
-            !StageRunComplete && !portalBossActive;
+            !StageRunComplete && !portalBossActive && !StageExitReady;
 
         public void AddDifficulty(float amount)
         {
@@ -81,7 +85,11 @@ namespace MiningSimulator.Ores
         private bool PlayerAtStagePortal => CanActivateStagePortal && portalPosition is { } point &&
             player && player.Health > 0 && (player.transform.position - point).sqrMagnitude <= 16f;
 
-        private string StagePortalPrompt() => PlayerAtStagePortal
+        private string StagePortalPrompt() => UsesStageBossShrines
+            ? StageExitReady && bossShrinePosition is { } exit && player && player.Health > 0f &&
+                (player.transform.position - exit).sqrMagnitude <= 16f
+                ? MiningLocalization.Text("[E]  Enter stage exit", "[E]  Vào cổng thoát") : null
+            : PlayerAtStagePortal
             ? MiningLocalization.Text("[E]  Challenge Stage Boss", "[E]  Thách đấu trùm màn")
             : null;
 
@@ -98,44 +106,78 @@ namespace MiningSimulator.Ores
             if (portalBossActive) CaptureWorldsIfDue(force: true);
         }
 
-        private float VariantSize(StageEnemyVariant variant) => variant switch
+        private bool TryStartShrineBoss(GodShrineState shrine)
         {
-            StageEnemyVariant.Elite => Mathf.Max(1, spawnSettings.eliteSize),
-            StageEnemyVariant.Miniboss => 1.35f,
-            StageEnemyVariant.PortalBoss => 1.5f,
-            _ => 1
-        };
+            if (!CanActivateStagePortal || shrine == null || shrine.used) return false;
+            var entry = DirectorEntry(spawnSettings.stageBoss);
+            if (!SpawnOne(entry, variant: StageEnemyVariant.PortalBoss, anchor: shrine.point)) return false;
+            portalBossActive = true;
+            bossShrinePosition = shrine.point;
+            shrine.used = true;
+            if (shrine.instance) shrine.instance.SetActive(false);
+            CaptureWorldsIfDue(force: true);
+            return true;
+        }
 
-        private float VariantHealth(StageEnemyVariant variant) => variant switch
+        internal void TickShrineExit(StagePortalVisual visual, Vector3 originalPosition)
         {
-            StageEnemyVariant.Elite => Mathf.Max(1, spawnSettings.eliteHealth),
-            StageEnemyVariant.Miniboss => 5,
-            StageEnemyVariant.PortalBoss => 12,
-            _ => 1
-        };
+            if (!StageExitReady || restoringWorld)
+            {
+                visual.SetOpen(false);
+                if (visual.gameObject.activeSelf) visual.gameObject.SetActive(false);
+                return;
+            }
+            bossShrinePosition ??= originalPosition;
+            var exit = bossShrinePosition.Value;
+            visual.transform.position = exit;
+            if (!visual.gameObject.activeSelf) visual.gameObject.SetActive(true);
+            visual.SetOpen(true);
+            if (!player || player.Health <= 0f || Time.timeScale <= 0f ||
+                (player.transform.position - exit).sqrMagnitude > 16f ||
+                (uiCoordinator && uiCoordinator.BlocksGameplay) ||
+                Keyboard.current?.eKey.wasPressedThisFrame != true) return;
+            CompleteStageExit();
+            CaptureWorldsIfDue(force: true);
+        }
 
-        private static float VariantDamage(StageEnemyVariant variant) => variant switch
-        {
-            StageEnemyVariant.Miniboss => 1.25f,
-            StageEnemyVariant.PortalBoss => 1.6f,
-            _ => 1
-        };
+        internal float EliteSize => spawnSettings ? Mathf.Max(1f, spawnSettings.eliteSize) : 1.35f;
+        internal float EliteStats => spawnSettings ? Mathf.Max(1f, spawnSettings.eliteStats) : 1.35f;
+        private float VariantSize(StageEnemyVariant variant) => variant == StageEnemyVariant.Normal ? 1f : EliteSize;
+        private float VariantStats(StageEnemyVariant variant) => variant == StageEnemyVariant.Normal ? 1f : EliteStats;
+
+        internal float EffectiveEliteChance => spawnSettings
+            ? Mathf.Clamp01((spawnSettings.baseEliteSpawnChance + spawnElapsedSeconds / 60f * spawnSettings.eliteChancePerMinute) *
+                (Difficulty + (playerStats && playerStats.CoreData ? Mathf.Max(0f, playerStats.CoreData.curseDifficulty) : 0f)))
+            : 0f;
 
         internal float VariantExperience(StageEnemyVariant variant) =>
-            variant == StageEnemyVariant.Elite && spawnSettings ? Mathf.Max(1, spawnSettings.eliteExperience) : 1;
+            variant != StageEnemyVariant.Normal && spawnSettings ? Mathf.Max(1, spawnSettings.eliteXpMultiplier) : 1;
 
-        internal void OnDirectorEnemyDefeated(StageEnemyVariant variant, Vector3 position)
+        internal void OnDirectorEnemyDefeated(StageEnemyVariant variant, Vector3 position, bool dropReward = true)
         {
             if (!UsesStageDirector) return;
             bool scriptedBoss = variant is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss;
             float chance = spawnSettings.rewardChestChance * (variant == StageEnemyVariant.Elite ? 2 : 1);
-            if (scriptedBoss || Random.value < chance)
+            if (dropReward && (scriptedBoss || Random.value < chance))
                 stageLoot?.GetComponent<SurvivorAbilityLoot>()?.DropReward(position);
             if (variant == StageEnemyVariant.Miniboss && playerStats)
                 XPGemManager.For(playerStats).MagnetizeAllGems();
             if (variant != StageEnemyVariant.PortalBoss) return;
 
             portalBossActive = false;
+            if (UsesStageBossShrines)
+            {
+                bossShrinePosition ??= portalPosition ?? position;
+                StageExitReady = true;
+                return;
+            }
+            CompleteStageExit();
+        }
+
+        private void CompleteStageExit()
+        {
+            StageExitReady = false;
+            bossShrinePosition = null;
             if (CurrentStage >= 3) StageRunComplete = true;
             else
             {
@@ -144,7 +186,6 @@ namespace MiningSimulator.Ores
                 pendingStageSpawns = minibossMask = 0;
                 initialMonsterSpawned = false;
             }
-            lastDisplayedSeconds = -1;
         }
 
         private void RestoreDirector(SavedWorld saved)
@@ -152,6 +193,9 @@ namespace MiningSimulator.Ores
             CurrentStage = Mathf.Clamp(saved.directorStage, 1, 3);
             difficultyBonus = float.IsFinite(saved.directorDifficultyBonus) ? Mathf.Max(0, saved.directorDifficultyBonus) : 0;
             StageRunComplete = CurrentStage == 3 && saved.directorRunComplete;
+            eliteChestDropped = saved.eliteChestDropped;
+            StageExitReady = UsesStageBossShrines && saved.stageExitReady;
+            bossShrinePosition = saved.hasBossShrinePosition ? saved.bossShrinePosition : null;
             portalBossActive = saved.monsters.Exists(monster => monster != null && monster.health > 0 &&
                 monster.directorVariant == StageEnemyVariant.PortalBoss);
             if (saved.directorStage != 0) minibossMask = saved.directorMinibossMask;
@@ -168,32 +212,6 @@ namespace MiningSimulator.Ores
         internal StageEnemyVariant DirectorVariant { get; private set; }
         internal bool FollowsStageDirector => zone && zone.UsesStageDirector && !IsSupportAlly && !IsGodSummon;
 
-        internal void SetDirectorVariant(StageEnemyVariant variant)
-        {
-            DirectorVariant = variant;
-            if (variant == StageEnemyVariant.Normal || !health || !health.HealthBar) return;
-
-            var marker = new GameObject("Enemy tier", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
-            marker.transform.SetParent(health.HealthBar, false);
-            var label = marker.GetComponent<TMPro.TextMeshProUGUI>();
-            label.font = Resources.Load<TMPro.TMP_FontAsset>("SurvivorRoboto");
-            label.text = variant switch
-            {
-                StageEnemyVariant.Elite => "ELITE",
-                StageEnemyVariant.Miniboss => "MINIBOSS",
-                _ => "STAGE BOSS"
-            };
-            label.alignment = TMPro.TextAlignmentOptions.Bottom;
-            label.fontStyle = TMPro.FontStyles.Bold;
-            label.enableAutoSizing = true;
-            label.fontSizeMin = 4;
-            label.fontSizeMax = 18;
-            label.color = new Color32(255, 194, 89, 255);
-            label.raycastTarget = false;
-            label.rectTransform.anchorMin = new Vector2(0, 1);
-            label.rectTransform.anchorMax = Vector2.one;
-            label.rectTransform.pivot = new Vector2(.5f, 0);
-            label.rectTransform.sizeDelta = new Vector2(0, 16);
-        }
+        internal void SetDirectorVariant(StageEnemyVariant variant) => DirectorVariant = variant;
     }
 }

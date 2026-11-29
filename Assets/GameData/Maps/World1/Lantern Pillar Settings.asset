@@ -15,7 +15,7 @@ MonoBehaviour:
   spawnCount: 9
   minimumSpacing: 8.1
   activationRadius: 4
-  chargeSeconds: 3
+  chargeSeconds: 3.5
   widthMultiplier: 1.5
   heightMultiplier: 2.05
   sizeVariation: {x: 0.95, y: 1.08}

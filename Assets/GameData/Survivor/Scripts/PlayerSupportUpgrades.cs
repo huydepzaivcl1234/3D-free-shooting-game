@@ -219,6 +219,11 @@ namespace MiningSimulator.Ores
             return wallet && wallet.CurrentMoney >= price && TryGrant(null, out id, wallet, price, rarityMultiplier);
         }
 
+        internal void MarkPillarClaimed(string key)
+        {
+            if (claimedPillars.Add(key)) SaveProgress();
+        }
+
         public bool TryGrantFromPillar(string key, out SupportUpgradeId id)
         {
             id = default;
@@ -347,9 +352,7 @@ namespace MiningSimulator.Ores
             {
                 Vector3 origin = transform.position;
                 if (combat) combat.PlaySupportShieldBreak(origin + Vector3.up * .8f);
-                foreach (var target in CharacterHealth.ActiveMonsters)
-                    if (target && target.IsTargetable && (target.transform.position - origin).sqrMagnitude <= 9f)
-                        shieldTargets.Add(target);
+                SurvivorTargetQuery.Collect(shieldTargets, origin, 3f);
                 foreach (var target in shieldTargets)
                 {
                     if (!target || !target.IsTargetable) continue;

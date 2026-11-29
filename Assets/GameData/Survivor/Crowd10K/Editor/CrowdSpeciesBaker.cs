@@ -89,8 +89,8 @@ namespace Survivor.CrowdPrototype
             }
         }
 
-        private static CrowdSpeciesCatalog.Species BakeSpecies(UnityEngine.Object gameData, GameObject prefab,
-            Shader shader, List<UnityEngine.Object> assets)
+        internal static CrowdSpeciesCatalog.Species BakeSpecies(UnityEngine.Object gameData, GameObject prefab,
+            Shader shader, List<UnityEngine.Object> assets, bool combatClips = false, bool useScaledSkin = true)
         {
             var sample = UnityEngine.Object.Instantiate(prefab);
             sample.hideFlags = HideFlags.HideAndDontSave;
@@ -121,12 +121,16 @@ namespace Survivor.CrowdPrototype
                 if (vertexCount == 0) throw new InvalidOperationException($"{prefab.name} has no crowd geometry.");
 
                 var materials = parts.SelectMany(p => p.materials).Distinct().ToArray();
-                var textures = materials.Select(MakeReadableTexture).ToArray();
-                var atlas = new Texture2D(8, 8, TextureFormat.RGBA32, false) { name = prefab.name + " Base Map" };
-                assets.Add(atlas);
-                Rect[] rects;
-                try { rects = atlas.PackTextures(textures, 4, 1024, makeNoLongerReadable: true); }
-                finally { foreach (var texture in textures) UnityEngine.Object.DestroyImmediate(texture); }
+                Texture2D atlas = null;
+                Rect[] rects = null;
+                if (!combatClips)
+                {
+                    var textures = materials.Select(MakeReadableTexture).ToArray();
+                    atlas = new Texture2D(8, 8, TextureFormat.RGBA32, false) { name = prefab.name + " Base Map" };
+                    assets.Add(atlas);
+                    try { rects = atlas.PackTextures(textures, 4, 1024, makeNoLongerReadable: true); }
+                    finally { foreach (var texture in textures) UnityEngine.Object.DestroyImmediate(texture); }
+                }
 
                 var positions = new Vector3[vertexCount];
                 var normals = new Vector3[vertexCount];
@@ -136,19 +140,19 @@ namespace Survivor.CrowdPrototype
                     var sourceUV = part.mesh.uv;
                     Array.Copy(sourceUV, 0, uv, part.start, sourceUV.Length);
                 }
-                CapturePose(parts, sample.transform, scratch, positions, normals);
+                CapturePose(parts, sample.transform, scratch, positions, normals, useScaledSkin);
                 var bounds = new Bounds(positions[0], Vector3.zero);
                 foreach (var point in positions) bounds.Encapsulate(point);
 
                 var packedIndices = new Dictionary<int, int>();
                 var packedSource = new List<int>();
-                var lods = new Mesh[4];
+                var lods = new Mesh[combatClips ? 1 : 4];
                 int[] cells = { 48, 24, 14, 8 };
                 for (int lod = 0; lod < lods.Length; lod++)
                 {
                     float cell = Mathf.Max(.005f, bounds.size.magnitude / cells[lod]);
                     lods[lod] = BuildLod(prefab.name, lod, cell, bounds, parts, materials,
-                        positions, uv, rects, packedIndices, packedSource);
+                        positions, uv, rects, packedIndices, packedSource, preserveSource: combatClips);
                     assets.Add(lods[lod]);
                 }
 
@@ -162,6 +166,15 @@ namespace Survivor.CrowdPrototype
                 var posPixels = new Color[width * rows * frames * 2];
                 var normPixels = new Color[posPixels.Length];
                 var poses = new[] { idle ? idle : walk, walk ? walk : idle };
+                if (combatClips && gameData is MonsterRewardData rewards)
+                {
+                    string attackName = rewards.combat.projectile || rewards is PotionMonsterData or BreadMonsterData
+                        ? rewards.combat.fireState : rewards.combat.attackState;
+                    var attack = clips.FirstOrDefault(c => !string.IsNullOrEmpty(attackName) && Match(c, attackName))
+                        ?? clips.FirstOrDefault(c => Match(c, "headbutt", "attack", "shoot", "throw", "slam", "bite", "punch", "slash"));
+                    poses[0] = walk ? walk : idle;
+                    poses[1] = attack ? attack : poses[0];
+                }
                 var lengths = new float[2];
                 for (int clip = 0; clip < poses.Length; clip++)
                 {
@@ -170,7 +183,7 @@ namespace Survivor.CrowdPrototype
                     {
                         if (poses[clip] && animator)
                             poses[clip].SampleAnimation(animator.gameObject, lengths[clip] * frame / frames);
-                        CapturePose(parts, sample.transform, scratch, positions, normals);
+                        CapturePose(parts, sample.transform, scratch, positions, normals, useScaledSkin);
                         int offset = (clip * frames + frame) * rows * width;
                         for (int v = 0; v < packedSource.Count; v++)
                         {
@@ -205,6 +218,7 @@ namespace Survivor.CrowdPrototype
                 return new CrowdSpeciesCatalog.Species
                 {
                     gameData = gameData, prefabName = prefab.name, visuals = data,
+                    sourceMaterials = combatClips ? materials : null,
                     rendererPaths = parts.Select(p => AnimationUtility.CalculateTransformPath(p.renderer.transform, sample.transform)).ToArray()
                 };
             }
@@ -252,7 +266,7 @@ namespace Survivor.CrowdPrototype
             return result;
         }
 
-        private static void CapturePose(List<Part> parts, Transform root, Mesh scratch, Vector3[] positions, Vector3[] normals)
+        private static void CapturePose(List<Part> parts, Transform root, Mesh scratch, Vector3[] positions, Vector3[] normals, bool useScaledSkin)
         {
             foreach (var part in parts)
             {
@@ -260,7 +274,7 @@ namespace Survivor.CrowdPrototype
                 if (part.renderer is SkinnedMeshRenderer skin)
                 {
                     // The matrix below supplies the renderer scale once, including imported rig units.
-                    skin.BakeMesh(scratch, useScale: true);
+                    skin.BakeMesh(scratch, useScale: useScaledSkin);
                     mesh = scratch;
                 }
                 var matrix = root.worldToLocalMatrix * part.renderer.transform.localToWorldMatrix;
@@ -277,13 +291,14 @@ namespace Survivor.CrowdPrototype
 
         private static Mesh BuildLod(string name, int level, float cell, Bounds bounds, List<Part> parts,
             Material[] materials, Vector3[] positions, Vector2[] originalUV, Rect[] atlas,
-            Dictionary<int, int> packedIndices, List<int> packedSource)
+            Dictionary<int, int> packedIndices, List<int> packedSource, bool preserveSource)
         {
             var clusters = new Dictionary<(int, int, int, int), int>();
             var vertices = new List<Vector3>();
             var uv = new List<Vector2>();
             var vertexIds = new List<Vector2>();
-            var triangles = new List<int>();
+            var triangles = new List<int>[preserveSource ? materials.Length : 1];
+            for (int i = 0; i < triangles.Length; i++) triangles[i] = new List<int>();
             foreach (var part in parts)
             {
                 for (int sub = 0; sub < part.mesh.subMeshCount; sub++)
@@ -295,15 +310,19 @@ namespace Survivor.CrowdPrototype
                     {
                         source += part.start;
                         var point = positions[source] - bounds.min;
-                        var key = (Mathf.FloorToInt(point.x / cell), Mathf.FloorToInt(point.y / cell),
+                        var key = preserveSource ? (source, 0, 0, mat) : (Mathf.FloorToInt(point.x / cell), Mathf.FloorToInt(point.y / cell),
                             Mathf.FloorToInt(point.z / cell), mat);
                         if (clusters.TryGetValue(key, out int found)) return found;
                         int vertex = vertices.Count;
                         clusters.Add(key, vertex);
                         vertices.Add(positions[source]);
-                        var rect = atlas[mat];
                         var tex = originalUV[source];
-                        uv.Add(new Vector2(Mathf.Lerp(rect.xMin, rect.xMax, tex.x), Mathf.Lerp(rect.yMin, rect.yMax, tex.y)));
+                        if (preserveSource) uv.Add(tex);
+                        else
+                        {
+                            var rect = atlas[mat];
+                            uv.Add(new Vector2(Mathf.Lerp(rect.xMin, rect.xMax, tex.x), Mathf.Lerp(rect.yMin, rect.yMax, tex.y)));
+                        }
                         if (!packedIndices.TryGetValue(source, out int index))
                         {
                             index = packedSource.Count;
@@ -317,16 +336,18 @@ namespace Survivor.CrowdPrototype
                     {
                         int a = Map(indices[t]), b = Map(indices[t + 1]), c = Map(indices[t + 2]);
                         if (a == b || b == c || a == c) continue;
-                        triangles.Add(a); triangles.Add(b); triangles.Add(c);
+                        var output = triangles[preserveSource ? mat : 0];
+                        output.Add(a); output.Add(b); output.Add(c);
                     }
                 }
             }
-            if (triangles.Count == 0) throw new InvalidOperationException($"{name} LOD {level} has no geometry.");
+            if (triangles.All(submesh => submesh.Count == 0)) throw new InvalidOperationException($"{name} LOD {level} has no geometry.");
             var mesh = new Mesh { name = name + " LOD " + level, indexFormat = IndexFormat.UInt32 };
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uv);
             mesh.SetUVs(1, vertexIds);
-            mesh.SetTriangles(triangles, 0, false);
+            mesh.subMeshCount = triangles.Length;
+            for (int i = 0; i < triangles.Length; i++) mesh.SetTriangles(triangles[i], i, false);
             return mesh;
         }
     }

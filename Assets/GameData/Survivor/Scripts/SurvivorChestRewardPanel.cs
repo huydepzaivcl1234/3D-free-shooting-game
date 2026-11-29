@@ -253,7 +253,7 @@ namespace GameData.Player.Script
 
         private void Build()
         {
-            font = Resources.Load<TMP_FontAsset>("SurvivorRoboto");
+            font = TMP_Settings.defaultFontAsset;
             var backdrop = MakeImage(transform, "Input Blocker", Vector2.zero, Vector2.zero,
                 new Color(0.005f, 0.025f, 0.05f, 0.58f), true);
             backdrop.rectTransform.anchorMin = Vector2.zero;

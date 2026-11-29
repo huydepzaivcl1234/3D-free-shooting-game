@@ -533,7 +533,7 @@ namespace MiningSimulator.Ores
         private static TMP_Text Text(RectTransform rect, float size)
         {
             var label = rect.gameObject.AddComponent<TextMeshProUGUI>();
-            var font = Resources.Load<TMP_FontAsset>("SurvivorRoboto");
+            var font = TMP_Settings.defaultFontAsset;
             if (font) label.font = font;
             label.fontSize = size;
             label.color = new Color(.96f, .94f, .89f);

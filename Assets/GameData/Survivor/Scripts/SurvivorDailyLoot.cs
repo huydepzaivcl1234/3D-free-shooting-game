@@ -59,14 +59,17 @@ namespace GameData.Player.Script
             SurvivorAbilityLoot.Attach(this);
             if (Time.timeScale > 0f) RefreshMorning();
         }
+        private SurvivorLootBox approachedChest;
         private void Update()
         {
             if (!saveBlocked && Time.timeScale > 0f && Time.time >= retryAt &&
                 (progress.version < 4 || !CollectedToday || !progress.exhaustionRolled)) RefreshMorning();
 
-            if (UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame != true) return;
+            if (Time.timeScale <= 0f) return;
             var target = NearbyChest();
-            if (!target) return;
+            bool approached = target != approachedChest;
+            approachedChest = target;
+            if (!target || (!approached && UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame != true)) return;
             interactionFrame = Time.frameCount;
             SurvivorChestRewardPanel.Show(this, target);
         }
@@ -196,7 +199,8 @@ namespace GameData.Player.Script
                     {
                         var grid = WorldNavigationGrid.Instance;
                         bool validGround = terrain.TryGetFlatSupport(point, rule.clearance, out point, out _) &&
-                            (!(terrain is TerrainGenerator) || !grid || grid.TryFindPath(terrain.Center, point, placementPath));
+                            (terrain is not TerrainGenerator island || (island.IsOnConnectedGround(point) &&
+                                (!grid || grid.IsCapsulePlacementClear(point, rule.clearance, 1.25f))));
                         if (!validGround || !HasPlacementClearance(point, densityOrigin, densityCount, rule.spacing))
                         {
                             if (TryFindPosition(i, densityOrigin, densityCount, out var replacement)) point = replacement;
@@ -268,9 +272,10 @@ namespace GameData.Player.Script
                 Vector3 reachableFrom = bonus ? cards.Player.transform.position : origin;
                 int pathAttempts = 0;
                 bool Fits(Vector3 p) => HasPlacementClearance(p, densityOrigin, densityCount, rule.spacing) &&
-                    (!grid || (pathAttempts < 24 && !grid.IsPortalSpawnExcluded(p, rule.clearance) &&
-                        grid.IsCapsulePlacementClear(p, rule.clearance, 1.25f) &&
-                        CheckPath(p)));
+                    (!grid || (!grid.IsPortalSpawnExcluded(p, rule.clearance) &&
+                        grid.IsCapsulePlacementClear(p, rule.clearance, 1.25f))) &&
+                    (terrain is TerrainGenerator island ? island.IsOnConnectedGround(p) :
+                        !grid || (pathAttempts < 24 && CheckPath(p)));
 
                 bool CheckPath(Vector3 p)
                 {

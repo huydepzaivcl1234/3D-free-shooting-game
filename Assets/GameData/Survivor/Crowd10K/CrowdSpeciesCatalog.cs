@@ -13,6 +13,7 @@ namespace Survivor.CrowdPrototype
             public string prefabName;
             public Crowd10KData visuals;
             public string[] rendererPaths;
+            public Material[] sourceMaterials;
         }
 
         public Species[] species = Array.Empty<Species>();

@@ -13,12 +13,15 @@ namespace MiningSimulator.Ores
         [SerializeField] private bool useMainMenuSounds;
         private bool pressed, hovered;
         private float scale = 1f;
+        private Vector2 homePosition;
+        private Vector3 homeScale = Vector3.one;
         private MiningButtonSfx sound;
 
         private void Awake()
         {
             if (!TryGetComponent(out sound)) sound = gameObject.AddComponent<MiningButtonSfx>();
             sound.UseMainMenuSounds = useMainMenuSounds;
+            if (art) CaptureRestPose();
         }
         private float submitUntil;
 
@@ -32,8 +35,15 @@ namespace MiningSimulator.Ores
         {
             button = control;
             art = visual;
+            CaptureRestPose();
             ring = focus;
             ring.enabled = false;
+        }
+
+        private void CaptureRestPose()
+        {
+            homePosition = art.anchoredPosition;
+            homeScale = art.localScale;
         }
 
         public void OnSelect(BaseEventData eventData) => ring.enabled = button.IsInteractable();
@@ -59,9 +69,9 @@ namespace MiningSimulator.Ores
             float target = hovered && button.IsInteractable() ? 1.035f : 1f;
             scale = Mathf.Lerp(scale, target, 1f - Mathf.Exp(-21f * Time.unscaledDeltaTime));
             if (Mathf.Abs(scale - target) < .0005f) scale = target;
-            art.localScale = Vector3.one * scale;
+            art.localScale = homeScale * scale;
             Vector2 center = Vector2.Scale(art.rect.size, Vector2.one * .5f - art.pivot);
-            art.anchoredPosition = center * (1f - scale);
+            art.anchoredPosition = homePosition + Vector2.Scale(center, homeScale) * (1f - scale);
             if (pressed || Time.unscaledTime < submitUntil) art.anchoredPosition += Vector2.down * 2f;
             ring.enabled = button.IsInteractable() && EventSystem.current &&
                 EventSystem.current.currentSelectedGameObject == gameObject;
@@ -73,8 +83,9 @@ namespace MiningSimulator.Ores
             submitUntil = 0f;
             if (art)
             {
-                art.anchoredPosition = Vector2.zero;
-                art.localScale = Vector3.one * (scale = 1f);
+                art.anchoredPosition = homePosition;
+                art.localScale = homeScale;
+                scale = 1f;
             }
             if (ring) ring.enabled = false;
         }

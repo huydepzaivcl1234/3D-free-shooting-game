@@ -25,6 +25,7 @@ namespace MiningSimulator.Ores
             : initialMonsterSpawned && spawnKills == 0 ? 0 : 1f / CurrentSpawnInterval;
         internal bool TryPrepareOpeningWave()
         {
+            if (HordeOnly) return true;
             if (!PlayerHuntMode || !started || restoringWorld || StageRunComplete || !player ||
                 player.Health <= 0f || initialMonsterSpawned || spawnKills > 0 || spawnElapsedSeconds > .05f || DebugSpawningPaused)
                 return true;
@@ -57,6 +58,9 @@ namespace MiningSimulator.Ores
             initialMonsterSpawned=true;spawnCredit=0;
         }
 
+        private int StageRosterLimit(MonsterSpawnSettings.StagePhase phase) => Mathf.Min(LivingMonsterLimit,
+            Mathf.CeilToInt(Mathf.Max(1, phase.livingLimit) * SwarmRate * (1f + (playerStats ? playerStats.CurseBonus : 0f))));
+
         private void TickStagePhase(float seconds, MonsterSpawnSettings.StagePhase phase)
         {
             spawnCredit += seconds;
@@ -66,8 +70,7 @@ namespace MiningSimulator.Ores
                 spawnCredit = 0;
                 pendingStageSpawns = Mathf.Max(1, phase.batchSize);
             }
-            int phaseLimit = Mathf.CeilToInt(Mathf.Max(1, phase.livingLimit) * SwarmRate);
-            int available = Mathf.Min(LivingMonsterLimit, phaseLimit) - LivingCountOnField();
+            int available = StageRosterLimit(phase) - LivingCountOnField();
             pendingStageSpawns = Mathf.Min(pendingStageSpawns, Mathf.Max(0, available));
             int count = Mathf.Min(pendingStageSpawns, StageSpawnsPerFrame);
             bool invasion = spawnKills > 0 && CurrentDailyEvent == DailyEncounterEvent.BossInvasion;

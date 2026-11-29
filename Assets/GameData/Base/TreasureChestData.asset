@@ -60,8 +60,8 @@ MonoBehaviour:
   statusResistanceIcon: {fileID: 21300000, guid: ff9a966f41f90694693c4c85af173237, type: 3}
   statusXpBackground: {fileID: 21300000, guid: 5481e5154db217e458a44bf402aba6a0, type: 3}
   statusIncomeIcon: {fileID: 21300000, guid: 78d123784e9541544b15b7d2be645d0e, type: 3}
-  statusBodyFont: {fileID: 11400000, guid: 60f29145b3cdd8245a4a736dafa0c126, type: 2}
-  statusValueFont: {fileID: 11400000, guid: 638f1cf72654fec409ab1a33667482a8, type: 2}
+  statusBodyFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
+  statusValueFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   monsterSpawnMinimumDistance: 30
   monsterSpawnMaximumDistance: 35
   repairCost: 100
@@ -95,7 +95,7 @@ MonoBehaviour:
   damagedModelScale: 1
   breakEffectOffset: {x: 0, y: 0.7, z: 0}
   panelFrame: {fileID: 3286163911610860551, guid: 0a12f9fab5530014aad7ece2ffaf8adb, type: 3}
-  font: {fileID: 11400000, guid: 69135959ec3bbf442921e2eccf9aa4e3, type: 2}
+  font: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   panelOffset: {x: 0, y: 3.0695417, z: 0}
   panelWorldScale: 0.006
   panelNearDistance: 4

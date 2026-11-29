@@ -10,6 +10,7 @@ namespace MiningSimulator.Ores
         [SerializeField,Tooltip("Assign the view on your replacement panel. Its RectTransform, fonts and layout stay authored in the scene/prefab.")]
         UpgradePanelView panelView;
         RustUpgradeLayout rustLayout;
+        TMPro.TMP_FontAsset defaultDraftHeading, defaultCardHeading;
 
         void RefreshEditablePanel()
         {
@@ -26,12 +27,17 @@ namespace MiningSimulator.Ores
             if(panelView.slots==null||panelView.slots.Length!=3)return;
             var view=panelView;
             title=view.title;
+            if (title)
+            {
+                if (!defaultDraftHeading) defaultDraftHeading = title.font;
+                title.font = orbChoice && player.CoreData.draftHeadingFont ? player.CoreData.draftHeadingFont : defaultDraftHeading;
+            }
             choices=new UnityEngine.UI.Button[view.slots.Length];
             for(int i=0;i<choices.Length;i++)choices[i]=view.slots[i]?.button;
             if(!backdropPreferenceLoaded){transparentBackdrop=PlayerPrefs.GetInt(TransparentBackdropKey,0)!=0;backdropPreferenceLoaded=true;}
-            UpgradePanelView.Text(view.title,abilityChoice?"CHOOSE AN ABILITY":"CHOOSE AN UPGRADE");
+            UpgradePanelView.Text(view.title,orbChoice ? OrbText("DRAFT_LEVEL_UP", "Level up") : abilityChoice?"CHOOSE AN ABILITY":"CHOOSE AN UPGRADE");
             int waiting = abilityChoice ? PendingAbilityUpgrades : PendingStatUpgrades;
-            UpgradePanelView.Text(view.queueCount,rustLayout
+            UpgradePanelView.Text(view.queueCount,orbChoice ? OrbText("DRAFT_LOADOUT", "Weapons & Blessings") : rustLayout
                 ? $"{(abilityChoice ? "Ability" : "Stat")} cards · {waiting} waiting"
                 : $"{(abilityChoice ? "ABILITY" : "STAT")} CARDS  ·  {waiting} WAITING");
             UpgradePanelView.Text(view.playerLevel,player?player.Level.ToString():"1");
@@ -40,16 +46,49 @@ namespace MiningSimulator.Ores
             if(view.sceneryCover!=null)foreach(var cover in view.sceneryCover)if(cover)cover.SetActive(!transparentBackdrop);
             if(coordinator)coordinator.SetModalBackdropTransparent(choicePanel,rustLayout || transparentBackdrop);
             var combat=player?player.GetComponent<SurvivorAutoCombat>():null;
-            if(combat){UpgradePanelView.Text(view.damage,$"{combat.EffectiveDamage:0.##}");UpgradePanelView.Text(view.attackSpeed,$"{combat.ShotsPerSecond:0.##} /s");UpgradePanelView.Text(view.attackRange,$"{combat.AttackRange:0.##} m");UpgradePanelView.Text(view.projectileSpeed,$"{combat.ProjectileSpeed:0.##} m/s");}
+            if(combat){UpgradePanelView.Text(view.damage,$"{combat.EffectiveDamage * player.BlessDamageMultiplier:0.##}");UpgradePanelView.Text(view.attackSpeed,$"{combat.ShotsPerSecond:0.##} /s");UpgradePanelView.Text(view.attackRange,$"{combat.AttackRange:0.##} m");UpgradePanelView.Text(view.projectileSpeed,$"{combat.ProjectileSpeed:0.##} m/s");}
             var names=new List<string>();var levels=new List<int>();var icons=new List<Sprite>();
             if(player&&data&&data.survivorUpgrades)foreach(var def in data.survivorUpgrades.definitions){if(def==null||def.Retired)continue;int lv=player.UpgradeLevel(def.id);if(lv==0)continue;names.Add(data.survivorUpgrades.Title(def.id));levels.Add(lv);icons.Add(PanelIcon(def.id,def.icon));}
             view.SetOwned(names.ToArray(),levels.ToArray(),icons.ToArray());
-            if (rustLayout) UpgradePanelView.Text(view.ownedCount, $"{names.Count} CARDS");
+            if (rustLayout) UpgradePanelView.Text(view.ownedCount, orbChoice ? EnergyOrbWeaponData.Name : $"{names.Count} CARDS");
             RefreshSparklingCards();
             for(int i=0;i<view.slots.Length;i++){
                 var slot=view.slots[i];if(slot==null||!slot.button)continue;
                 bool has=i<offers.Count&&i<3;slot.button.gameObject.SetActive(has);slot.button.interactable=has;if(!has)continue;
-                var offer=offers[i];var def=data.survivorUpgrades.Find(offer.id);int lv=player?player.UpgradeLevel(offer.id):0;
+                var offer=offers[i];
+                if (slot.name)
+                {
+                    if (!defaultCardHeading) defaultCardHeading = slot.name.font;
+                    slot.name.font = orbChoice && player.CoreData.draftHeadingFont ? player.CoreData.draftHeadingFont : defaultCardHeading;
+                }
+                if (orbChoice)
+                {
+                    bool fallback = offer.item == SurvivorUpgradeId.Count;
+                    bool blessing = BlessingData.IsBlessing(offer.item);
+                    int cap = blessing ? BlessingData.LevelCap : WeaponData.LevelCap;
+                    int weaponLevel = fallback ? 0 : player.LoadoutLevel(offer.item);
+                    UpgradePanelView.Text(slot.name, DraftItemName(offer.item));
+                    UpgradePanelView.Text(slot.description, OrbDetail(offer));
+                    UpgradePanelView.Text(slot.category, fallback ? "" : blessing ? OrbText("DRAFT_BLESSING", "Blessing") : OrbText("ENERGY_ORB_WEAPON", "Weapon"));
+                    UpgradePanelView.Text(slot.rarity, OrbText("ENERGY_ORB_RARITY_" + offer.rarity, SurvivorUpgradeData.RarityName(offer.rarity)));
+                    UpgradePanelView.Text(slot.number, (i + 1).ToString());
+                    UpgradePanelView.Text(slot.level, fallback ? "" :
+                        weaponLevel == 0 ? OrbText("DRAFT_EQUIP", "Equip · Lv. 1") :
+                        string.Format(OrbText("ENERGY_ORB_LEVEL", "Lv. {0} → {1}"), weaponLevel, weaponLevel + 1));
+                    UpgradePanelView.Text(slot.previewCaption, "");
+                    UpgradePanelView.Text(slot.previewValue, fallback ? "" : string.Format(OrbText("DRAFT_MULTIPLIER", "Rarity ×{0:0.##}"), DraftRarity.Multiplier(offer.rarity)));
+                    string action = orbBanishMode ? OrbText("ENERGY_ORB_BANISH_ACTION", "Banish stat") : OrbText("ENERGY_ORB_SELECT", "Select");
+                    UpgradePanelView.Text(slot.actionLabel, action);
+                    if (slot.progress) slot.progress.fillAmount = (float)weaponLevel / cap;
+                    var icon = DraftIcon(offer.item);
+                    view.SetIcon(slot, icon);
+                    if (slot.button.TryGetComponent<UpgradeCardView>(out var orbCard))
+                        orbCard.RustStyle?.UpdateOffer(offer, weaponLevel, action, OrbText("ENERGY_ORB_SELECTED", "Selected"), DraftRarity.Color(offer.rarity), cap);
+                    var orbFx = slot.button.GetComponent<UpgradeChoiceFx>();
+                    if (orbFx && orbFx.enabled) orbFx.Configure(slot.frame, slot.action, slot.actionLabel, DraftRarity.Color(offer.rarity), icon);
+                    continue;
+                }
+                var def=data.survivorUpgrades.Find(offer.id);int lv=player?player.UpgradeLevel(offer.id):0;
                 UpgradePanelView.Text(slot.name,data.survivorUpgrades.Title(offer.id));
                 UpgradePanelView.Text(slot.description,def==null?"":def.Ability?data.survivorUpgrades.Description(offer.id):$"{def.description}: +{offer.amount:0.##}{def.unit}");
                 UpgradePanelView.Text(slot.rarity,(offer.shiny?"SPARKLING · ":"")+SurvivorUpgradeData.RarityName(offer.rarity).ToUpperInvariant());
@@ -67,6 +106,7 @@ namespace MiningSimulator.Ores
                 slot.button.onClick.RemoveListener(ChooseDamage);slot.button.onClick.RemoveListener(ChooseMagazine);slot.button.onClick.RemoveListener(ChooseBulletSpeed);
             }
             BindOfferClicks();
+            RefreshOrbActions();
             if (rustLayout) rustLayout.RefreshDescriptions();
         }
         private static string RustPreviewCaption(SurvivorUpgradeId id, string preview) => id switch

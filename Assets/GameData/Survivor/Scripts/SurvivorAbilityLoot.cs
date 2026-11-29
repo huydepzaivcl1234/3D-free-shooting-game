@@ -12,7 +12,7 @@ namespace GameData.Player.Script
         private const int MaxBoxes = 50;
         private const float Clearance = .75f;
         private const float Spacing = MapFeaturePopulator.LootSpacing;
-        private const int PathChecksPerSearch = 4;
+        private const int PathChecksPerSearch = 16;
 
         [Serializable]
         private sealed class Record
@@ -38,6 +38,7 @@ namespace GameData.Player.Script
         private MapFeaturePopulator features;
         private Progress progress;
         private readonly List<Vector3> route = new();
+        private readonly List<Vector3> pathAttempts = new(PathChecksPerSearch);
         private readonly List<Vector3> lootPositions = new();
         private readonly List<SurvivorLootBox> live = new();
         internal IReadOnlyList<SurvivorLootBox> CurrentBoxes => live;
@@ -173,7 +174,16 @@ namespace GameData.Player.Script
                 if (progress.seed == seed)
                 {
                     foreach (var box in progress.boxes) if (box.reward) rewardBoxCount++;
-                    if (MapBoxCount <= progress.count) return;
+                    if (MapBoxCount <= progress.count)
+                    {
+                        int desiredCount = Mathf.Clamp(woodLoot.data.startingAbilityBoxCount, 0, MaxBoxes);
+                        if (desiredCount > progress.count)
+                        {
+                            progress.count = desiredCount;
+                            Save();
+                        }
+                        return;
+                    }
                     progress = null;
                     loadBlocked = true;
                     Debug.LogWarning("Saved Ability Loot Box count exceeds the map layout. Original records were preserved.", this);
@@ -239,14 +249,18 @@ namespace GameData.Player.Script
             bool mid = !near && index - data.nearBoxCount < data.midBoxCount;
             float min = near ? data.minimumDistance : mid ? data.midMinimumDistance : data.farMinimumDistance;
             float max = near ? data.maximumDistance : mid ? data.midMaximumDistance : data.farMaximumDistance;
-            int pathChecks = 0;
+            pathAttempts.Clear();
             bool Fits(Vector3 p)
             {
-                if (pathChecks >= PathChecksPerSearch ||
+                if (pathAttempts.Count >= PathChecksPerSearch ||
                     (cards.Player.transform.position - p).sqrMagnitude < 9f ||
                     !FitsDensity(p, origin, densityCount) || grid.IsPortalSpawnExcluded(p, Clearance) ||
                     !grid.IsCapsulePlacementClear(p, Clearance, 1.25f)) return false;
-                pathChecks++;
+                if (arena is TerrainGenerator island) return island.IsOnConnectedGround(p);
+                // Adjacent samples usually fail on the same wall. Spend the search budget across distinct areas.
+                if (!MapFeaturePopulator.HasLootClearance(pathAttempts, p, 8f)) return false;
+                pathAttempts.Add(p);
+                if (grid.IsSegmentClear(origin, p, Clearance, 1.25f)) return true;
                 return grid.TryFindPath(origin, p, route);
             }
 
@@ -255,7 +269,7 @@ namespace GameData.Player.Script
                      PlanarDistanceSquared(p, origin) <= max * max && Fits(p), out point, out _))
                 return true;
 
-            pathChecks = 0;
+            pathAttempts.Clear();
             return arena.TryGetFlatSpot(0, arena.MaxTier, Clearance, Spacing,
                 Fits, out point, out _);
         }

@@ -22,6 +22,7 @@ namespace MiningSimulator.Ores
         public IReadOnlyList<SurvivorUpgradeData.Offer> CurrentOffers=>offers;
         public bool ChooseOffer(int index)
         {
+            if (orbChoice) return index >= 0 && index < offers.Count && FinishOrbDraft(offers[index], true, orbBanishMode);
             if(blueChoice){ChooseBlue(index);return !IsChoosing;}
             if(!IsChoosing||index<0||index>=offers.Count||!data.survivorUpgrades||!player.ApplySurvivorUpgrade(offers[index].id,offers[index].amount))return false;
             if(offers[index].id==SurvivorUpgradeId.DoubleBasics)GrantBasicChoices(player.AbilityData.rare.doubleChoice.choices);
@@ -49,10 +50,17 @@ namespace MiningSimulator.Ores
             RectTransform panel, TMP_Text heading, UnityEngine.UI.Button[] buttons)
         { data=settings;player=target;coordinator=ui;choicePanel=panel;title=heading;choices=buttons;panelView=panel?panel.GetComponent<UpgradePanelView>():null; Bind(); }
         private void Awake() { Bind(); if(choicePanel!=null) choicePanel.gameObject.SetActive(false); }
-        private void Start() { Bind(); }
+        private void Start()
+        {
+            Bind();
+            if (!OrbWeapon) return;
+            chaosPopup = gameObject.AddComponent<ChaosStatPopup>();
+            chaosPopup.Initialize(this, coordinator, player.CoreData.draftHeadingFont);
+        }
         private void Update()
         {
             RefreshQueueHud();
+            if (!choiceOpen && player && player.PendingOrbDrafts > 0) OpenOrbDraft();
             SanctuaryInput();
             if(choiceOpen && choicePanel && !choicePanel.gameObject.activeInHierarchy)ClosePending();
             if(choiceOpen){if(!coordinator)Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
@@ -206,7 +214,12 @@ namespace MiningSimulator.Ores
         {
             if(playerHealth==null||playerHealth.Health<=0 || data==null || tier==null || data.tiers==null || data.tiers.Length==0 || (tier!=data.tiers[0]&&tier!=data.abilityCard) || choicePanel==null || choices==null || choices.Length<3) return false;
             bool abilities=tier==data.abilityCard;
-            if(data.survivorUpgrades){offers=data.survivorUpgrades.Roll(player,3,abilities,rarityMultiplier);if(offers.Count==0)return false;}
+            if (orbChoice)
+            {
+                if (orbOffers.Count == 0) RollOrbDraft();
+                offers = orbOffers;
+            }
+            else if(data.survivorUpgrades){offers=data.survivorUpgrades.Roll(player,3,abilities,rarityMultiplier);if(offers.Count==0)return false;}
             abilityChoice=abilities;
             pending=tier;
             blueChoice=false;

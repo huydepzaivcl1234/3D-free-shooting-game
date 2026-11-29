@@ -121,10 +121,14 @@ MonoBehaviour:
   stageTwoSeconds: 540
   stageThreeSeconds: 480
   difficultyPerStage: 0.35
-  eliteChancePerDifficulty: 0.006
-  eliteHealth: 3
-  eliteSize: 1.25
-  eliteExperience: 10
+  baseEliteSpawnChance: 0.03
+  eliteChancePerMinute: 0.004
+  eliteStats: 1.35
+  eliteSize: 1.35
+  eliteXpMultiplier: 3.5
+  eliteGoldMultiplier: 4
+  eliteFreeChestDropChance: 0.35
+  firstEliteFreeChestGuaranteed: 1
   rewardChestChance: 0.02
   firstMinibossSecond: 180
   secondMinibossSecond: 480

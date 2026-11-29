@@ -11,7 +11,8 @@ namespace MiningSimulator.Ores
             { Vector2Int.zero, Vector2Int.up, Vector2Int.one, Vector2Int.right };
         private static readonly Vector2Int[] SurfaceNeighbors =
             { Vector2Int.left, Vector2Int.up, Vector2Int.right, Vector2Int.down };
-        private Mesh blockMesh;
+        private Mesh blockMesh, waterMesh;
+        private Material waterMaterial;
         private readonly List<(Mesh mesh, MeshRenderer renderer, Bounds bounds)> blockChunks = new();
         private int[,] blockTiers, blockSlopes;
         private bool UsesBlocks => blockSurfaceMaterial;
@@ -39,6 +40,7 @@ namespace MiningSimulator.Ores
             var collider = root.GetComponent<MeshCollider>();
             collider.sharedMaterial = surfaceCollider.sharedMaterial;
             collider.sharedMesh = blockMesh;
+            if (Application.isPlaying) BuildWater(root.transform);
 
             var performance = Application.isPlaying ? GameplayPerformanceData.Current : null;
             int chunkTiles = performance ? performance.terrainRenderChunkTiles : 0;
@@ -60,12 +62,42 @@ namespace MiningSimulator.Ores
             }
         }
 
+        private void BuildWater(Transform root)
+        {
+            float size = worldSize + 350f;
+            float margin = (size - worldSize) * .5f;
+            var water = new GameObject("Island water");
+            water.transform.SetParent(root, false);
+            waterMesh = new Mesh { name = "Island water surface" };
+            float y = waterPlaneY - transform.position.y;
+            waterMesh.vertices = new[]
+            {
+                new Vector3(-margin, y, -margin), new Vector3(-margin, y, size - margin),
+                new Vector3(size - margin, y, size - margin), new Vector3(size - margin, y, -margin)
+            };
+            waterMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            waterMesh.RecalculateNormals();
+            waterMaterial = new Material(blockSurfaceMaterial)
+            {
+                name = "Island cyan water",
+                mainTexture = Texture2D.whiteTexture,
+                color = new Color32(51, 187, 227, 255)
+            };
+            waterMaterial.SetColor("_EmissionColor", new Color(.018f, .13f, .19f));
+            waterMaterial.EnableKeyword("_EMISSION");
+            waterMaterial.SetFloat("_ReceiveShadows", 0f);
+            waterMaterial.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+            var renderer = AddBlockRenderer(water, waterMesh);
+            renderer.sharedMaterial = waterMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
         private MeshRenderer AddBlockRenderer(GameObject owner, Mesh mesh)
         {
             owner.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = owner.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = blockSurfaceMaterial;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             return renderer;
         }
 
@@ -211,6 +243,10 @@ namespace MiningSimulator.Ores
             foreach (var chunk in blockChunks)
                 if (chunk.mesh) Destroy(chunk.mesh);
             blockChunks.Clear();
+            if (waterMesh) Destroy(waterMesh);
+            waterMesh = null;
+            if (waterMaterial) Destroy(waterMaterial);
+            waterMaterial = null;
             if (!blockMesh) return;
             if (Application.isPlaying) Destroy(blockMesh);
 #if UNITY_EDITOR

@@ -12,11 +12,14 @@ namespace MiningSimulator.Ores
         private float age,healing;
         private bool healingFlight;
         private bool resolved;
+        private uint ownerLease, victimLease;
         private readonly RaycastHit[] hits=new RaycastHit[32];
         public Vector3 EndPoint=>end;
         public Vector3 Point(float progress)=>Vector3.Lerp(start,end,progress)+Vector3.up*(4*data.arcHeight*progress*(1-progress))+side*(Mathf.Sin(Mathf.PI*progress)*data.arcSideways);
         public void Launch(MushroomMonster attacker,Transform target){
             healingFlight=false;healing=0;owner=attacker;data=attacker.SpeciesData as BreadMonsterData;victim=target?target.GetComponent<CharacterHealth>():null;
+            ownerLease=owner&&owner.Health?owner.Health.PoolLease:0;
+            victimLease=victim?victim.PoolLease:0;
             start=transform.position;
             var collider=target?target.GetComponent<Collider>():null;
             end=collider&&collider.enabled?collider.bounds.center:target?target.position:start;
@@ -34,7 +37,8 @@ namespace MiningSimulator.Ores
             resolved=Advance(seconds);return resolved;
         }
         private bool Advance(float seconds){
-            if(!data||!owner||owner.IsDespawning||!victim||victim.Health<=0)return true;
+            if(!data||!owner||!owner.Health||owner.Health.PoolLease!=ownerLease||owner.IsDespawning||
+                !victim||victim.PoolLease!=victimLease||victim.Health<=0)return true;
             var targetCollider=victim.GetComponent<Collider>();
             end=targetCollider&&targetCollider.enabled?targetCollider.bounds.center:victim.transform.position;
             age+=Mathf.Max(0,seconds);float t=Mathf.Clamp01(age/Mathf.Max(.1f,healingFlight?data.healingFlightSeconds:data.flightSeconds));

@@ -12,7 +12,10 @@ namespace MiningSimulator.Ores
     {
         private const float Diameter = 212f;
         private const float ViewWidth = 68f;
-        private const int GroundResolution = 192;
+        private const int GroundResolution = 384;
+        private const int FogResolution = 192;
+        private const float RevealRadius = 28f;
+        private const int MarkerCapacity = 80;
         private const float TrackingInterval = 1f / 12f;
         private const float DiscoveryInterval = .75f;
         private const float MarkerSize = 17f;
@@ -38,20 +41,22 @@ namespace MiningSimulator.Ores
             new(249, 220, 132, 255), new(183, 123, 255, 255), new(220, 145, 255, 255)
         };
 
-        private readonly List<(Component source, Icon icon)> markers = new();
-        private readonly List<Image> markerViews = new();
-        private readonly List<SupportUpgradePillar> lanterns = new();
-        private readonly List<StagePortalVisual> portals = new();
+        private readonly List<(Component source, Icon icon)> markers = new(MarkerCapacity);
+        private readonly List<Image> markerViews = new(MarkerCapacity);
+        private readonly List<SupportUpgradePillar> lanterns = new(16);
+        private readonly List<StagePortalVisual> portals = new(4);
 
         private Transform player;
         private TerrainGenerator generator;
-        private Terrain terrain;
         private MonsterSpawnZone stage;
         private SurvivorDailyLoot loot;
         private SurvivorAbilityLoot abilityLoot;
         private RectTransform disk, playerArrow;
         private CanvasGroup visibility;
-        private RawImage groundImage;
+        private RawImage groundImage, fogImage;
+        private Texture2D fogTexture;
+        private readonly Color32[] fogPixels = new Color32[FogResolution * FogResolution];
+        private Vector2 lastReveal;
         private Texture2D groundTexture, iconAtlas, diskTexture;
         private Sprite diskSprite;
         private Sprite lootBoxSprite, chestSprite, lanternSprite;
@@ -117,10 +122,25 @@ namespace MiningSimulator.Ores
             groundImage.raycastTarget = false;
             groundImage.enabled = false;
 
+            fogImage = new GameObject("Exploration fog", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            fogImage.rectTransform.SetParent(disk, false);
+            fogImage.rectTransform.anchorMin = Vector2.zero;
+            fogImage.rectTransform.anchorMax = Vector2.one;
+            fogImage.rectTransform.offsetMin = fogImage.rectTransform.offsetMax = Vector2.zero;
+            fogImage.raycastTarget = false;
+            fogTexture = new Texture2D(FogResolution, FogResolution, TextureFormat.RGBA32, false)
+            { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            fogImage.texture = fogTexture;
             BuildIconAtlas();
             lootBoxSprite = Resources.Load<Sprite>("SurvivorMinimapLootBox");
             chestSprite = Resources.Load<Sprite>("SurvivorMinimapChest");
             lanternSprite = Resources.Load<Sprite>("SurvivorMinimapLantern");
+            for (int i = 0; i < MarkerCapacity; i++)
+            {
+                var marker = MakeImage("Map marker", disk, null, MarkerSize, MarkerSize);
+                marker.enabled = false;
+                markerViews.Add(marker);
+            }
             playerArrow = MakeImage("Player", disk, iconSprites[(int)Icon.Player], 20f, 20f).rectTransform;
             AddDirection("N", Vector2.up);
             AddDirection("E", Vector2.right);
@@ -189,7 +209,7 @@ namespace MiningSimulator.Ores
             {
                 if (generator) generator.OnMapGenerated -= InvalidateTerrain;
                 generator = FindInScene<TerrainGenerator>(scene);
-                terrain = generator ? generator.GetComponent<Terrain>() : null;
+
                 if (generator) generator.OnMapGenerated += InvalidateTerrain;
                 InvalidateTerrain();
             }
@@ -217,11 +237,11 @@ namespace MiningSimulator.Ores
 
         private void BakeTerrain()
         {
-            var data = terrain.terrainData;
-            Vector3 origin = generator.transform.position;
+            var bounds = generator.HordeBakeBounds;
+            Vector2 minimum = generator.PlayableMinXZ, maximum = generator.PlayableMaxXZ;
             const float padding = ViewWidth * .5f;
-            mapOrigin = new Vector2(origin.x - padding, origin.z - padding);
-            mapExtent = new Vector2(data.size.x, data.size.z) + Vector2.one * (padding * 2f);
+            mapOrigin = minimum - Vector2.one * padding;
+            mapExtent = maximum - minimum + Vector2.one * (padding * 2f);
             const int resolution = GroundResolution;
             var heights = new float[resolution * resolution];
             var pixels = new Color32[heights.Length];
@@ -229,19 +249,14 @@ namespace MiningSimulator.Ores
             for (int y = 0; y < resolution; ++y)
             for (int x = 0; x < resolution; ++x)
             {
-                float localX = (x + .5f) / resolution * mapExtent.x - padding;
-                float localZ = (y + .5f) / resolution * mapExtent.y - padding;
+                float worldX = mapOrigin.x + (x + .5f) * mapExtent.x / resolution;
+                float worldZ = mapOrigin.y + (y + .5f) * mapExtent.y / resolution;
                 int i = y * resolution + x;
                 heights[i] = float.NaN;
-                if (localX < 0f || localZ < 0f || localX >= data.size.x || localZ >= data.size.z)
+                if (worldX < minimum.x || worldZ < minimum.y || worldX > maximum.x || worldZ > maximum.y)
                     continue;
-
-                // The block layout owns its slopes. The native Terrain path can read its heightmap directly.
-                if (terrain.enabled)
-                    heights[i] = data.GetInterpolatedHeight(localX / data.size.x, localZ / data.size.z);
-                else if (generator.TrySample(new Vector3(origin.x + localX, origin.y, origin.z + localZ),
-                             out var surface, out _))
-                    heights[i] = surface.y - origin.y;
+                if (generator.TrySample(new Vector3(worldX, 0f, worldZ), out var surface, out _))
+                    heights[i] = surface.y;
             }
 
             for (int y = 0; y < resolution; ++y)
@@ -252,11 +267,15 @@ namespace MiningSimulator.Ores
                 pixels[i] = VoidColor;
                 if (float.IsNaN(height)) continue;
 
-                float level = Mathf.Clamp01(height / data.size.y);
+                float level = Mathf.Clamp01(height / Mathf.Max(1f, bounds.max.y));
                 var color = Color.Lerp(new Color32(34, 42, 47, 255), new Color32(94, 114, 104, 255), level);
                 var left = x > 0 ? heights[i - 1] : height;
                 var below = y > 0 ? heights[i - resolution] : height;
-                if (float.IsNaN(left) || float.IsNaN(below) || height - left > 1.35f || height - below > 1.35f)
+                var right = x + 1 < resolution ? heights[i + 1] : height;
+                var above = y + 1 < resolution ? heights[i + resolution] : height;
+                if (float.IsNaN(left) || float.IsNaN(right) || float.IsNaN(below) || float.IsNaN(above))
+                    color = new Color32(150, 210, 223, 255);
+                else if (height - left > 1.35f || height - below > 1.35f)
                     color = Color.Lerp(color, Color.white, .16f);
                 else if (left - height > 1.35f || below - height > 1.35f)
                     color = Color.Lerp(color, Color.black, .28f);
@@ -267,6 +286,9 @@ namespace MiningSimulator.Ores
             groundTexture = MakeTexture("Minimap terrain", resolution, resolution, pixels, FilterMode.Point);
             groundImage.texture = groundTexture;
             groundImage.enabled = true;
+            System.Array.Fill(fogPixels, VoidColor);
+            lastReveal = Vector2.one * float.PositiveInfinity;
+            Reveal(player.position);
             cachedSeed = generator.Seed;
             terrainDirty = false;
             hasProjected = false;
@@ -279,7 +301,8 @@ namespace MiningSimulator.Ores
             generator.GetComponentsInChildren(false, lanterns);
             foreach (var lantern in lanterns) markers.Add((lantern, Icon.Lantern));
             generator.GetComponentsInChildren(false, portals);
-            foreach (var portal in portals) markers.Add((portal, Icon.Portal));
+            foreach (var portal in portals)
+                if (portal.IsOpeningOrOpen) markers.Add((portal, Icon.Portal));
 
             if (stage)
             {
@@ -305,12 +328,14 @@ namespace MiningSimulator.Ores
         private void DrawMarkers()
         {
             Vector3 center = player.position;
+            Reveal(center);
             if (!hasProjected || center.x != projectedCenter.x || center.z != projectedCenter.z)
             {
                 float halfView = ViewWidth * .5f;
                 groundImage.uvRect = new Rect((center.x - halfView - mapOrigin.x) / mapExtent.x,
                     (center.z - halfView - mapOrigin.y) / mapExtent.y,
                     ViewWidth / mapExtent.x, ViewWidth / mapExtent.y);
+                fogImage.uvRect = groundImage.uvRect;
                 projectedCenter = center;
                 hasProjected = true;
             }
@@ -324,6 +349,7 @@ namespace MiningSimulator.Ores
             foreach (var (source, icon) in markers)
             {
                 if (!source || !source.gameObject.activeInHierarchy) continue;
+                if (!Explored(source.transform.position)) continue;
                 Vector3 delta = source.transform.position - center;
                 var offset = new Vector2(delta.x, delta.z) * pixelsPerMeter;
                 float size = icon is Icon.AbilityBox or Icon.Chest or Icon.Lantern ? ArtworkMarkerSize : MarkerSize;
@@ -338,12 +364,7 @@ namespace MiningSimulator.Ores
                     Icon.AbilityBox => iconSprites[(int)Icon.Chest],
                     _ => iconSprites[(int)display]
                 };
-                if (used == markerViews.Count)
-                {
-                    var marker = MakeImage("Map marker", disk, sprite, size, size);
-                    marker.rectTransform.SetSiblingIndex(playerArrow.GetSiblingIndex());
-                    markerViews.Add(marker);
-                }
+                if (used == markerViews.Count) break;
 
                 var view = markerViews[used++];
                 view.sprite = sprite;
@@ -353,6 +374,43 @@ namespace MiningSimulator.Ores
             }
             for (int i = used; i < markerViews.Count; ++i) markerViews[i].enabled = false;
 
+        }
+
+        private void Reveal(Vector3 position)
+        {
+            var center = new Vector2(position.x, position.z);
+            if ((center - lastReveal).sqrMagnitude < 1f) return;
+            lastReveal = center;
+            Vector2 step = mapExtent / FogResolution;
+            Vector2 pixel = (center - mapOrigin) / step;
+            Vector2 range = Vector2.one * RevealRadius / step;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(pixel.x - range.x));
+            int maxX = Mathf.Min(FogResolution - 1, Mathf.CeilToInt(pixel.x + range.x));
+            int minZ = Mathf.Max(0, Mathf.FloorToInt(pixel.y - range.y));
+            int maxZ = Mathf.Min(FogResolution - 1, Mathf.CeilToInt(pixel.y + range.y));
+            bool changed = false;
+            for (int z = minZ; z <= maxZ; z++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                int index = z * FogResolution + x;
+                if (fogPixels[index].a == 0) continue;
+                float dx = (x + .5f - pixel.x) * step.x, dz = (z + .5f - pixel.y) * step.y;
+                if (dx * dx + dz * dz > RevealRadius * RevealRadius) continue;
+                fogPixels[index] = default;
+                changed = true;
+            }
+            if (changed)
+            {
+                fogTexture.SetPixelData(fogPixels, 0);
+                fogTexture.Apply(false, false);
+            }
+        }
+
+        private bool Explored(Vector3 position)
+        {
+            int x = Mathf.FloorToInt((position.x - mapOrigin.x) / mapExtent.x * FogResolution);
+            int z = Mathf.FloorToInt((position.z - mapOrigin.y) / mapExtent.y * FogResolution);
+            return (uint)x < FogResolution && (uint)z < FogResolution && fogPixels[z * FogResolution + x].a == 0;
         }
 
         private void BuildIconAtlas()
@@ -414,6 +472,7 @@ namespace MiningSimulator.Ores
         {
             if (generator) generator.OnMapGenerated -= InvalidateTerrain;
             if (groundTexture) Destroy(groundTexture);
+            if (fogTexture) Destroy(fogTexture);
             if (diskSprite) Destroy(diskSprite);
             if (diskTexture) Destroy(diskTexture);
             if (iconSprites != null)

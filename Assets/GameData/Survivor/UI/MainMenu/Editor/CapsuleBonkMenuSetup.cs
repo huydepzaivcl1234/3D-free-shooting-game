@@ -30,8 +30,8 @@ namespace MiningSimulator.Ores.Editor
             if (!style)
             {
                 style = ScriptableObject.CreateInstance<UIStyle>();
-                style.pixelFont = Resources.Load<Font>("SurvivorPixelify");
-                style.bodyFont = Resources.Load<TMP_FontAsset>("SurvivorRoboto");
+                style.pixelFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/GameData/Survivor/UI/Fonts/Alagard.ttf");
+                style.headingFont = style.bodyFont = TMP_Settings.defaultFontAsset;
                 AssetDatabase.CreateAsset(style, Root + "/Resources/Capsule Bonk UI Style.asset");
             }
             Skin("classic", "Classic White", "The original CapsuleBoy finish.", new Color32(232, 226, 212, 255), 0, 0, 1);

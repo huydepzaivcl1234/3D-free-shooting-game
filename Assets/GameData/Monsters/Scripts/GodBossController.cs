@@ -5,7 +5,7 @@ using UnityEngine;
 namespace MiningSimulator.Ores
 {
     [RequireComponent(typeof(CharacterController), typeof(CharacterHealth), typeof(GodBossRifleReward))]
-    public sealed class GodBossController : MonoBehaviour
+    public sealed class GodBossController : MonoBehaviour, IPoolableEnemy
     {
         public enum Action { Chase, Punch, Swipe, Windup, Jump, Roar, Dead }
         [SerializeField] private GodBossData data;
@@ -68,6 +68,29 @@ namespace MiningSimulator.Ores
             if (motor && playerBody) Physics.IgnoreCollision(motor, playerBody, originalPlayerIgnore);
             landingIgnoresPlayer = false;
         }
+        public void OnSpawnFromPool()
+        {
+            health.ResetForEnemyPool();
+            health.enabled = true;
+            CurrentAction = Action.Chase;
+            elapsed = duration = nextJump = nextRoar = nextRoarCheck = nextPath = gravity = nextAllyScan = 0f;
+            impacted = running = pathPending = waveHit = false;
+            waveDistance = -1f;
+            path.Clear();
+            pathIndex = knownAllyCount = 0;
+            priorityAlly = null;
+        }
+
+        public void OnReturnToPool()
+        {
+            if (zone) zone.ForgetPooledBoss(this);
+            zone = null;
+            Defeated = null;
+            player = originalPlayer = priorityAlly = null;
+            playerBody = null;
+            playerMotor = null;
+        }
+
         public void Initialize(MonsterSpawnZone owner, CharacterHealth target, int day,int appearance=1,float shrineStrength=0)
         {
             RestorePlayerCollision();
@@ -356,7 +379,7 @@ namespace MiningSimulator.Ores
             if (motor) motor.enabled = false;
             waveDistance = -1; if (wave) wave.enabled = false;
             Defeated?.Invoke(this);
-            Destroy(gameObject, duration + 2);
+            EnemyGameObjectPool.ReturnOrDestroy(gameObject, duration + 2);
         }
         private void OnDisable()
         {

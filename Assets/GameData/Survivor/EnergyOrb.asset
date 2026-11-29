@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4447c21094782e846894be99cded9ae3, type: 3}
+  m_Name: EnergyOrb
+  m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.EnergyOrbWeaponData
+  icon: {fileID: 21300000, guid: b1ac7a905ac95884ab2ae0228489c011, type: 3}
+  baseDamage: 1
+  projectileCount: 1
+  projectileBounces: 1
+  projectileSpeed: 22
+  radius: 0.14
+  bounceRange: 6
+  lifetime: 1.45
+  muzzleRadius: 0.75
+  muzzleHeight: 0.9
+  phasePerVolley: 0.35
+  swirlDuration: 0.16
+  swirlAngularSpeed: 2.2
+  damageGain: 4
+  countGain: 1
+  bounceGain: 1
+  speedGainPercent: 15
+  sizeGainPercent: 12
+  rerollsPerRun: 2
+  banishesPerRun: 1
+  fallbackGold: 20

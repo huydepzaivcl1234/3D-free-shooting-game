@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MiningSimulator.Ores
 {
     [RequireComponent(typeof(CharacterHealth), typeof(CharacterController))]
-    public sealed partial class MushroomMonster : MonoBehaviour
+    public sealed partial class MushroomMonster : MonoBehaviour, IPoolableEnemy
     {
         private static readonly Unity.Profiling.ProfilerMarker MonsterUpdate = new("Mining.MonsterUpdate");
         [SerializeField] private Animator animator;
@@ -178,6 +178,7 @@ namespace MiningSimulator.Ores
 
         public int Level { get; private set; } = 1;
         private float scaledDamage;
+        internal float ContactDamage => scaledDamage;
 
         // Applied once after normal level and boss tuning, never to shared prefab data.
         public void ApplyEncounterModifiers(float sizeMultiplier, float damageMultiplier, float healthMultiplier = 1f)
@@ -194,11 +195,49 @@ namespace MiningSimulator.Ores
         private static void ResetMonsterRegistry() => ActiveMonsters.Clear();
         private void OnEnable()
         {
-            var audioManager = FindFirstObjectByType<MiningAudioManager>();
-            if (audioManager != null) audioManager.RegisterWorldSfxSources(gameObject);
+            if (!pooledAudioRegistered)
+            {
+                var audioManager = FindFirstObjectByType<MiningAudioManager>();
+                if (audioManager != null)
+                {
+                    audioManager.RegisterWorldSfxSources(gameObject);
+                    pooledAudioRegistered = EnemyGameObjectPool.IsPooledEnemy(gameObject);
+                }
+            }
             if (!IsSupportAlly && !ActiveMonsters.Contains(this)) ActiveMonsters.Add(this);
 
         }
+        private bool pooledAudioRegistered;
+        private Collider[] cachedDeathColliders;
+        private Renderer[] cachedDeathRenderers;
+
+        public void OnSpawnFromPool()
+        {
+            rewards = speciesData ? speciesData : rewards;
+            IsDespawning = IsBoss = IsGodSummon = IsSupportAlly = rewardsGranted = false;
+            SetDirectorVariant(StageEnemyVariant.Normal);
+            nextDecision = nextAttack = verticalSpeed = 0f;
+            animationState = 0;
+            strikeLocked = hitApplied = damageReactionPending = false;
+            ragdollVelocity = Vector3.zero;
+            ragdollPrevious = transform.position;
+            health.ResetForEnemyPool();
+            health.enabled = true;
+            if (hitReactionLayer >= 0 && animator) animator.SetLayerWeight(hitReactionLayer, 0f);
+            if (IsOvertimeGhost) SetGhostTier(GhostTier.White);
+        }
+
+        public void OnReturnToPool()
+        {
+            encounterVisuals?.ResetForPool();
+            if (zone) zone.ForgetPooledEnemy(this);
+            zone = null;
+            target = playerTarget = supportAggroTarget = null;
+            targetCollider = null;
+            IsSupportAlly = false;
+            bossSkill.Configure(null);
+        }
+
         public void Initialize(MonsterSpawnZone owner, CharacterHealth player, bool boss = false, bool godSummon = false)
         {
             visibility=GetComponent<WorldActorVisibility>();
@@ -249,7 +288,8 @@ namespace MiningSimulator.Ores
             health.ConfigureDefenses(0f, 0f, rewards ? rewards.resistanceScale : 100f);
             if (definition != null && !IsSupportAlly)
             {
-                encounterVisuals = gameObject.AddComponent<MonsterEncounterVisuals>();
+                if (!encounterVisuals) encounterVisuals = GetComponent<MonsterEncounterVisuals>();
+                if (!encounterVisuals) encounterVisuals = gameObject.AddComponent<MonsterEncounterVisuals>();
                 encounterVisuals.Configure(this, definition, IsBoss ? bossSettings : null);
                 if (FollowsStageDirector) encounterVisuals.RestoreExpiry(0);
             }
@@ -312,6 +352,8 @@ namespace MiningSimulator.Ores
             hitReactionLayer = animator != null ? animator.GetLayerIndex("Hit Reaction") : -1;
             if (hitReactionLayer >= 0) animator.SetLayerWeight(hitReactionLayer, 0f);
             baseAnimatorSpeed = animator != null ? animator.speed : 1f;
+            cachedDeathColliders = GetComponentsInChildren<Collider>(true);
+            cachedDeathRenderers = GetComponentsInChildren<Renderer>(true);
             health.Damaged += OnDamage;
             health.Died += OnDeath;
         }
@@ -398,7 +440,7 @@ namespace MiningSimulator.Ores
             strikeLocked = false;
             health.enabled = false;
             if (health.HealthBar != null) health.HealthBar.gameObject.SetActive(false);
-            foreach (var shape in GetComponentsInChildren<Collider>()) shape.enabled = false;
+            foreach (var shape in cachedDeathColliders) if (shape) shape.enabled = false;
             if (zone != null && !IsSupportAlly)
             {
                 var creditedPlayer = zone.ResolveSupportKillPlayer(killer);
@@ -409,9 +451,9 @@ namespace MiningSimulator.Ores
                 if (zone.TryReviveSupportAlly(this, creditedPlayer))
                 {
                     // Keep death listeners intact while removing the old model before it renders.
-                    foreach (var renderer in GetComponentsInChildren<Renderer>()) renderer.forceRenderingOff = true;
+                    foreach (var renderer in cachedDeathRenderers) if (renderer) renderer.forceRenderingOff = true;
                     if (animator) animator.enabled = false;
-                    Destroy(gameObject);
+                    EnemyGameObjectPool.ReturnOrDestroy(gameObject);
                     return;
                 }
             }
@@ -420,7 +462,7 @@ namespace MiningSimulator.Ores
             if(pooledRagdoll)MonsterCorpsePool.Spawn(this,animator,ragdollVelocity);
             else if(breadRagdoll)breadRagdoll.Activate();
             else if (!IsOvertimeGhost) Play("Down");
-            Destroy(gameObject, deathDelay);
+            EnemyGameObjectPool.ReturnOrDestroy(gameObject, deathDelay);
         }
         private void OnControllerColliderHit(ControllerColliderHit hit) => terrainMotor?.RecordGroundContact(hit);
 

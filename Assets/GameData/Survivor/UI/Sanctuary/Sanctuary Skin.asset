@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e8faedccb7de1fe4f8163b203d0ab115, type: 3}
   m_Name: Sanctuary Skin
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.UpgradeSanctuarySkin
-  heading: {fileID: 11400000, guid: d33c4a8d85b5024409e4a48fef8260bf, type: 2}
-  body: {fileID: 11400000, guid: 396c300d8769d06489571164b955656e, type: 2}
+  heading: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
+  body: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   vectorMaterial: {fileID: 2100000, guid: dbc1236558c46ee4a8e8ee4fef4ed648, type: 2}
   ambientLeft: {fileID: 3286163911610860551, guid: dc35079fd7badbf4f9b74f56f2c8a320, type: 3}
   ambientRight: {fileID: 3286163911610860551, guid: 727ac9021d2e9014d895b17a86fbc93b, type: 3}

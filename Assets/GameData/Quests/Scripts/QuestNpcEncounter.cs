@@ -96,6 +96,7 @@ namespace MiningSimulator.Ores
             questBody = player.GetComponent<Rigidbody>();
             MonsterKillCredit.Defeated += OnQuestKill;
             CharacterHealth.AnyDamaged += OnQuestDamage;
+            HordeDataWorld.HostileDamaged += OnNativeQuestDamage;
             if (questStamina) questStamina.Spent += OnQuestStamina;
         }
 
@@ -105,6 +106,7 @@ namespace MiningSimulator.Ores
             running = false;
             MonsterKillCredit.Defeated -= OnQuestKill;
             CharacterHealth.AnyDamaged -= OnQuestDamage;
+            HordeDataWorld.HostileDamaged -= OnNativeQuestDamage;
             if (questStamina) questStamina.Spent -= OnQuestStamina;
             questDialogue?.Dispose();
             questDialogue = null;
@@ -405,7 +407,15 @@ namespace MiningSimulator.Ores
 
         private void OnQuestDamage(CharacterHealth target, float damage, GameObject source, bool basic, CombatDamageType type)
         {
-            if ((questEncounter?.easy == null && questEncounter?.hard == null) || !target || !target.IsMonster ||
+            if (target && target.IsMonster) CountQuestDamage(damage, source);
+        }
+
+        private void OnNativeQuestDamage(Vector3 point, float damage, GameObject source, bool abilityProc) =>
+            CountQuestDamage(damage, source);
+
+        private void CountQuestDamage(float damage, GameObject source)
+        {
+            if ((questEncounter?.easy == null && questEncounter?.hard == null) ||
                 !MonsterKillCredit.IsPlayerOwned(source)) return;
             AddQuestProgress(QuestGoal.DealDamage, damage);
         }

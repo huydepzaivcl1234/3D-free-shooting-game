@@ -126,7 +126,7 @@ namespace MiningSimulator.Ores
                 {
                     State = ThiefState.Gone;
                     owner.BeginDespawn();
-                    Destroy(gameObject);
+                    EnemyGameObjectPool.ReturnOrDestroy(gameObject);
                     return;
                 }
             }

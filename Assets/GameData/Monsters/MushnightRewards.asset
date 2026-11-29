@@ -200,4 +200,4 @@ MonoBehaviour:
     goldLabelFontSize: 28
     goldLabelHeadOffset: 0.35
     goldLabelColor: {r: 1, g: 0.8, b: 0.16, a: 1}
-    goldLabelFont: {fileID: 11400000, guid: 46e4afa4556d21e4e83de82013091b2b, type: 2}
+    goldLabelFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}

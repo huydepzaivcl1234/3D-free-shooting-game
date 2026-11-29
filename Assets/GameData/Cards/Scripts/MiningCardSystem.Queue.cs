@@ -85,6 +85,18 @@ namespace MiningSimulator.Ores
         private Button lootRerollButton;
         private TMPro.TMP_Text lootRerollLabel;
 
+        internal bool OpenShrineDraft(bool golden)
+        {
+            if (!CanCollect || choiceOpen || !data || !data.survivorUpgrades || data.tiers?.Length is not > 0)
+                return false;
+            var roll = data.survivorUpgrades.Roll(player, legendaryStats: golden);
+            if (roll.Count == 0) return false;
+            var request = new QueuedUpgrade { tier = data.tiers[0], rarityMultiplier = 1f, rolled = roll };
+            upgradeQueue.Add(request);
+            RefreshQueueHud();
+            return OpenQueuedRequest(request);
+        }
+
         internal bool QueueLootDraft(float rarityMultiplier, SurvivorDailyLoot owner)
         {
             if (!CanCollect || choiceOpen || !data || !data.survivorUpgrades ||
@@ -188,6 +200,8 @@ namespace MiningSimulator.Ores
             CancelPickFeedback();
             PanelAudio(false);
             choiceOpen=false;
+            orbChoice = orbBanishMode = false;
+            RefreshOrbActions();
             if(coordinator&&coordinator.isActiveAndEnabled&&choicePanel)coordinator.NotifyExternalPanelClosed(choicePanel);
             if(choicePanel)choicePanel.gameObject.SetActive(false);
             RestorePause();RefreshQueueHud();

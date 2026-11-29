@@ -88,6 +88,7 @@ namespace GameData.Player.Script
         private MiningSimulator.Ores.GameMainMenu mainMenu;
 
         private bool _jumpHeldLastStep;
+        private int _airJumpsUsed;
         private bool _jumpPending;
         private bool _jumpRequested;
         private int _takeOffGroundChecks;
@@ -222,6 +223,7 @@ namespace GameData.Player.Script
             knockbackVelocity = Vector3.zero; knockbackRemaining = 0;
             _currentVelocity = Vector2.zero;
             _jumpRequested = _jumpPending = _jumpHeldLastStep = false;
+            _airJumpsUsed = 0;
             _takeOffGroundChecks = 0;
             if (_slide) _slide.ResetSlide();
             if(_fullBodyLook)_fullBodyLook.ResetLook(transform.eulerAngles.y,0f);
@@ -257,8 +259,69 @@ namespace GameData.Player.Script
             return movement;
         }
 
+        private MiningSimulator.Ores.TerrainGenerator island;
+        private MiningSimulator.Ores.CharacterHealth islandHealth;
+        private Vector3 islandSafeGround;
+        private float nextSafeGroundCheck;
+
+        internal void BindIsland(MiningSimulator.Ores.TerrainGenerator terrain)
+        {
+            island = terrain;
+            islandHealth = GetComponent<MiningSimulator.Ores.CharacterHealth>();
+            islandSafeGround = terrain.Center;
+        }
+
+        private void ConstrainToIsland()
+        {
+            if (!island || !island.HasLayout || !_playerRigidbody || _playerRigidbody.isKinematic ||
+                (islandHealth && islandHealth.Health <= 0f) || (_ragdoll && _ragdoll.IsRagdoll)) return;
+            Vector3 point = _playerRigidbody.position;
+            var radius = _bodyCapsule ? _bodyCapsule.radius * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : .5f;
+            Vector2 minimum = island.PlayableMinXZ + Vector2.one * radius;
+            Vector2 maximum = island.PlayableMaxXZ - Vector2.one * radius;
+            if (point.y < island.FallThreshold)
+            {
+                float bodyHeight = _bodyCapsule ? _bodyCapsule.height * Mathf.Abs(transform.lossyScale.y) : 1.8f;
+                float footOffset = _bodyCapsule ? Mathf.Max(0f,
+                    bodyHeight * .5f - transform.TransformVector(_bodyCapsule.center).y) : 0f;
+                if (!island.TryFindIslandRecovery(point, radius, bodyHeight, out var ground) &&
+                    !island.TryFindIslandRecovery(islandSafeGround, radius, bodyHeight, out ground))
+                    ground = island.Center;
+                ground.x = Mathf.Clamp(ground.x, minimum.x, maximum.x);
+                ground.z = Mathf.Clamp(ground.z, minimum.y, maximum.y);
+                point = ground + Vector3.up * (footOffset + .035f);
+                _playerRigidbody.position = point;
+                transform.position = point;
+                _playerRigidbody.linearVelocity = _playerRigidbody.angularVelocity = Vector3.zero;
+                ResetMotion();
+                if (islandHealth) islandHealth.GrantFallRecoveryGrace();
+                return;
+            }
+
+            var clamped = Unity.Mathematics.math.clamp(new Unity.Mathematics.float2(point.x, point.z),
+                new Unity.Mathematics.float2(minimum.x, minimum.y), new Unity.Mathematics.float2(maximum.x, maximum.y));
+            var velocity = _playerRigidbody.linearVelocity;
+            if (point.x != clamped.x || point.z != clamped.y)
+            {
+                point.x = clamped.x;
+                point.z = clamped.y;
+                _playerRigidbody.position = point;
+                transform.position = point;
+            }
+            if ((point.x <= minimum.x && velocity.x < 0f) || (point.x >= maximum.x && velocity.x > 0f)) velocity.x = 0f;
+            if ((point.z <= minimum.y && velocity.z < 0f) || (point.z >= maximum.y && velocity.z > 0f)) velocity.z = 0f;
+            if (velocity != _playerRigidbody.linearVelocity) _playerRigidbody.linearVelocity = velocity;
+
+            if (_grounded && Time.time >= nextSafeGroundCheck)
+            {
+                nextSafeGroundCheck = Time.time + .25f;
+                if (island.TryGetFlatSupport(point, radius, out var ground, out _)) islandSafeGround = ground;
+            }
+        }
+
         private void FixedUpdate()
         {
+            ConstrainToIsland();
             SampleGround();
             if (!_grounded && _slide) _slide.LeaveGround();
             Move();
@@ -270,6 +333,7 @@ namespace GameData.Player.Script
         private void LateUpdate()
         {
             if (mainMenu && mainMenu.IsOpen) return;
+            ConstrainToIsland();
             CamMovements();
             if (!_topDown || !_topDown.enabled || !_grounded || !_animator || !_animator.isActiveAndEnabled ||
                 (_ragdoll && _ragdoll.IsRagdoll))
@@ -395,7 +459,13 @@ namespace GameData.Player.Script
             bool jumpPressed = _jumpRequested || (_inputManager.Jump && !_jumpHeldLastStep);
             _jumpRequested = false;
             _jumpHeldLastStep = _inputManager.Jump;
-            if (_alune&&_alune.IsStunned || !jumpPressed || !_grounded || _jumpPending || Time.timeScale <= 0f || JumpInputBlocked) return;
+            if (_grounded) _airJumpsUsed = 0;
+            if (_alune && _alune.IsStunned || !jumpPressed || _jumpPending || Time.timeScale <= 0f || JumpInputBlocked) return;
+            if (!_grounded)
+            {
+                if (!_playerStats || _airJumpsUsed >= _playerStats.ExtraJumps) return;
+                _airJumpsUsed++;
+            }
 
             _jumpPending = true;
             _animator.ResetTrigger(_jumpHash);

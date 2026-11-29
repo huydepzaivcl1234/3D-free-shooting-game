@@ -63,7 +63,7 @@ MonoBehaviour:
     navigationObstacleLayers:
       serializedVersion: 2
       m_Bits: 4294967295
-    rangedOnly: 0
+    rangedOnly: 1
     projectile: {fileID: 5961622864036143045, guid: d18d250c869a47b4b9e217f619d3e40f, type: 3}
     fireState: Fire
     rangedRange: 8

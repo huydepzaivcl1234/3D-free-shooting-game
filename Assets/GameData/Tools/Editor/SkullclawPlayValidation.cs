@@ -185,8 +185,14 @@ public static class SkullclawPlayValidation
         var state = animator.GetCurrentAnimatorStateInfo(0);
         if (SessionState.GetBool(Key + ".retaliation", false))
         {
-            if (age < 2f && (subject.Health.HealthBar == null || !subject.Health.HealthBar.gameObject.activeInHierarchy))
-            { Complete("FAIL: damaged Skullclaw health bar is not visible"); return; }
+            if (age < 2f)
+            {
+                var bar = typeof(CharacterHealth).GetMethod("TryGetEnemyBar",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                object[] barState = { Vector3.zero, 0f, Vector2.zero };
+                if (bar?.Invoke(subject.Health, barState) is not true)
+                { Complete("FAIL: damaged Skullclaw is missing from the shared health bars"); return; }
+            }
             if (sawJump && !reentered)
             { Complete("FAIL: close-range retaliation jumped instead of alternating swipes"); return; }
             if (!reentered && hits[0] == 2 && hits[1] == 1 && state.IsName("Idle"))
