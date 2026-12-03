@@ -33,7 +33,7 @@ MonoBehaviour:
     detectionRange: 18
     attackRange: 2
     attackArc: 140
-    damage: 1
+    damage: 0.05
     knockbackSpeed: 0
     knockbackLift: 0
     attackCooldown: 3.1
@@ -144,7 +144,7 @@ MonoBehaviour:
   attractionRadius: 30
   attractionSpeed: 2
   attractionAcceleration: 3
-  attackDamagePerLevel: 0.75
+  attackDamagePerLevel: 0.5
   sliceProjectile: {fileID: 1253903472542323183, guid: e5436d767c044cf4ab3d691396e4ec2a, type: 3}
   flightSeconds: 1.25
   arcHeight: 3

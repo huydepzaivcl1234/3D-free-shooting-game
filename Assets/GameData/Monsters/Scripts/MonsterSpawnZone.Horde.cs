@@ -150,7 +150,7 @@ namespace MiningSimulator.Ores
             for (int i = horde.Count - 1; i >= 0; i--)
                 if (!horde[i]) RemoveHordeAt(i);
             bool useNative = PrepareNativeHorde();
-            if ((useNative ? nativeHorde.EnemyCount : horde.Count) >= LivingMonsterLimit) return;
+            if (LivingCountOnField() >= LivingMonsterLimit) return;
             hordeSpawnCredit += deltaTime;
             if (hordeSpawnCredit < hordeSpawnInterval) return;
             if (!TryGetSpawnCandidate(out var candidate) || !TryFindGround(candidate, out var ground) ||

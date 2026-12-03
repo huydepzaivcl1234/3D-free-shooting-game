@@ -10,6 +10,7 @@ namespace GameData.Player.Script
         [Min(1)] public int baseProjectileCount = 1;
         [Min(0)] public int bonusProjectileCount;
         [Min(.1f)] public float interval = 1.1f;
+        [Min(.1f)] public float baseAcquireRange = 9.5f;
         [Min(.25f)] public float reach = 3.8f;
         [Min(.02f)] public float radius = .28f;
         [Min(0)] public float knockback = .65f;

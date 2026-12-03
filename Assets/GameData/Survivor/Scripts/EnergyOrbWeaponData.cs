@@ -10,6 +10,7 @@ namespace GameData.Player.Script
         [Min(0)] public float baseDamage = 1f;
         [Min(1)] public int projectileCount = 1;
         [Min(0)] public int projectileBounces = 1;
+        [Min(.1f)] public float baseAcquireRange = 11f;
         [Min(.1f)] public float projectileSpeed = 22f;
         [Min(.01f)] public float radius = .14f;
         [Min(.1f)] public float bounceRange = 6f;

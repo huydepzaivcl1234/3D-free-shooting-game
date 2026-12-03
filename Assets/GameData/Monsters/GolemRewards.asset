@@ -33,7 +33,7 @@ MonoBehaviour:
     detectionRange: 6
     attackRange: 2.1
     attackArc: 120
-    damage: 20
+    damage: 1
     knockbackSpeed: 0
     knockbackLift: 0
     attackCooldown: 2

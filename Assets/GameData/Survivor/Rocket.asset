@@ -22,6 +22,7 @@ MonoBehaviour:
   turnRate: 7.5
   boostSeconds: 0.18
   staggerSeconds: 0.05
+  baseScanRadius: 13
   lifetime: 2.8
   impactRadius: 0.16
   blastRadius: 2.4

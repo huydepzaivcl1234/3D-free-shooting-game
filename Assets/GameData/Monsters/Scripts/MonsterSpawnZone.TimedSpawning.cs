@@ -19,9 +19,19 @@ namespace MiningSimulator.Ores
         private int spawnKills;
         public float SpawnElapsedSeconds=>spawnElapsedSeconds;
         public int SpawnKills=>spawnKills;
-        public float CurrentSpawnInterval => StagePhase is { } phase ? Mathf.Max(.1f, phase.spawnInterval / (Mathf.Min(Difficulty, 6) * SwarmRate)) : spawnSettings?spawnSettings.IntervalAfterKills(spawnKills):Mathf.Max(2f,8f-(spawnKills/10)*.5f);
+        public float CurrentSpawnInterval
+        {
+            get
+            {
+                float baseInterval = StagePhase is { } phase ? phase.spawnInterval :
+                    spawnSettings ? spawnSettings.IntervalAfterKills(spawnKills) : Mathf.Max(2f, 8f - (spawnKills / 10) * .5f);
+                return Mathf.Max(.1f, baseInterval / (SpawnDifficulty * SwarmRate));
+            }
+        }
+        private int ScaledBatchSize(int size) => Mathf.Max(1, Mathf.RoundToInt(
+            Mathf.Clamp(size * (1f + (SpawnDifficulty - 1f) * .35f), 1f, LivingMonsterLimit)));
         public float CurrentSpawnsPerSecond => StagePhase is { } phase
-            ? IsOvertime || StageRunComplete ? 0 : Mathf.Max(1, phase.batchSize) / CurrentSpawnInterval
+            ? IsOvertime || StageRunComplete ? 0 : ScaledBatchSize(phase.batchSize) / CurrentSpawnInterval
             : initialMonsterSpawned && spawnKills == 0 ? 0 : 1f / CurrentSpawnInterval;
         internal bool TryPrepareOpeningWave()
         {
@@ -59,7 +69,7 @@ namespace MiningSimulator.Ores
         }
 
         private int StageRosterLimit(MonsterSpawnSettings.StagePhase phase) => Mathf.Min(LivingMonsterLimit,
-            Mathf.CeilToInt(Mathf.Max(1, phase.livingLimit) * SwarmRate * (1f + (playerStats ? playerStats.CurseBonus : 0f))));
+            Mathf.CeilToInt(Mathf.Min(LivingMonsterLimit, Mathf.Max(1, phase.livingLimit) * SwarmRate * Difficulty)));
 
         private void TickStagePhase(float seconds, MonsterSpawnSettings.StagePhase phase)
         {
@@ -68,7 +78,7 @@ namespace MiningSimulator.Ores
             {
                 if (initialMonsterSpawned && spawnCredit < CurrentSpawnInterval) return;
                 spawnCredit = 0;
-                pendingStageSpawns = Mathf.Max(1, phase.batchSize);
+                pendingStageSpawns = ScaledBatchSize(phase.batchSize);
             }
             int available = StageRosterLimit(phase) - LivingCountOnField();
             pendingStageSpawns = Mathf.Min(pendingStageSpawns, Mathf.Max(0, available));

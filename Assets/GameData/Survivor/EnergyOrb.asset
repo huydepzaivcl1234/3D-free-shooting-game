@@ -16,6 +16,7 @@ MonoBehaviour:
   baseDamage: 1
   projectileCount: 1
   projectileBounces: 1
+  baseAcquireRange: 11
   projectileSpeed: 22
   radius: 0.14
   bounceRange: 6

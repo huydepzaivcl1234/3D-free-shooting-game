@@ -39,9 +39,8 @@ namespace MiningSimulator.Ores.Editor
                     root.Add(new HelpBox("Ability names, descriptions, formulas and effects are authored in the Ability Balance asset. The tables below only control rarity and selection weights.",HelpBoxMessageType.Info));
                     root.Add(new Button(()=>Selection.activeObject=upgrades.abilityData){text="Edit Ability Balance (Common / Uncommon / Rare / Epic)"});
                     root.Add(new Button(()=>Selection.activeObject=AssetDatabase.LoadAssetAtPath<SurvivorCombatData>("Assets/GameData/Survivor/SurvivorCombat.asset")){text="Edit base stats (damage / HP / armor / speed)"});
-                    var definitions=new Foldout{text="BASIC STAT GAINS — amount per card",value=true};root.Add(definitions);
-                    for(int i=0;i<upgrades.definitions.Length;i++){var d=upgrades.definitions[i];if(d==null||d.Ability||d.Retired)continue;var row=new Foldout{text=d.title,value=false};definitions.Add(row);var entry=source.FindProperty("definitions").GetArrayElementAtIndex(i);foreach(string field in new[]{"title","description","amount","unit","icon"})row.Add(new PropertyField(entry.FindPropertyRelative(field)));}
-                    DrawCardPool(root,source,upgrades,"basicCards",false,rebuild);DrawCardPool(root,source,upgrades,"abilityCards",true,rebuild);}
+                    root.Add(new Button(()=>Selection.activeObject=AssetDatabase.LoadAssetAtPath<RobotSummonConfig>("Assets/GameData/Survivor/RobotSummonConfig.asset")){text="Edit Orbital Robot Summon"});
+                    DrawCardPool(root,source,upgrades,"abilityCards",true,rebuild);}
                 else if(target is MiningItemDatabase db)DrawItems(root,source,db,rebuild);
                 else if(target is MiningShopData shop)DrawRewards(root,source,"wheelRewards",i=>shop.WheelRewards[i]?.Rarity??MiningItemRarity.Common,i=>shop.WheelRewards[i]!=null?shop.GetWheelRewardDisplayPercent(shop.WheelRewards[i]):0,rebuild);
                 else if(target is MiningItemData gift&&gift.UseType==MiningItemUseType.GiftBox)DrawRewards(root,source,"giftRewards",i=>gift.GiftRewards[i]?.Rarity??MiningItemRarity.Common,i=>gift.GiftRewards[i]!=null?gift.GetGiftRewardDisplayPercent(gift.GiftRewards[i]):0,rebuild);

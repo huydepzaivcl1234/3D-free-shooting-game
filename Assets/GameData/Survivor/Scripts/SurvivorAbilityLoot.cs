@@ -134,11 +134,19 @@ namespace GameData.Player.Script
                     continue;
 
                 float rarity = box.Shiny ? 1f + Mathf.Max(0, woodLoot.data.shinyRarityBonusPercent) * .01f : 1f;
-                if (!cards.QueueLootDraft(rarity, woodLoot)) return;
-                progress.boxes[i].collected = true;
-                live[i] = null;
-                box.gameObject.SetActive(false);
-                Destroy(box.gameObject);
+                var record = progress.boxes[i];
+                bool granted = record.reward
+                    ? cards.PrepareChestDraft(woodLoot, rarity, out _)
+                    : cards.QueueLootDraft(rarity, woodLoot);
+                if (!granted) return;
+                record.collected = true;
+                if (record.reward) box.MarkChestOpened();
+                else
+                {
+                    live[i] = null;
+                    box.gameObject.SetActive(false);
+                    Destroy(box.gameObject);
+                }
                 Save();
                 MonsterSpawnZone.CaptureWorldsIfDue(force: true);
                 return;
@@ -227,7 +235,7 @@ namespace GameData.Player.Script
         {
             live.Add(null);
             var record = progress.boxes[index];
-            if (record.collected) return;
+            if (record.collected && !record.reward) return;
 
             var go = Instantiate(woodLoot.data.abilityBoxPrefab, record.position,
                 Quaternion.Euler(0f, record.yaw, 0f), transform);
@@ -235,6 +243,7 @@ namespace GameData.Player.Script
             box.Configure(woodLoot, record.shiny);
             WorldActorVisibility.Attach(go);
             live[index] = box;
+            if (record.collected) box.MarkChestOpened();
         }
 
         private bool FitsDensity(Vector3 point, Vector3 origin, int densityCount) =>

@@ -20,8 +20,16 @@ namespace GameData.Player.Script
         private bool saveBlocked;
         private const string Key="Survivor.DailyLoot.v1";
         [Serializable] private sealed class BoxProgress {public bool shiny,collected,bonus;public SurvivorLootBox.SavedBox runtime;}
-        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();}
+        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
         private Progress progress=new();
+        internal IReadOnlyList<SurvivorUpgradeId> ChestBanishes => progress.chestBanishes;
+        internal void BanishChestAbility(SurvivorUpgradeId id)
+        {
+            progress.chestBanishes ??= new List<SurvivorUpgradeId>();
+            if (progress.chestBanishes.Contains(id)) return;
+            progress.chestBanishes.Add(id);
+            Save();
+        }
         private readonly RaycastHit[] groundHits=new RaycastHit[32];
         private readonly Collider[] obstacles=new Collider[32];
         private readonly List<Vector3> placementPath = new();
@@ -46,7 +54,7 @@ namespace GameData.Player.Script
                 return count;
             }
         }
-        public SurvivorLootBox CurrentBox {get {foreach(var box in boxes)if(box)return box;return null;}}
+        public SurvivorLootBox CurrentBox {get {foreach(var box in boxes)if(box && !box.ChestOpened)return box;return null;}}
         public int SpawnedDay=>progress.day;
         public bool CollectedToday {get {if(progress.day<0)return false;foreach(var box in progress.boxes)if(!box.collected)return false;return true;}}
         public int BoxesSpawned{get;private set;}
@@ -56,6 +64,7 @@ namespace GameData.Player.Script
             mapFeatures = FindAnyObjectByType<MapFeaturePopulator>();
             wallet = cards && cards.Player ? cards.Player.GetComponent<PlayerWallet>() : null;
             if (!wallet) wallet = FindAnyObjectByType<PlayerWallet>();
+            SurvivorChestRewardPanel.Warm();
             SurvivorAbilityLoot.Attach(this);
             if (Time.timeScale > 0f) RefreshMorning();
         }
@@ -114,7 +123,11 @@ namespace GameData.Player.Script
             catch(ArgumentException){saveBlocked=true;}
         }
         private void Save(){GameSave.SetString(Key,JsonUtility.ToJson(progress));GameSave.Save();}
-        private void ClearBoxes(){foreach(var box in boxes)if(box){box.gameObject.SetActive(false);Destroy(box.gameObject);}boxes.Clear();}
+        private void ClearBoxes()
+        {
+            foreach (var box in boxes) if (box) { box.gameObject.SetActive(false); Destroy(box.gameObject); }
+            boxes.Clear();
+        }
         public void ResetProgress(){GameSave.DeleteKey(Key);progress=new();saveBlocked=false;ClearBoxes();retryAt=0;}
         public bool RefreshMorning() => RefreshMorning(false);
 
@@ -181,7 +194,16 @@ namespace GameData.Player.Script
             {
                 if (preparingStartup) startupSlot = i + 1;
                 var record = progress.boxes[i];
-                if (record.collected || boxes[i]) continue;
+                if (boxes[i]) continue;
+                if (record.collected)
+                {
+                    if (record.runtime == null) continue;
+                    SpawnBox(i, record.runtime.position);
+                    var opened = boxes[i];
+                    opened.MarkChestOpened();
+                    if (opened.TryGetComponent<SurvivorChestVisual>(out var openedVisual)) openedVisual.RestoreOpened();
+                    continue;
+                }
                 if (densityCount < 0)
                 {
                     lootPositions.Clear();
@@ -386,10 +408,11 @@ namespace GameData.Player.Script
                 if (!upgrades || !upgrades.TryBuyRandom(wallet, NextGoldPrice, boost, out reward)) return false;
                 progress.boxes[index].collected = true;
                 progress.paidOpenCount++;
-                boxes[index] = null;
-                if (box.TryGetComponent<SurvivorChestVisual>(out var visual)) visual.PlayOpening();
-                box.gameObject.SetActive(false);
-                Destroy(box.gameObject);
+                box.MarkChestOpened();
+                if (box.TryGetComponent<SurvivorChestVisual>(out var visual))
+                {
+                    visual.PlayOpening(SurvivorChestRewardPanel.RewardTint(PlayerSupportUpgrades.Definitions[(int)reward].Rarity));
+                }
                 RollExhaustionBonus();
                 Save();
                 MonsterSpawnZone.CaptureWorldsIfDue(force: true);

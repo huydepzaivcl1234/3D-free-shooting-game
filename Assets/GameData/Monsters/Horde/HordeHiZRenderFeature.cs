@@ -158,7 +158,8 @@ namespace MiningSimulator.Ores
 
             private void EnsureTextures(int width, int height)
             {
-                var size = new Vector2Int(Mathf.Max(1, width / 2), Mathf.Max(1, height / 2));
+                // The reduction includes every depth texel even at quarter resolution.
+                var size = new Vector2Int(Mathf.Max(1, width / 4), Mathf.Max(1, height / 4));
                 if (pyramid != null && pyramid.rt.width == size.x && pyramid.rt.height == size.y) return;
                 Dispose();
                 var descriptor = new RenderTextureDescriptor(size.x, size.y, GraphicsFormat.R32_SFloat, 0)

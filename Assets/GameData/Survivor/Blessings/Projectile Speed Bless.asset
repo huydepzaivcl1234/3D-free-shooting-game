@@ -13,6 +13,6 @@ MonoBehaviour:
   m_Name: Projectile Speed Bless
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.BlessingData
   stat: 56
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: af20f910e3d24efeb9d6e5bfe8a4649d, type: 3}
   amount: 15
   healPercentOfDamage: 10

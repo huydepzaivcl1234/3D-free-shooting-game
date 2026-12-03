@@ -25,14 +25,11 @@ namespace MiningSimulator.Ores
             if (orbChoice) return index >= 0 && index < offers.Count && FinishOrbDraft(offers[index], true, orbBanishMode);
             if(blueChoice){ChooseBlue(index);return !IsChoosing;}
             if(!IsChoosing||index<0||index>=offers.Count||!data.survivorUpgrades||!player.ApplySurvivorUpgrade(offers[index].id,offers[index].amount))return false;
-            if(offers[index].id==SurvivorUpgradeId.DoubleBasics)GrantBasicChoices(player.AbilityData.rare.doubleChoice.choices);
-            if(offers[index].id==SurvivorUpgradeId.TripleBasics)GrantBasicChoices(player.AbilityData.epic.tripleChoice.choices);
             CompleteQueuedChoice();return true;
         }
         private MiningCardData.Tier pending;
         private bool blueChoice, abilityChoice;
         public int QueuedBasicChoices=>PendingStatUpgrades;
-        public void GrantBasicChoices(int count){for(int i=0;i<Mathf.Clamp(count,0,10);i++)Collect(data.tiers[0]);}
         internal SurvivorUpgradeData RunUpgradeData => data ? data.survivorUpgrades : null;
         public bool CanOfferAbilities=>player&&data&&data.survivorUpgrades&&data.survivorUpgrades.HasEligible(player,true);
         private readonly GameData.Player.Script.GunSpecialChoice[] blueOptions=new GameData.Player.Script.GunSpecialChoice[3];
@@ -49,18 +46,24 @@ namespace MiningSimulator.Ores
         public void Configure(MiningCardData settings, PlayerStats target, UiPanelCoordinator ui,
             RectTransform panel, TMP_Text heading, UnityEngine.UI.Button[] buttons)
         { data=settings;player=target;coordinator=ui;choicePanel=panel;title=heading;choices=buttons;panelView=panel?panel.GetComponent<UpgradePanelView>():null; Bind(); }
-        private void Awake() { Bind(); if(choicePanel!=null) choicePanel.gameObject.SetActive(false); }
+        private void Awake()
+        {
+            Bind();
+            InitializeDraftReveal();
+            BuildChestActions();
+            if (choicePanel) choicePanel.gameObject.SetActive(false);
+        }
         private void Start()
         {
             Bind();
             if (!OrbWeapon) return;
-            chaosPopup = gameObject.AddComponent<ChaosStatPopup>();
-            chaosPopup.Initialize(this, coordinator, player.CoreData.draftHeadingFont);
+            gameObject.AddComponent<ChaosStatPopup>().Initialize(player, player.CoreData.draftHeadingFont);
         }
         private void Update()
         {
             RefreshQueueHud();
-            if (!choiceOpen && player && player.PendingOrbDrafts > 0) OpenOrbDraft();
+            OpenPreparedChest();
+            if (!chestAwaiting && !choiceOpen && player && player.PendingOrbDrafts > 0) OpenOrbDraft();
             SanctuaryInput();
             if(choiceOpen && choicePanel && !choicePanel.gameObject.activeInHierarchy)ClosePending();
             if(choiceOpen){if(!coordinator)Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
@@ -151,36 +154,27 @@ namespace MiningSimulator.Ores
             var loot=MonsterLootSettings.DropsFor(species);
             float baseline=loot?(boss?loot.bossCardDropPercent:loot.cardDropPercent):(boss?data.bossDropPercent:data.monsterDropPercent);
             float blue=Mathf.Clamp01((loot?loot.abilityCardSharePercent:data.abilityCardPercent)*.01f);
-            int fortune=player?player.UpgradeLevel(SurvivorUpgradeId.CardFortune):0;
-            float bonus=fortune>0?player.AbilityData.epic.cardFortune.dropBonus.At(fortune):0;
-            float basicBonus=player&&player.UpgradeLevel(SurvivorUpgradeId.TripleBasics)>0?player.AbilityData.epic.tripleChoice.basicDropBonus:0;
-            var chance=new Vector2(Mathf.Max(0,baseline*(1-blue)+bonus+basicBonus),Mathf.Max(0,baseline*blue+bonus));
-            float total=chance.x+chance.y;return total>100?chance*(100/total):chance;
+            return new Vector2(0f, Mathf.Clamp(baseline * blue, 0f, 100f));
         }
         public bool TryDrop(Vector3 position, bool boss, MonsterRewardData species=null)
         {
-            if (!data) return false;
-            if (boss) return Spawn(data.abilityCard, position) != null;
-            if (data.tiers == null || data.tiers.Length == 0) return false;
-            bool basic=!data.survivorUpgrades||data.survivorUpgrades.HasEligible(player,false);
-            bool ability=CanOfferAbilities&&data.abilityCard!=null&&data.abilityCard.prefab;
-            var chance=DropChances(boss,species);if(!ability){chance.x+=chance.y;chance.y=0;}if(!basic){chance.y+=chance.x;chance.x=0;}float sample=Random.value*100;
-            if(ability&&sample<chance.y)return Spawn(data.abilityCard,position)!=null;
-            if(basic&&sample>=chance.y&&sample<chance.y+chance.x)return Spawn(data.tiers[0],position)!=null;
-            return false;
+            if (!data || data.abilityCard == null || !data.abilityCard.prefab) return false;
+            if (data.survivorUpgrades && !CanOfferAbilities) return false;
+            return (boss || Random.value * 100f < DropChances(false, species).y) && Spawn(data.abilityCard, position);
         }
         public GameObject Spawn(MiningCardData.Tier tier, Vector3 position)
             => Spawn(tier, position, null);
 
         internal bool TryDropQuestReward(bool ability, Vector3 launch, Vector3 landing)
         {
-            if (!data || data.tiers == null || data.tiers.Length == 0) return false;
-            return Spawn(ability ? data.abilityCard : data.tiers[0], launch, landing) != null;
+            if (!data) return false;
+            if (!ability || !CanOfferAbilities) return true;
+            return Spawn(data.abilityCard, launch, landing) != null;
         }
 
         private GameObject Spawn(MiningCardData.Tier tier, Vector3 position, Vector3? landing)
         {
-            if(data==null || tier==null || tier.prefab==null) return null;
+            if(data==null || tier==null || tier.prefab==null || (data.survivorUpgrades && tier!=data.abilityCard)) return null;
             var root=new GameObject("World Card - "+tier.name);
             root.transform.position=landing.HasValue ? position : position+Vector3.up*data.spawnHeight;
             var visual=Instantiate(tier.prefab,root.transform);
@@ -216,10 +210,9 @@ namespace MiningSimulator.Ores
             bool abilities=tier==data.abilityCard;
             if (orbChoice)
             {
-                if (orbOffers.Count == 0) RollOrbDraft();
                 offers = orbOffers;
             }
-            else if(data.survivorUpgrades){offers=data.survivorUpgrades.Roll(player,3,abilities,rarityMultiplier);if(offers.Count==0)return false;}
+            else if(data.survivorUpgrades){if(!abilities)return false;offers=data.survivorUpgrades.Roll(player,3,rarityMultiplier);if(offers.Count==0)return false;}
             abilityChoice=abilities;
             pending=tier;
             blueChoice=false;
@@ -240,7 +233,7 @@ namespace MiningSimulator.Ores
             return true;
         }
         public bool CollectBlueBox(float rarityMultiplier=1f)=>data&&data.survivorUpgrades?Collect(data.abilityCard,rarityMultiplier):CollectGunBox(false);
-        public bool CollectOrangeBox()=>CollectGunBox(true);
+        public bool CollectOrangeBox()=>data && !data.survivorUpgrades && CollectGunBox(true);
         private bool CollectGunBox(bool orange)
         {
             gunSpecials=player?player.GetComponent<GameData.Player.Script.GunSpecialUpgrades>():null;

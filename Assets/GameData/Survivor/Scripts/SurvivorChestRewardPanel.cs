@@ -22,7 +22,12 @@ namespace GameData.Player.Script
         private RectTransform panel;
         private RectTransform raysRoot;
         private RectTransform chest;
-        private CanvasGroup reveal;
+        private DraftRevealAnimator openingFx;
+        private RarityTier revealTier;
+        private bool hasBurstSequence;
+        private CanvasGroup reveal, presentation;
+        private Image backdrop;
+        private Color backdropColor;
         private Image[] rays;
         private Image icon;
         private Button action;
@@ -51,6 +56,13 @@ namespace GameData.Player.Script
             if (!coordinator || !coordinator.isActiveAndEnabled || coordinator.BlocksGameplay)
                 return false;
 
+            Warm();
+            instance.Begin(coordinator, loot, box);
+            return true;
+        }
+
+        internal static void Warm()
+        {
             if (!instance)
             {
                 var canvas = new GameObject("Survivor Chest Modal", typeof(RectTransform),
@@ -67,8 +79,6 @@ namespace GameData.Player.Script
                 instance.Build();
             }
 
-            instance.Begin(coordinator, loot, box);
-            return true;
         }
 
         private void Begin(UiPanelCoordinator coordinator, SurvivorDailyLoot loot, SurvivorLootBox box)
@@ -77,8 +87,13 @@ namespace GameData.Player.Script
             this.loot = loot;
             this.box = box;
             reward = null;
-            committed = failed = closing = false;
+            committed = failed = closing = hasBurstSequence = false;
             elapsed = 0f;
+            presentation.alpha = 1f;
+            presentation.blocksRaycasts = true;
+            backdrop.color = backdropColor;
+            chest.gameObject.SetActive(true);
+            chest.localRotation = Quaternion.identity;
             chest.anchoredPosition = new Vector2(0f, -68f);
             chest.localScale = Vector3.one;
             reveal.gameObject.SetActive(false);
@@ -122,10 +137,31 @@ namespace GameData.Player.Script
 
             if (!committed) return;
             elapsed += Time.unscaledDeltaTime;
+            if (!hasBurstSequence && elapsed >= -DraftRevealAnimator.ChestLeadIn)
+            {
+                hasBurstSequence = true;
+                chest.gameObject.SetActive(false);
+                openingFx.PlaySingleChest(revealTier);
+            }
+            if (elapsed < 0f)
+            {
+                float blend = Mathf.InverseLerp(-.08f, 0f, elapsed);
+                presentation.alpha = blend;
+                backdrop.color = new Color(backdropColor.r, backdropColor.g, backdropColor.b, backdropColor.a * blend);
+                return;
+            }
+
+            if (!presentation.blocksRaycasts)
+            {
+                presentation.alpha = 1f;
+                presentation.blocksRaycasts = true;
+                backdrop.color = backdropColor;
+            }
             float t = Mathf.Clamp01(elapsed / RevealSeconds);
             float rise = Mathf.SmoothStep(0f, 1f, t);
             chest.anchoredPosition = new Vector2(0f, -68f - 74f * rise + 21f * Mathf.Sin(t * Mathf.PI));
-            chest.localScale = Vector3.one * (1f - 0.24f * rise + 0.1f * Mathf.Sin(t * Mathf.PI));
+            chest.localScale = Vector3.one * (1f - 0.24f * rise + 0.18f * Mathf.Sin(t * Mathf.PI));
+            chest.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * 24f) * 3f * (1f - t));
             reveal.alpha = rise;
             icon.rectTransform.localScale = Vector3.one * (0.45f + 0.55f * rise + 0.2f * Mathf.Sin(t * Mathf.PI));
             raysRoot.localRotation = Quaternion.Euler(0f, 0f, elapsed * 15f % 360f);
@@ -166,13 +202,7 @@ namespace GameData.Player.Script
 
             icon.sprite = reward?.Icon;
             icon.enabled = icon.sprite;
-            Color tint = reward?.Rarity switch
-            {
-                SupportUpgradeRarity.Rare => new Color32(101, 199, 255, 255),
-                SupportUpgradeRarity.Epic => new Color32(215, 145, 255, 255),
-                SupportUpgradeRarity.Legendary => new Color32(255, 213, 108, 255),
-                _ => Cream
-            };
+            Color tint = RewardTint(reward?.Rarity ?? SupportUpgradeRarity.Common);
             heading.color = tint;
             for (int i = 0; i < rays.Length; i++)
             {
@@ -180,7 +210,17 @@ namespace GameData.Player.Script
                 rays[i].color = tint;
             }
 
-            elapsed = 0f;
+            revealTier = reward?.Rarity switch
+            {
+                SupportUpgradeRarity.Rare => RarityTier.Rare,
+                SupportUpgradeRarity.Epic => RarityTier.Epic,
+                SupportUpgradeRarity.Legendary => RarityTier.Legendary,
+                _ => RarityTier.Common
+            };
+            elapsed = -SurvivorChestVisual.OpenSeconds - DraftRevealAnimator.ChestLeadIn;
+            presentation.alpha = 0f;
+            presentation.blocksRaycasts = false;
+            backdrop.color = new Color(backdropColor.r, backdropColor.g, backdropColor.b, 0f);
             reveal.alpha = 0f;
             reveal.gameObject.SetActive(true);
             raysRoot.gameObject.SetActive(true);
@@ -188,6 +228,14 @@ namespace GameData.Player.Script
             price.gameObject.SetActive(false);
             RefreshText();
         }
+
+        internal static Color RewardTint(SupportUpgradeRarity rarity) => rarity switch
+        {
+            SupportUpgradeRarity.Rare => new Color32(101, 199, 255, 255),
+            SupportUpgradeRarity.Epic => new Color32(215, 145, 255, 255),
+            SupportUpgradeRarity.Legendary => new Color32(255, 213, 108, 255),
+            _ => new Color32(255, 185, 80, 255)
+        };
 
         private void RefreshText()
         {
@@ -226,6 +274,7 @@ namespace GameData.Player.Script
         private void OnDisable()
         {
             MiningLocalization.LanguageChanged -= RefreshText;
+            if (openingFx) openingFx.StopSingleChest();
             var events = EventSystem.current;
             if (events && events.currentSelectedGameObject &&
                 events.currentSelectedGameObject.transform.IsChildOf(transform))
@@ -254,12 +303,14 @@ namespace GameData.Player.Script
         private void Build()
         {
             font = TMP_Settings.defaultFontAsset;
-            var backdrop = MakeImage(transform, "Input Blocker", Vector2.zero, Vector2.zero,
+            backdrop = MakeImage(transform, "Input Blocker", Vector2.zero, Vector2.zero,
                 new Color(0.005f, 0.025f, 0.05f, 0.58f), true);
+            backdropColor = backdrop.color;
             backdrop.rectTransform.anchorMin = Vector2.zero;
             backdrop.rectTransform.anchorMax = Vector2.one;
             panel = MakeImage(transform, "Chest Reward", Vector2.zero, new Vector2(600, 638),
                 new Color32(181, 169, 148, 255)).rectTransform;
+            presentation = panel.gameObject.AddComponent<CanvasGroup>();
             var body = MakeImage(panel, "Inset", Vector2.zero, new Vector2(590, 628), Ink).rectTransform;
             var art = MakeImage(body, "Reward Stage", new Vector2(0, 39), new Vector2(590, 550), Ink);
             art.gameObject.AddComponent<RectMask2D>();
@@ -298,6 +349,10 @@ namespace GameData.Player.Script
                 new Color32(46, 58, 70, 255), out backLabel);
             action.onClick.AddListener(PressAction);
             back.onClick.AddListener(Close);
+            var fxRoot = MakeRect(transform, "Chest Opening Animation", Vector2.zero, Vector2.zero);
+            openingFx = fxRoot.gameObject.AddComponent<DraftRevealAnimator>();
+            var cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
+            openingFx.InitializeSingleChest(fxRoot, cards ? cards.GetComponent<DraftRevealAnimator>() : null);
         }
 
         private static RectTransform MakeRect(Transform parent, string name, Vector2 position, Vector2 size)

@@ -18,6 +18,7 @@ namespace GameData.Player.Script
         private TMPro.TMP_Text healthText, shieldText;
         private Vector2 textSize, textPosition;
         private Color textColor;
+        private int shownShield = -1;
 
         private void Awake(){health=GetComponent<CharacterHealth>();abilities=GetComponent<SurvivorAbilities>();}
         private void LateUpdate()=>Refresh();
@@ -59,13 +60,22 @@ namespace GameData.Player.Script
             float shield = health.Health > 0 ? Mathf.Max(0, abilities.Shield) +
                 (support ? support.TemporaryShield : 0f) : 0f;
             bool visible=shield>.0001f;
-            white.gameObject.SetActive(visible);
+            if (white.gameObject.activeSelf != visible) white.gameObject.SetActive(visible);
             float capacity=Mathf.Max(1,health.MaxHealth)+(visible?Mathf.Max(shield,abilities.MaxShield):0);
             redGroup.localScale=new Vector3(health.MaxHealth/capacity,1,1);
             float start=Mathf.Clamp01(health.Health/capacity),end=Mathf.Clamp01((health.Health+shield)/capacity);
             white.rectTransform.anchorMin=new Vector2(start,0);white.rectTransform.anchorMax=new Vector2(end,1);
             white.rectTransform.offsetMin=white.rectTransform.offsetMax=Vector2.zero;
-            if(shieldText){shieldText.text=Mathf.Ceil(shield).ToString("0");shieldText.enabled=white.rectTransform.rect.width>=18;}
+            if (visible && shieldText)
+            {
+                int value = Mathf.CeilToInt(shield);
+                if (value != shownShield)
+                {
+                    shownShield = value;
+                    shieldText.SetText("{0:0}", value);
+                }
+                shieldText.enabled = white.rectTransform.rect.width >= 18;
+            }
             if(healthText){
                 float shrink=shieldLayer.rect.width*(1-redGroup.localScale.x);
                 bool fits=shieldLayer.rect.width-shrink>=90;

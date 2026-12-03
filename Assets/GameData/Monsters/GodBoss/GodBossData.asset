@@ -32,8 +32,8 @@ MonoBehaviour:
   magicResistance: 100
   height: 8
   spawnDistance: 10
-  walkSpeed: 4
-  runSpeed: 9
+  walkSpeed: 3
+  runSpeed: 5
   startRunningDistance: 30
   stopRunningDistance: 20
   turnSpeed: 180

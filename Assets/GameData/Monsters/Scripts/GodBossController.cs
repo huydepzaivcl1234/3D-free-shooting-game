@@ -120,6 +120,7 @@ namespace MiningSimulator.Ores
         public void ResumeVisibilityTimers(float seconds){nextJump+=seconds;nextRoar+=seconds;nextRoarCheck+=seconds;nextPath+=seconds;}
         private void Update()
         {
+            if (health && health.CombatStunned) return;
             if(WorldActorVisibility.ShouldPause(this))return;
             if(health && health.EnemyStatus && health.EnemyStatus.Airborne)
             { terrainMotor.Reset(); return; }

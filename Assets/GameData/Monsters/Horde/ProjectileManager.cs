@@ -147,7 +147,7 @@ namespace MiningSimulator.Ores
             {
                 int slot = hit.slot;
                 var impact = impacts[slot];
-                if (enemies.Damage(hit.enemy, hit.damage, damageTypes[slot], sources[slot], hit.impulse, hit.critTier, impact.abilityProc) > 0f)
+                if (enemies.Damage(hit.enemy, hit.damage, damageTypes[slot], sources[slot], hit.impulse, hit.critTier, impact.abilityProc, weaponHit: meshTypeIds[slot] == -1) > 0f)
                 {
                     HitsApplied++;
                     enemies.ApplyStatus(hit.enemy, impact, sources[slot]);

@@ -23,6 +23,7 @@ namespace GameData.Player.Script
         private int rapierHead, rapierPending, rapierLive;
         private float nextRapier;
         private Rigidbody rapierBody;
+        private Camera weaponView;
         private HordeIndirectBatch rapierBatch;
         private NativeArray<HordeGpuInstance> rapierInstances;
 
@@ -49,8 +50,8 @@ namespace GameData.Player.Script
             if (rapierPending == 0 && now >= nextRapier)
             {
                 float size = (1f + Stats.UpgradeBonus(SurvivorUpgradeId.RapierSize) * .01f) * Stats.WeaponSizeMultiplier;
-                float reach = WeaponReach(weapon.reach * size);
-                Vector3 forward = FindRapierDirection(native, Mathf.Min(AttackRange, reach + weapon.radius * size));
+                float reach = weapon.reach * size * AttackRangeMultiplier;
+                Vector3 forward = FindRapierDirection(native, weapon.baseAcquireRange * size * AttackRangeMultiplier);
                 if (forward.sqrMagnitude < .0001f)
                 {
                     forward = rapierBody ? rapierBody.linearVelocity : Vector3.zero;
@@ -67,6 +68,8 @@ namespace GameData.Player.Script
                 rapierHead = (rapierHead + 1) % RapierCapacity;
                 rapierPending--;
                 line.origin = transform.position + Vector3.up * RapierHeight + line.offset;
+                if (native) FitRapierToTerrain(native, ref line);
+                if (line.reach <= 0f) continue;
                 HitRapierLine(native, line);
                 if (now - line.time < RapierDuration && rapierLive < liveRapiers.Length)
                     liveRapiers[rapierLive++] = line;
@@ -138,12 +141,31 @@ namespace GameData.Player.Script
             nextRapier = now + Mathf.Max(count * RapierStagger, weapon.interval * BaseFireRate / attacksPerSecond);
         }
 
+        private static void FitRapierToTerrain(NativeHordeRuntime native, ref RapierLine line)
+        {
+            float baseHeight = native.RocketGround(line.origin);
+            if (!float.IsFinite(baseHeight)) return;
+            float clearance = Mathf.Max(.10f, line.origin.y - baseHeight);
+            float previousHeight = baseHeight;
+            float distance = 0f;
+            int samples = Mathf.CeilToInt(line.reach / HordeEnvironmentGrid.CellSize);
+            for (int sample = 1; sample <= samples; sample++)
+            {
+                float next = line.reach * sample / samples;
+                float height = native.RocketGround(line.origin + line.direction * next);
+                if (!float.IsFinite(height) || Mathf.Abs(height - previousHeight) > .75f) break;
+                previousHeight = height;
+                distance = next;
+            }
+            Vector3 segment = line.direction * distance;
+            segment.y = previousHeight + clearance - line.origin.y;
+            line.reach = distance > 0f ? segment.magnitude : 0f;
+            if (line.reach > 0f) line.direction = segment / line.reach;
+        }
+
         private void HitRapierLine(NativeHordeRuntime native, RapierLine line)
         {
             var world = native ? native.Enemies : null;
-            Vector3 playerPosition = transform.position;
-            float range = AttackRange;
-            float rangeSquared = range * range;
             Vector3 center = line.origin + line.direction * (.5f * line.reach);
             if (world != null)
             {
@@ -155,14 +177,13 @@ namespace GameData.Player.Script
                     float radius = world.HitRadius(index);
                     float height = world.tuning[world.speciesIds[index]].height * world.scales[index];
                     Vector3 point = world.positions[index];
-                    if ((point - playerPosition).sqrMagnitude > rangeSquared) continue;
-                    point.y += Mathf.Clamp(line.origin.y - point.y, radius, Mathf.Max(radius, height - radius));
+                    point.y += Mathf.Clamp(ClosestOnRapier(line, point).y - point.y, radius, Mathf.Max(radius, height - radius));
                     Vector3 delta = point - ClosestOnRapier(line, point);
                     float combined = line.radius + radius;
                     if (delta.sqrMagnitude > combined * combined) continue;
                     int tier = CombatCritical.RollTier(line.critChance, UnityEngine.Random.value);
                     world.Damage(handle, CombatCritical.Scale(line.damage, line.critMult, tier), line.damageType,
-                        gameObject, (float3)(line.direction * line.knockback), tier);
+                        gameObject, (float3)(line.direction * line.knockback), tier, weaponHit: true);
                 }
                 nativeCandidates.Clear();
             }
@@ -171,7 +192,6 @@ namespace GameData.Player.Script
             foreach (var enemy in CharacterHealth.HostileWorldBarActors)
             {
                 if (!enemy || !enemy.isActiveAndEnabled || !enemy.IsTargetable) continue;
-                if ((enemy.transform.position - playerPosition).sqrMagnitude > rangeSquared) continue;
                 enemy.TryGetComponent<Collider>(out var collider);
                 Vector3 point = collider ? collider.bounds.center : enemy.transform.position + Vector3.up * .7f;
                 float radius = line.radius;
@@ -180,7 +200,7 @@ namespace GameData.Player.Script
                     var bounds = collider.bounds;
                     float bodyRadius = Mathf.Max(bounds.extents.x, bounds.extents.z);
                     float spine = Mathf.Max(0f, bounds.extents.y - bodyRadius);
-                    point.y = Mathf.Clamp(line.origin.y, point.y - spine, point.y + spine);
+                    point.y = Mathf.Clamp(ClosestOnRapier(line, point).y, point.y - spine, point.y + spine);
                     radius += bodyRadius;
                 }
                 Vector3 onLine = ClosestOnRapier(line, point);
@@ -200,7 +220,7 @@ namespace GameData.Player.Script
                 if (!enemy || !enemy.IsTargetable) continue;
                 int tier = CombatCritical.RollTier(line.critChance, UnityEngine.Random.value);
                 float damage = CombatCritical.Scale(line.damage, line.critMult, tier);
-                if (enemy.DealDamageWithTrueBonus(damage, line.damageType, gameObject, 0f, critTier: tier) > 0f)
+                if (enemy.DealDamageWithTrueBonus(damage, line.damageType, gameObject, 0f, critTier: tier, weaponHit: true) > 0f)
                     PlayerSupportUpgrades.Knockback(enemy, line.origin, line.knockback);
             }
             rapierLegacyTargets.Clear();
@@ -211,7 +231,8 @@ namespace GameData.Player.Script
 
         private void LateUpdate()
         {
-            rockets?.Draw();
+            if (!weaponView || !weaponView.isActiveAndEnabled) weaponView = Camera.main;
+            rockets?.Draw(weaponView);
             if (rapierLive == 0) return;
             int count = 0;
             float now = Time.time;
@@ -237,7 +258,7 @@ namespace GameData.Player.Script
                 count++;
             }
             rapierLive = count;
-            rapierBatch?.Draw(rapierInstances, count, Camera.main, bounds);
+            rapierBatch?.Draw(rapierInstances, count, weaponView, bounds);
         }
 
         private void ClearRapier()

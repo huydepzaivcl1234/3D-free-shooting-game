@@ -367,10 +367,8 @@ namespace MiningSimulator.Ores
             if (level <= 0 || UnityEngine.Random.value >= (.05f + .0025f * (level - 1))) return;
 
             if (UnityEngine.Random.value < .5f && support.TryGrantRandom(out _)) return;
-            bool ability = questCards.CanOfferAbilities;
-            Vector3 landing = QuestRewardLanding(position, side);
-            if (!questCards.TryDropQuestReward(ability, launch + side * .25f, landing) &&
-                (!ability || !questCards.TryDropQuestReward(false, launch + side * .25f, landing)))
+            if (!questCards.CanOfferAbilities ||
+                !questCards.TryDropQuestReward(true, launch + side * .25f, QuestRewardLanding(position, side)))
                 support.TryGrantRandom(out _);
         }
 
@@ -445,13 +443,29 @@ namespace MiningSimulator.Ores
             return definition != null ? GraphText(definition.label ?? "") : QuestLabel((QuestObjective)id);
         }
 
+        private QuestProgress shownEasy, shownHard;
+        private int shownEasyCount, shownHardCount;
+        private string shownQuestLanguage, questTrackerText;
+
         internal string QuestTracker()
         {
             if (!running || questEncounter == null) return "";
             var easy = questEncounter.easy;
             var hard = questEncounter.hard;
-            if (easy == null) return hard == null ? "" : QuestStatus(hard);
-            return hard == null ? QuestStatus(easy) : QuestStatus(easy) + "\n" + QuestStatus(hard);
+            int easyCount = easy == null ? 0 : Mathf.FloorToInt(easy.current);
+            int hardCount = hard == null ? 0 : Mathf.FloorToInt(hard.current);
+            string language = MiningLocalization.CurrentLanguageName;
+            if (shownEasy == easy && shownHard == hard && shownEasyCount == easyCount &&
+                shownHardCount == hardCount && shownQuestLanguage == language)
+                return questTrackerText;
+
+            shownEasy = easy;
+            shownHard = hard;
+            shownEasyCount = easyCount;
+            shownHardCount = hardCount;
+            shownQuestLanguage = language;
+            return questTrackerText = easy == null ? hard == null ? "" : QuestStatus(hard)
+                : hard == null ? QuestStatus(easy) : QuestStatus(easy) + "\n" + QuestStatus(hard);
         }
 
         private void ReadOfferedQuestIds()

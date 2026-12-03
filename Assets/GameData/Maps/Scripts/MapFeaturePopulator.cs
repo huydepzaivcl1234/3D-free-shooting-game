@@ -32,6 +32,13 @@ namespace MiningSimulator.Ores
         private MonsterSpawnZone stage;
         private Transform featureRoot;
         private StagePortalVisual stagePortal;
+        internal StagePortalVisual StagePortal => stagePortal;
+
+        internal void GetChargeShrines(List<SupportUpgradePillar> results)
+        {
+            if (foliageRoot) foliageRoot.GetComponentsInChildren(false, results);
+            else results.Clear();
+        }
         private Vector3 stagePortalOrigin;
         private Coroutine population;
         private readonly Dictionary<string, List<GameObject>> delayed = new();

@@ -89,7 +89,7 @@ namespace MiningSimulator.Ores
             return pickups.Spawn(type, point, value, floor, drop: true);
         }
 
-        private bool TryOpenFreeChest() => chestCards && chestCards.QueueLootDraft(1f, chestLoot);
+        private bool TryOpenFreeChest() => chestCards && chestCards.PrepareChestDraft(chestLoot, 1f, out _);
 
         private void Store(Gem gem)
         {

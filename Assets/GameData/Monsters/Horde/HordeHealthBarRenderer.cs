@@ -69,6 +69,11 @@ namespace MiningSimulator.Ores
                 foreach (var actor in CharacterHealth.ActiveSupportAllies) AppendActor(actor);
             }
 
+            var robot = OrbitalRobotSummon.Active;
+            if (scene.IsValid() && robot && robot.gameObject.scene == scene && count < upload.Length &&
+                robot.TryBar(out var robotAnchor, out float robotHealth, out var robotGhost))
+                Append(robotAnchor, robotHealth, robotGhost);
+
             if (damaged.IsCreated)
                 for (int n = 0; n < damaged.Length && count < upload.Length; n++)
                 {

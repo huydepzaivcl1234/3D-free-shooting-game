@@ -63,6 +63,7 @@ Shader "Survivor/Horde/Indirect"
                 nointerpolation half ally : TEXCOORD3;
                 nointerpolation half elite : TEXCOORD4;
                 float3 worldPosition : TEXCOORD5;
+                nointerpolation half stunned : TEXCOORD6;
             };
             Varyings Vert(Attributes input)
             {
@@ -91,6 +92,7 @@ Shader "Survivor/Horde/Indirect"
                 output.fog = ComputeFogFactor(output.positionCS.z);
                 output.ally = instance.pose.y;
                 output.elite = instance.pose.w;
+                output.stunned = instance.pose.z;
                 return output;
             }
             half4 Frag(Varyings input) : SV_Target
@@ -107,6 +109,7 @@ Shader "Survivor/Horde/Indirect"
                     half edge = 1 - saturate(dot(normal, GetWorldSpaceNormalizeViewDir(input.worldPosition)));
                     lit = lerp(lit, half3(1, .58, .09), .28h) + half3(.95, .55, .1) * edge * edge * .62h;
                 }
+                lit = lerp(lit, lit * .64h + half3(.24h, .39h, .13h), saturate(input.stunned) * .65h);
                 return half4(MixFog(lit, input.fog), tex.a);
             }
             ENDHLSL

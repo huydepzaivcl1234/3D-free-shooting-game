@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
-    public enum PickupType : byte { XP, Gold, MagnetAll, FreeChest }
+    public enum PickupType : byte { XP, Gold, MagnetAll, FreeChest, OpenedChest }
 
     internal sealed class PickupManager : IDisposable
     {
@@ -78,8 +78,8 @@ namespace MiningSimulator.Ores
 
         public bool Spawn(PickupType type, float3 point, float value, float floor, bool drop)
         {
-            if (!float.IsFinite(value) || value <= 0f || type > PickupType.FreeChest || type == PickupType.FreeChest && chest == null) return false;
-            if (Count >= (type == PickupType.FreeChest ? positions.Length : ordinaryCapacity))
+            if (!float.IsFinite(value) || value <= 0f || type > PickupType.OpenedChest || type >= PickupType.FreeChest && chest == null) return false;
+            if (Count >= (type >= PickupType.FreeChest ? positions.Length : ordinaryCapacity))
             {
                 for (int i = 0; i < Count; i++)
                 {
@@ -104,7 +104,7 @@ namespace MiningSimulator.Ores
         public void MagnetizeAll()
         {
             for (int i = 0; i < Count; i++)
-                if (types[i] != (byte)PickupType.FreeChest) isMagnetized[i] = 1;
+                if (types[i] < (byte)PickupType.FreeChest) isMagnetized[i] = 1;
         }
 
         public void Step(float dt, float3 player, float range, out float xpValue, out float goldValue, Func<bool> openFreeChest = null)
@@ -132,7 +132,9 @@ namespace MiningSimulator.Ores
                         if (openedChest || openFreeChest?.Invoke() != true) continue;
                         openedChest = true;
                         if (--values[i] > 0f) continue;
-                        break;
+                        types[i] = (byte)PickupType.OpenedChest;
+                        values[i] = 1f;
+                        continue;
                 }
                 Remove(i);
             }
@@ -234,6 +236,7 @@ namespace MiningSimulator.Ores
             public void Execute(int i)
             {
                 collected[i] = 0;
+                if (types[i] == (byte)PickupType.OpenedChest) return;
                 float3 point = positions[i];
                 if (falling[i] != 0)
                 {
@@ -285,9 +288,9 @@ namespace MiningSimulator.Ores
                 for (int i = 0; i < count; i++)
                 {
                     float3 point = positions[i];
-                    if (falling[i] == 0 && speeds[i] <= 0f) point.y += bob;
                     var type = (PickupType)types[i];
-                    if (type == PickupType.FreeChest)
+                    if (type != PickupType.OpenedChest && falling[i] == 0 && speeds[i] <= 0f) point.y += bob;
+                    if (type >= PickupType.FreeChest)
                     {
                         quaternion chestRotation = quaternion.RotateY(i * 2.4f);
                         chest[d++] = new HordeGpuInstance

@@ -24,22 +24,29 @@ namespace MiningSimulator.Ores
     public static class SequentialRarity
     {
         public static double Weight(float n)=>float.IsNaN(n)||float.IsInfinity(n)||n<=0?0:n;
-        private static double[] Totals<T>(IReadOnlyList<T> entries,Func<T,MiningItemRarity> rarity,Func<T,float> weight)
+        private static void Totals<T>(IReadOnlyList<T> entries, Func<T,MiningItemRarity> rarity, Func<T,float> weight, Span<double> sums)
         {
-            var sums=new double[5];if(entries==null)return sums;
-            foreach(var entry in entries){int r=(int)rarity(entry);if(r>=0&&r<5)sums[r]+=Weight(weight(entry));}
-            return sums;
+            sums.Clear();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                T entry = entries[i];
+                int tier = (int)rarity(entry);
+                if ((uint)tier < 5) sums[tier] += Weight(weight(entry));
+            }
         }
         public static bool TryRoll<T>(IReadOnlyList<T> entries,SequentialRaritySettings settings,
-            Func<T,MiningItemRarity> rarity,Func<T,float> weight,out int index,Func<float> sample=null)
+            Func<T,MiningItemRarity> rarity,Func<T,float> weight,out int index,Func<float> sample=null,float rarityMultiplier=1f,bool boostUncommon=true)
         {
             index=-1;if(entries==null||settings==null)return false;
-            var sums=Totals(entries,rarity,weight);int selected=-1;
+            Span<double> sums = stackalloc double[5];
+            Totals(entries, rarity, weight, sums);
+            int selected=-1;
             for(int r=4;r>=0;r--)
             {
                 // Empty/exhausted tables are skipped rather than granting an invalid reward.
                 if(sums[r]<=0)continue;
                 float chance=settings.Chance((MiningItemRarity)r);
+                if (r > (boostUncommon ? 0 : 1)) chance = Mathf.Min(100f, chance * rarityMultiplier);
                 if(chance>=100||(chance>0&&Next(sample)<chance*.01)){selected=r;break;}
             }
             if(selected<0)return false;
@@ -57,7 +64,9 @@ namespace MiningSimulator.Ores
             Func<T,MiningItemRarity> rarity,Func<T,float> weight,int index)
         {
             if(entries==null||settings==null||index<0||index>=entries.Count)return 0;
-            var sums=Totals(entries,rarity,weight);int selected=(int)rarity(entries[index]);
+            Span<double> sums = stackalloc double[5];
+            Totals(entries, rarity, weight, sums);
+            int selected=(int)rarity(entries[index]);
             if(selected<0||selected>=5||sums[selected]<=0)return 0;
             double remaining=1;
             for(int r=4;r>=0;r--)

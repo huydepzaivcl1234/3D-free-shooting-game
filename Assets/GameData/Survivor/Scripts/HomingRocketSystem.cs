@@ -19,7 +19,7 @@ namespace GameData.Player.Script
         private readonly PlayerStats stats;
         private readonly GameObject source;
         private readonly List<EnemyHandle> enemies = new(NativeHordeRuntime.DefaultCapacity);
-        private readonly Target[] candidates = new Target[NativeHordeRuntime.DefaultCapacity + 128];
+        private readonly Target[] candidates = new Target[Capacity];
         private readonly Target[] bossTargets = new Target[128];
         private readonly Target[] locks = new Target[Capacity];
         private readonly Burst[] bursts = new Burst[Capacity];
@@ -33,14 +33,13 @@ namespace GameData.Player.Script
         private float salvoDamage, salvoSpeed, salvoSize, salvoTurn, salvoCrit, salvoCritMultiplier;
         private NativeHordeRuntime runtime;
 
-        private struct Target : IComparable<Target>
+        private struct Target
         {
             public EnemyHandle handle;
             public CharacterHealth boss;
             public uint lease;
             public float distance;
             public float3 point;
-            public int CompareTo(Target other) => distance.CompareTo(other.distance);
         }
 
         private struct Flight
@@ -73,13 +72,16 @@ namespace GameData.Player.Script
             effects = new HordeIndirectBatch(quad, Capacity * (TrailSamples + 1), null, Color.white, ownMesh: true, shaderOverride: shader);
         }
 
-        public void Tick(NativeHordeRuntime native, Vector3 position, float attackRange, float attackSpeedMultiplier, float dt)
+        public void Tick(NativeHordeRuntime native, Vector3 position, float playerRangeMultiplier, float attackSpeedMultiplier, float dt)
         {
             if (native != runtime)
             {
                 Clear();
                 runtime = native;
             }
+            float speedScale = SpeedMultiplier;
+            float sizeScale = SizeMultiplier;
+            float attackRange = weapon.baseScanRadius * playerRangeMultiplier * math.sqrt(speedScale * sizeScale);
             float now = Time.time;
             if (pending == 0 && now < ready && live == 0 && burstCount == 0) return;
             CacheBosses();
@@ -150,42 +152,63 @@ namespace GameData.Player.Script
             }
         }
 
+        internal float SpeedMultiplier =>
+            (1f + stats.UpgradeBonus(SurvivorUpgradeId.RocketSpeed) * .01f) * stats.GunBulletSpeedMultiplier;
+        internal float SizeMultiplier =>
+            (1f + stats.UpgradeBonus(SurvivorUpgradeId.RocketSize) * .01f) * stats.WeaponSizeMultiplier;
+
         private void StartSalvo(NativeHordeRuntime native, float3 center, float attackRange, float attackSpeedMultiplier, float now)
         {
             candidateCount = 0;
-            if (native)
-            {
-                native.QuerySphere(center, attackRange, enemies);
-                foreach (var handle in enemies)
-                    if (native.TryHitCenter(handle, out var point))
-                        candidates[candidateCount++] = new Target { handle = handle, point = point, distance = math.distancesq(point, center) };
-                enemies.Clear();
-            }
-            float rangeSq = attackRange * attackRange;
+            int limit = Mathf.Clamp(weapon.baseProjectileCount + weapon.bonusProjectileCount +
+                Mathf.FloorToInt(stats.UpgradeBonus(SurvivorUpgradeId.RocketCount)) + stats.BonusProjectileCount, 1, Capacity);
+            float rangeSquared = attackRange * attackRange;
             for (int i = 0; i < bossCount; i++)
             {
                 var target = bossTargets[i];
-                target.distance = math.distancesq(target.point, center);
-                if (math.distancesq(target.boss.transform.position, center) <= rangeSq) candidates[candidateCount++] = target;
+                target.distance = math.distancesq((float3)target.boss.transform.position, center);
+                if (target.distance <= rangeSquared) InsertTarget(target, limit);
+            }
+            var world = native ? native.Enemies : null;
+            if (world != null && world.HostileCount > 0)
+            {
+                var search = world.SearchTargets(center, attackRange);
+                while (search.Next(candidateCount == limit ? candidates[limit - 1].distance : rangeSquared, out int i))
+                {
+                    float distance = math.distancesq(world.positions[i], center);
+                    if (distance > rangeSquared) continue;
+                    InsertTarget(new Target { handle = world.handles[i], distance = distance }, limit);
+                }
             }
             if (candidateCount == 0)
             {
                 ready = now + .10f;
                 return;
             }
-            Array.Sort(candidates, 0, candidateCount);
-            pending = Mathf.Clamp(weapon.baseProjectileCount + weapon.bonusProjectileCount +
-                Mathf.FloorToInt(stats.UpgradeBonus(SurvivorUpgradeId.RocketCount)) + stats.BonusProjectileCount, 1, Capacity);
+            pending = limit;
             nextTarget = 0;
             nextLaunch = now;
             ready = now + Mathf.Max(weapon.staggerSeconds * pending, weapon.interval / Mathf.Max(.01f, attackSpeedMultiplier));
             salvoDamage = stats.CalculateSurvivorDamage(weapon.damage + stats.UpgradeBonus(SurvivorUpgradeId.RocketDamage));
-            float speedScale = 1f + stats.UpgradeBonus(SurvivorUpgradeId.RocketSpeed) * .01f;
-            salvoSpeed = weapon.speed * speedScale * stats.GunBulletSpeedMultiplier;
+            float speedScale = SpeedMultiplier;
+            salvoSpeed = weapon.speed * speedScale;
             salvoTurn = weapon.turnRate * math.sqrt(speedScale);
-            salvoSize = weapon.blastRadius * (1f + stats.UpgradeBonus(SurvivorUpgradeId.RocketSize) * .01f) * stats.WeaponSizeMultiplier;
+            salvoSize = weapon.blastRadius * SizeMultiplier;
             salvoCrit = stats.CriticalChance + stats.UpgradeBonus(SurvivorUpgradeId.RocketCritChance) * .01f;
             salvoCritMultiplier = stats.CriticalMultiplier + 2f * stats.UpgradeBonus(SurvivorUpgradeId.RocketCritDamage) * .01f;
+        }
+
+        private void InsertTarget(Target target, int limit)
+        {
+            int index = math.min(candidateCount, limit - 1);
+            if (candidateCount == limit && target.distance >= candidates[index].distance) return;
+            while (index > 0 && target.distance < candidates[index - 1].distance)
+            {
+                candidates[index] = candidates[index - 1];
+                index--;
+            }
+            candidates[index] = target;
+            candidateCount = math.min(candidateCount + 1, limit);
         }
 
         private void Launch(NativeHordeRuntime native, float3 center, float attackRange)
@@ -232,19 +255,20 @@ namespace GameData.Player.Script
             var target = new Target();
             float nearest = float.PositiveInfinity;
             aim = default;
-            if (native)
+            var world = native ? native.Enemies : null;
+            if (world != null && world.HostileCount > 0)
             {
-                native.QuerySphere(center, attackRange, enemies);
-                foreach (var handle in enemies)
+                var search = world.SearchTargets(probe, attackRange + math.distance(center, probe));
+                float rangeSquared = attackRange * attackRange;
+                while (search.Next(nearest, out int i))
                 {
-                    if (!native.TryHitCenter(handle, out var point)) continue;
+                    var point = world.positions[i];
                     float distance = math.distancesq(probe, point);
-                    if (distance >= nearest) continue;
+                    if (distance >= nearest || math.distancesq(center, point) > rangeSquared) continue;
                     nearest = distance;
-                    aim = point;
-                    target.handle = handle;
+                    aim = world.HitCenter(i);
+                    target.handle = world.handles[i];
                 }
-                enemies.Clear();
             }
             for (int i = 0; i < bossCount; i++)
             {
@@ -352,7 +376,7 @@ namespace GameData.Player.Script
                     int tier = CombatCritical.RollTier(shot.crit, Random.value);
                     float amount = CombatCritical.Scale(shot.damage, shot.critMultiplier, tier);
                     world.Damage(handle, amount, CombatDamageType.Physical, source,
-                        math.normalizesafe(new float3(radial.x, 0f, radial.z)) * weapon.knockback, tier);
+                        math.normalizesafe(new float3(radial.x, 0f, radial.z)) * weapon.knockback, tier, weaponHit: true);
                 }
                 enemies.Clear();
             }
@@ -363,7 +387,7 @@ namespace GameData.Player.Script
                     bounds.SqrDistance(point) > r2) continue;
                 int tier = CombatCritical.RollTier(shot.crit, Random.value);
                 if (boss.DealDamageWithTrueBonus(CombatCritical.Scale(shot.damage, shot.critMultiplier, tier),
-                    CombatDamageType.Physical, source, 0f, critTier: tier) > 0f)
+                    CombatDamageType.Physical, source, 0f, critTier: tier, weaponHit: true) > 0f)
                     PlayerSupportUpgrades.Knockback(boss, point, weapon.knockback);
             }
             if (burstCount < bursts.Length)
@@ -379,11 +403,9 @@ namespace GameData.Player.Script
             for (int i = 0; i < TrailSamples; i++) trail[index * TrailSamples + i] = trail[last * TrailSamples + i];
         }
 
-        public void Draw()
+        public void Draw(Camera camera)
         {
-            if (live + burstCount == 0) return;
-            var camera = Camera.main;
-            if (!camera) return;
+            if (live + burstCount == 0 || !camera) return;
             int fx = 0;
             Bounds bounds = default;
             bool initialized = false;

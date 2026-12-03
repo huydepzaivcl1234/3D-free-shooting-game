@@ -153,6 +153,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         private float initializedMaxHealth;
         internal void ResetForEnemyPool()
         {
+            combatStunnedUntil = 0;
             WorldSaveId = null;
             damageEnabled = true;
             LastDamageSource = null;
@@ -190,14 +191,14 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
 
         public float DealDamage(float amount, CombatDamageType type, GameObject source)
             => DealDamageWithTrueBonus(amount, type, source, 0f);
-        public float DealPeriodicDamage(float amount, CombatDamageType type, GameObject source)
+        public float DealPeriodicDamage(float amount, CombatDamageType type, GameObject source, bool weaponHit = false)
         {
             int tier = CombatCritical.RollAbility(source);
-            return DealDamageWithTrueBonus(CombatCritical.Scale(amount, CombatCritical.AbilityMultiplier(source), tier), type, source, 0f, false, true, critTier: tier);
+            return DealDamageWithTrueBonus(CombatCritical.Scale(amount, CombatCritical.AbilityMultiplier(source), tier), type, source, 0f, false, true, critTier: tier, weaponHit: weaponHit);
         }
 
         // One damage event for a normal strike plus its unmitigated on-hit bonus.
-        public float DealDamageWithTrueBonus(float amount, CombatDamageType type, GameObject source, float trueBonus, bool basicAttack=false, bool periodic=false,bool abilityProc=false, int critTier=0, bool contact=false)
+        public float DealDamageWithTrueBonus(float amount, CombatDamageType type, GameObject source, float trueBonus, bool basicAttack=false, bool periodic=false,bool abilityProc=false, int critTier=0, bool contact=false, bool weaponHit=false)
         {
             if(source&&source.TryGetComponent<GameData.Player.Script.SurvivorEnemyStatus>(out var status))amount=Mathf.Max(0,amount-status.DamageReduction);
             if(EnemyStatus)amount*=EnemyStatus.DamageTakenMultiplier;
@@ -238,6 +239,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             // A damage listener may apply a separate lethal proc. Only the hit that
             // actually crossed zero owns death notification (avoid nested double Died).
             bool killedByThisHit = health <= 0f;
+            if (weaponHit && IsMonster && !IsSupportAlly && dealt > 0f) OrbitalRobotSummon.RecordWeaponHit(source);
             Refresh(false, UpdateAnim.Damage, previous);
             bool previousProc=IsAbilityProcDamage;IsAbilityProcDamage=abilityProc;
             bool previousPeriodic = IsPeriodicDamage;

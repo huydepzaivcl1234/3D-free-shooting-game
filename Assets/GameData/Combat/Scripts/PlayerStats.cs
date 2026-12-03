@@ -18,7 +18,10 @@ namespace MiningSimulator.Ores
         private int[] upgradeLevels=new int[(int)SurvivorUpgradeId.Count];
         private float[] upgradeTotals=new float[(int)SurvivorUpgradeId.Count];
         private float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
-        private int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed;
+        private int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed, chaosRarity, legacyChaosDrafts;
+        private readonly float[] chaosTotals = new float[ChaosBlessing.Pool.Length];
+        internal float ChaosTotal(int poolIndex) => chaosTotals[poolIndex];
+        internal event System.Action<ChaosBlessing.Roll, int> ChaosStatRolled;
         public int EnergyOrbLevel => 1 + UpgradeLevel(SurvivorUpgradeId.OrbRank);
         internal int PendingOrbDrafts => orbDrafts;
         internal bool OrbBanned(SurvivorUpgradeId id) => (orbBanishMask & (1 << ((int)id - (int)SurvivorUpgradeId.OrbDamage))) != 0;
@@ -85,9 +88,8 @@ namespace MiningSimulator.Ores
                 (level > 0 || BlessingCount < BlessingSlotLimit);
         }
 
-        internal bool ResolveOrbDraft(SurvivorUpgradeData.Offer offer, bool take, bool banish, out ChaosBlessing.Roll chaos)
+        internal bool ResolveOrbDraft(SurvivorUpgradeData.Offer offer, bool take, bool banish)
         {
-            chaos = default;
             if (saveBlocked || orbDrafts <= 0) return false;
             if (banish)
             {
@@ -102,10 +104,7 @@ namespace MiningSimulator.Ores
                     blessingSlots[BlessingCount++] = offer.item;
                 upgradeLevels[(int)offer.item]++;
                 if (offer.item == SurvivorUpgradeId.BlessChaos)
-                {
-                    chaos = ChaosBlessing.ApplyRoll(offer.rarity);
-                    Add(chaos.Stat, chaos.Amount);
-                }
+                    chaosRarity = Mathf.Max(chaosRarity, Mathf.Clamp(offer.rarity, 0, 4));
                 else
                 {
                     Add(offer.id, offer.amount);
@@ -114,8 +113,11 @@ namespace MiningSimulator.Ores
                 }
             }
             orbDrafts--;
+            if (legacyChaosDrafts > 0) legacyChaosDrafts--;
+            else if (take && !banish && UpgradeLevel(SurvivorUpgradeId.BlessChaos) > 0)
+                GrantChaosStat(offer.rarity);
             dirty = true;
-            if (chaos.Amount <= 0f) SaveProgress();
+            SaveProgress();
             return true;
 
             void Add(SurvivorUpgradeId stat, float value)
@@ -299,10 +301,11 @@ namespace MiningSimulator.Ores
         [System.Serializable]
         private sealed class SavedProgress
         {
-            public int version = 8;
+            public float[] chaosTotals;
+            public int version = 9;
             public float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
             public int bossesDefeated; public float bossBonusHealth;
-            public int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed;
+            public int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed, chaosRarity, legacyChaosDrafts;
             public SurvivorUpgradeId[] blessingSlots;
             public int[] upgradeLevels;
             public float[] upgradeTotals;
@@ -339,11 +342,23 @@ namespace MiningSimulator.Ores
             if (amount <= 0 || float.IsNaN(amount) || float.IsInfinity(amount)) return;
             float growth = coreData != null ? Mathf.Max(1, coreData.experienceRequirementGrowth) : data != null ? Mathf.Max(1, data.experienceRequirementGrowth) : 1.25f;
             int oldLevel = Level;
-            progression.Add(amount * (1f + CurseBonus) * (1f + UpgradeBonus(SurvivorUpgradeId.ChaosXpGain) * .01f), growth);
-            if (coreData && coreData.energyOrb && Level > oldLevel) orbDrafts += Level - oldLevel;
+            progression.Add(amount * (1f + UpgradeBonus(SurvivorUpgradeId.ChaosXpGain) * .01f), growth);
+            int levelsGained = Level - oldLevel;
+            if (coreData && coreData.energyOrb && levelsGained > 0)
+                orbDrafts = (int)System.Math.Min(int.MaxValue, (long)orbDrafts + levelsGained);
+            else if (UpgradeLevel(SurvivorUpgradeId.BlessChaos) > 0)
+                for (int i = 0; i < levelsGained; i++) GrantChaosStat(chaosRarity);
             dirty = true;
             ExperienceChanged?.Invoke(Experience, ExperienceRequired, Level);
         }
+        private void GrantChaosStat(int revealRarity)
+        {
+            var roll = ChaosBlessing.ApplyRoll(chaosRarity);
+            upgradeTotals[(int)roll.Stat] += roll.Amount;
+            chaosTotals[roll.Index] += roll.Amount;
+            ChaosStatRolled?.Invoke(roll, revealRarity);
+        }
+
         public void SetProgress(int level, float experience, float requiredExperience)
         {
             progression.Set(level, experience, requiredExperience);
@@ -357,7 +372,7 @@ namespace MiningSimulator.Ores
             try
             {
                 var saved = JsonUtility.FromJson<SavedProgress>(GameSave.GetString(ProgressSaveKey));
-                if (saved == null || (saved.version < 1 || saved.version > 8) || saved.level < 1 ||
+                if (saved == null || (saved.version < 1 || saved.version > 9) || saved.level < 1 ||
                     float.IsNaN(saved.experience) || float.IsInfinity(saved.experience) || saved.experience < 0 ||
                     float.IsNaN(saved.requiredExperience) || float.IsInfinity(saved.requiredExperience) || saved.requiredExperience < 1)
                 {
@@ -367,6 +382,7 @@ namespace MiningSimulator.Ores
                 }
                 orbDrafts = Mathf.Max(0, saved.orbDrafts);
                 orbBanishMask = saved.orbBanishMask;
+                chaosRarity = Mathf.Clamp(saved.chaosRarity, 0, 4);
                 orbRerollsUsed = Mathf.Max(0, saved.orbRerollsUsed);
                 orbBanishesUsed = Mathf.Max(0, saved.orbBanishesUsed);
                 for(int i=0;i<upgradeLevels.Length;i++)
@@ -374,9 +390,16 @@ namespace MiningSimulator.Ores
                     upgradeLevels[i]=saved.upgradeLevels!=null&&i<saved.upgradeLevels.Length?Mathf.Clamp(saved.upgradeLevels[i],0,SurvivorUpgradeData.LevelCap):0;
                     upgradeTotals[i]=saved.upgradeTotals!=null&&i<saved.upgradeTotals.Length?SafeBonus(saved.upgradeTotals[i]):0;
                 }
+                // Older saves granted Chaos bonuses at XP gain, before pending drafts were spent.
+                legacyChaosDrafts = saved.version < 9 && UpgradeLevel(SurvivorUpgradeId.BlessChaos) > 0
+                    ? orbDrafts : Mathf.Clamp(saved.legacyChaosDrafts, 0, orbDrafts);
+                System.Array.Clear(chaosTotals, 0, chaosTotals.Length);
+                if (saved.chaosTotals != null)
+                    for (int i = 0; i < Mathf.Min(chaosTotals.Length, saved.chaosTotals.Length); i++)
+                        chaosTotals[i] = SafeBonus(saved.chaosTotals[i]);
                 RestoreLoadout(saved.blessingSlots);
                 legacyPhysicalPercent=SafeBonus(saved.legacyPhysicalPercent);legacyArmorFlat=SafeBonus(saved.legacyArmorFlat);legacyMagicFlat=SafeBonus(saved.legacyMagicFlat);legacyRegenFlat=SafeBonus(saved.legacyRegenFlat);
-                // Preserve earned effects while new stat cards use the new plan's flat/percent units.
+                // Migrate the units used by the original stat cards in older saves.
                 if(saved.version<8){legacyPhysicalPercent=upgradeTotals[(int)SurvivorUpgradeId.PhysicalDamage];legacyArmorFlat=upgradeTotals[(int)SurvivorUpgradeId.Armor];legacyMagicFlat=upgradeTotals[(int)SurvivorUpgradeId.MagicResistance];legacyRegenFlat=upgradeTotals[(int)SurvivorUpgradeId.Regeneration];foreach(var id in new[]{SurvivorUpgradeId.PhysicalDamage,SurvivorUpgradeId.Armor,SurvivorUpgradeId.MagicResistance,SurvivorUpgradeId.Regeneration})upgradeTotals[(int)id]=0;}
                 BossesDefeated=Mathf.Max(0,saved.bossesDefeated);BossBonusHealth=SafeBonus(saved.bossBonusHealth);
                 SetProgress(saved.level, saved.experience, saved.requiredExperience);
@@ -399,8 +422,8 @@ namespace MiningSimulator.Ores
             if (!Application.isPlaying || !dirty || saveBlocked || (data == null && coreData == null)) return;
             GameSave.SetString(ProgressSaveKey, JsonUtility.ToJson(new SavedProgress
             { legacyPhysicalPercent=legacyPhysicalPercent,legacyArmorFlat=legacyArmorFlat,legacyMagicFlat=legacyMagicFlat,legacyRegenFlat=legacyRegenFlat,bossesDefeated=BossesDefeated,bossBonusHealth=BossBonusHealth,upgradeLevels=upgradeLevels,upgradeTotals=upgradeTotals,level = Level, experience = Experience, requiredExperience = ExperienceRequired,
-                orbDrafts = orbDrafts, orbBanishMask = orbBanishMask, orbRerollsUsed = orbRerollsUsed, orbBanishesUsed = orbBanishesUsed,
-                blessingSlots = blessingSlots,
+                orbDrafts = orbDrafts, orbBanishMask = orbBanishMask, orbRerollsUsed = orbRerollsUsed, orbBanishesUsed = orbBanishesUsed, chaosRarity = chaosRarity,
+                blessingSlots = blessingSlots, legacyChaosDrafts = legacyChaosDrafts, chaosTotals = chaosTotals,
                 cardDamage = CardDamage, cardHealth = CardHealth, cardAttackSpeed = CardAttackSpeed,
                 cardDamagePercent = CardDamagePercent, cardHealthPercent = CardHealthPercent,
                 cardAttackSpeedPercent = CardAttackSpeedPercent,
@@ -420,9 +443,10 @@ namespace MiningSimulator.Ores
                 var defaults = player.Data;
                 player.RuneUpgrades.Reset();
                 System.Array.Clear(player.upgradeLevels,0,player.upgradeLevels.Length);System.Array.Clear(player.upgradeTotals,0,player.upgradeTotals.Length);
+                System.Array.Clear(player.chaosTotals, 0, player.chaosTotals.Length);
                 player.BlessingCount = 0;
                 System.Array.Clear(player.blessingSlots, 0, BlessingSlotLimit);
-                player.orbDrafts = player.orbBanishMask = player.orbRerollsUsed = player.orbBanishesUsed = 0;
+                player.orbDrafts = player.orbBanishMask = player.orbRerollsUsed = player.orbBanishesUsed = player.chaosRarity = player.legacyChaosDrafts = 0;
                 player.legacyPhysicalPercent=player.legacyArmorFlat=player.legacyMagicFlat=player.legacyRegenFlat=0;
                 player.CardDamage = player.CardHealth = player.CardAttackSpeed = 0f;
                 player.CardDamagePercent = player.CardHealthPercent = player.CardAttackSpeedPercent = 0f;

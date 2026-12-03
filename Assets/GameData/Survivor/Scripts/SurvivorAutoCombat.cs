@@ -42,10 +42,10 @@ namespace GameData.Player.Script
         private PlayerStats Stats => stats ? stats : stats = GetComponent<PlayerStats>();
         private SurvivorCombatData Core => data;
         public float BaseDamage => Core && Core.energyOrb ? Core.energyOrb.baseDamage + (Stats ? Stats.UpgradeBonus(SurvivorUpgradeId.OrbDamage) : 0f) : Core ? Mathf.Max(0f, Core.damage) : data ? data.damage : 20f;
-        public float AttackRange => (Core ? Mathf.Max(.1f, Core.range) : data ? data.range : 13f) * attackRangeMultiplier;
-        private float attackRangeMultiplier => (1f + (Stats ? Stats.UpgradeBonus(SurvivorUpgradeId.AttackRange) : 0f) * .01f) *
+        public float AttackRange => (Core ? Mathf.Max(.1f, Core.range) : data ? data.range : 13f) * AttackRangeMultiplier;
+        internal float AttackRangeMultiplier => (1f + (Stats ? Stats.UpgradeBonus(SurvivorUpgradeId.AttackRange) : 0f) * .01f) *
             (Stats ? Stats.OvertimeMultiplier : 1f);
-        internal float WeaponReach(float localReach) => Mathf.Min(AttackRange, localReach * attackRangeMultiplier);
+        internal float WeaponReach(float localReach) => Mathf.Min(AttackRange, localReach * AttackRangeMultiplier);
         public float BaseFireRate => Core ? Mathf.Max(.01f,Core.attackSpeed) : data ? Mathf.Max(.01f,data.attackSpeed) : 1f/.65f;
         public float BaseProjectileSpeed => Core && Core.energyOrb ? Core.energyOrb.projectileSpeed * (1f + (Stats ? Stats.UpgradeBonus(SurvivorUpgradeId.OrbSpeed) : 0f) * .01f) : Core ? Mathf.Max(.1f, Core.projectileSpeed) : data ? data.projectileSpeed : 22f;
         private CharacterHealth health;
@@ -112,6 +112,8 @@ namespace GameData.Player.Script
         {
             enemyLayerMask = LayerMask.GetMask("Enemy");
             audioManager=FindAnyObjectByType<MiningAudioManager>();
+            foreach (var clip in impactSfx)
+                if (clip && clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
             abilities=GetComponent<SurvivorAbilities>();stats=GetComponent<PlayerStats>();if(stats&&stats.CoreData)data=stats.CoreData;health=GetComponent<CharacterHealth>();
             cards=FindAnyObjectByType<MiningCardSystem>();ui=FindAnyObjectByType<UiPanelCoordinator>();menu=FindAnyObjectByType<GameMainMenu>();
             if(!data){enabled=false;return;}
@@ -141,8 +143,8 @@ namespace GameData.Player.Script
             var alune=GetComponent<AlunePlayerEffect>();if(alune&&alune.IsStunned){nextAttack=Time.time;CurrentTarget=null;return;}
             TickRapier(native);
             if (rockets != null && Stats.RocketLevel > 0)
-                rockets.Tick(native, transform.position, AttackRange, ShotsPerSecond / BaseFireRate, Time.deltaTime);
-            float range = AttackRange;
+                rockets.Tick(native, transform.position, AttackRangeMultiplier, ShotsPerSecond / BaseFireRate, Time.deltaTime);
+            float range = data.energyOrb ? OrbAcquireRange : AttackRange;
             if (native && (native.EnemyCount > 0 || data.energyOrb) && CharacterHealth.ActiveLegacyMonsters.Count == 0)
             {
                 CurrentTarget = null;
@@ -198,7 +200,7 @@ namespace GameData.Player.Script
         private bool FireNativeVolley(NativeHordeRuntime native, float range, float best)
         {
             Vector3 root = transform.position, origin = Origin;
-            if (data.energyOrb && CharacterHealth.ActiveLegacyMonsters.Count == 0) return FireEnergyOrbVolley(native, data.energyOrb);
+            if (data.energyOrb) return FireEnergyOrbVolley(native, data.energyOrb, range, best);
             native.QuerySphere(root, range, nativeCandidates);
             foreach (var handle in nativeCandidates)
             {
@@ -213,7 +215,6 @@ namespace GameData.Player.Script
             nativeCandidates.Clear();
             if (!NativeAimPoint.HasValue) return false;
             if (Time.time < nextAttack) return true;
-            if (data.energyOrb) return FireEnergyOrbVolley(native, data.energyOrb);
             var support = Stats ? Stats.Support : null;
             float crit = ProjectileCriticalChance(support);
             float impulse = support ? MonsterTerrainRules.StandardImpactSpeed *
@@ -441,7 +442,7 @@ namespace GameData.Player.Script
                 // Damage/death callbacks may remove the victim; release the slot before spawning a bounce.
                 float damage=b.damage;int critTier=b.critTier;bool secondary=b.secondary,canBounce=b.canBounce,proc=b.abilityProc;var type=b.type;var element=b.element;var impactColor=b.color;
                 ReleaseBolt(index);
-                float dealt=target.DealDamageWithTrueBonus(damage,type,gameObject,0,!secondary,false,proc,critTier);
+                float dealt=target.DealDamageWithTrueBonus(damage,type,gameObject,0,!secondary,false,proc,critTier, weaponHit: data.energyOrb && !secondary && !proc);
                 if(dealt>0)
                 {
                     HitsLanded++;PlayContactImpact(flashPoint,incoming,impactColor);

@@ -51,11 +51,26 @@ namespace MiningSimulator.Ores
         internal void ApplyPlayerContact(CharacterHealth player, float elapsedSeconds)
         {
             if (!player.CanTakeContactDamage) return;
-            float3 root = player.transform.position;
-            float radius = player.ContactHurtRadius, ceiling = root.y + CharacterHealth.ContactBodyHeight;
-            float best = float.PositiveInfinity, amount = 0f;
-            var type = CombatDamageType.Physical;
-            GameObject source = null;
+            if (TryContact(player.transform.position, player.ContactHurtRadius, out float amount, out var type, out var source))
+                player.TakeContactDamage(amount, type, source, elapsedSeconds);
+        }
+
+        internal void Stun(EnemyHandle target, float duration)
+        {
+            int index = Resolve(target);
+            if (index < 0) return;
+            var value = statuses[index];
+            value.stunTime = math.max(value.stunTime, duration);
+            statuses[index] = value;
+        }
+
+        internal bool TryContact(float3 root, float radius, out float amount, out CombatDamageType type, out GameObject source)
+        {
+            float ceiling = root.y + CharacterHealth.ContactBodyHeight;
+            float best = float.PositiveInfinity;
+            amount = 0f;
+            type = CombatDamageType.Physical;
+            source = null;
             if (HostileCount > 0)
             {
                 EnsureGrid();
@@ -66,13 +81,14 @@ namespace MiningSimulator.Ores
                         if (cells.TryGetFirstValue(new int2(x, z), out int i, out var iterator))
                             do
                             {
-                                if (affiliations[i] != 0) continue;
+                                if (affiliations[i] != 0 || statuses[i].stunTime > 0f) continue;
                                 var point = positions[i];
                                 var stats = tuning[speciesIds[i]];
-                                float distance = math.distancesq(root.xz, point.xz);
                                 float combined = radius + stats.radius * scales[i];
-                                if (distance >= best || distance > combined * combined || point.y >= ceiling ||
-                                    point.y + stats.height * scales[i] <= root.y || damages[i] <= 0f) continue;
+                                if (point.y >= ceiling || point.y + stats.height * scales[i] <= root.y ||
+                                    damages[i] <= 0f || math.any(math.abs(root.xz - point.xz) > combined)) continue;
+                                float distance = math.distancesq(root.xz, point.xz);
+                                if (distance >= best || distance > combined * combined) continue;
                                 best = distance;
                                 amount = damages[i];
                                 type = species[speciesIds[i]].rewards.attackDamageType;
@@ -82,18 +98,20 @@ namespace MiningSimulator.Ores
             // GameObject bosses keep their authored special attacks and use the same contact window.
             foreach (var boss in CharacterHealth.ActiveLegacyMonsters)
             {
-                if (!boss || !boss.CombatEnabled || !boss.IsTargetable ||
+                if (!boss || !boss.CombatEnabled || !boss.IsTargetable || boss.CombatStunned ||
                     !boss.TryGetBossContact(out var body, out float damage, out var attackType) ||
                     body.min.y >= ceiling || body.max.y <= root.y) continue;
-                float distance = math.distancesq(root.xz, new float2(body.center.x, body.center.z));
                 float combined = radius + Mathf.Max(body.extents.x, body.extents.z);
-                if (distance >= best || distance > combined * combined || damage <= 0f) continue;
+                var center = new float2(body.center.x, body.center.z);
+                if (damage <= 0f || math.any(math.abs(root.xz - center) > combined)) continue;
+                float distance = math.distancesq(root.xz, center);
+                if (distance >= best || distance > combined * combined) continue;
                 best = distance;
                 amount = damage;
                 type = attackType;
                 source = boss.gameObject;
             }
-            if (amount > 0f) player.TakeContactDamage(amount, type, source, elapsedSeconds);
+            return amount > 0f;
         }
     }
 }

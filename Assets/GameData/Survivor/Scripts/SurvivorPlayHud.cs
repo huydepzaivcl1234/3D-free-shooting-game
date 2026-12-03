@@ -33,7 +33,29 @@ namespace MiningSimulator.Ores
         private RectTransform xp, hp, energy, shieldFill, footFill;
         private TMP_Text elapsed, gems, gold, kills, level, healthLabel, fps, exitState, lanterns, shrines, chests;
         private UnityEngine.UI.Image exitBackground;
-        private SupportUpgradePillar[] pillars = System.Array.Empty<SupportUpgradePillar>();
+        private readonly List<SupportUpgradePillar> pillars = new(32);
+        private MapFeaturePopulator mapFeatures;
+        private string lanternFormat, shrineFormat, chestFormat;
+        private int exitPresentation = -1;
+        private Counter healthCounter, timeCounter, goldCounter, levelCounter, gemCounter, killCounter, performanceCounter;
+        private Counter lanternCounter, shrineCounter, chestCounter;
+
+        private struct Counter
+        {
+            private bool shown;
+            private float first, second;
+
+            internal void Set(TMP_Text label, string format, float value, float other = 0f)
+            {
+                if (shown && first == value && second == other) return;
+                shown = true;
+                first = value;
+                second = other;
+                label.SetText(format, value, other);
+            }
+
+            internal void Reset() => shown = false;
+        }
         private StagePortalVisual portal;
         private float refreshAt, mapRefreshAt, frameTime;
         private bool exitSeen;
@@ -45,6 +67,13 @@ namespace MiningSimulator.Ores
         {
             System.Array.Fill(displayedRanks, -1);
             loadoutLevelFormat = MiningLocalization.TextKey("ENERGY_ORB_HUD_LEVEL", "LV. {0}");
+            lanternFormat = MiningLocalization.Text("Charge shrines   {0:0} / {1:0}", "Cột đèn   {0:0} / {1:0}");
+            shrineFormat = MiningLocalization.Text("Boss shrines   {0:0} / {1:0}", "Đền boss   {0:0} / {1:0}");
+            chestFormat = MiningLocalization.Text("Chests   {0:0} / {1:0}", "Rương   {0:0} / {1:0}");
+            lanternCounter.Reset();
+            shrineCounter.Reset();
+            chestCounter.Reset();
+            exitPresentation = -1;
         }
 
         internal void Initialize(MonsterSpawnZone owner, CharacterHealth player, PlayerWallet ownerWallet, RectTransform parent,
@@ -58,6 +87,8 @@ namespace MiningSimulator.Ores
             stamina = health.GetComponent<AnimationRunMana>();
             shield = health.GetComponent<SurvivorAbilities>();
             loot = FindAnyObjectByType<SurvivorDailyLoot>(FindObjectsInactive.Include);
+            mapFeatures = FindAnyObjectByType<MapFeaturePopulator>(FindObjectsInactive.Include);
+            ResetOrbHud();
             font = TMP_Settings.defaultFontAsset;
 
             hud = Rect(parent, "Play HUD", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
@@ -174,7 +205,7 @@ namespace MiningSimulator.Ores
             if (!view) return;
             Vector3 screen = view.WorldToScreenPoint(health.transform.position + Vector3.up * .07f);
             bool visible = health.Health > 0 && screen.z > 0 && RectTransformUtility.RectangleContainsScreenPoint(hud, screen);
-            footBar.gameObject.SetActive(visible);
+            if (footBar.gameObject.activeSelf != visible) footBar.gameObject.SetActive(visible);
             if (visible && RectTransformUtility.ScreenPointToLocalPointInRectangle(hud, screen, null, out var point))
                 footBar.anchoredPosition = point - hud.rect.min + Vector2.down * 10f;
         }
@@ -188,42 +219,52 @@ namespace MiningSimulator.Ores
             SetFill(shieldFill, (health.Health + shieldValue) / (max + shieldValue), health.Health / (max + shieldValue));
             SetFill(footFill, health.Health / max);
             if (stamina) SetFill(energy, stamina.CurrentMana / stamina.MaximumMana);
-            healthLabel.SetText("{0:0}/{1:0}", Mathf.Ceil(health.Health), Mathf.Ceil(max));
+            healthCounter.Set(healthLabel, "{0:0}/{1:0}", Mathf.Ceil(health.Health), Mathf.Ceil(max));
             if (elapsed)
             {
                 int time = Mathf.FloorToInt(stage.SpawnElapsedSeconds);
-                elapsed.SetText("{0:00}:{1:00}", time / 60, time % 60);
-                gold.SetText("GOLD {0:#,##0}", wallet ? wallet.CurrentMoney : 0);
-                level.SetText("LVL {0:0}", stats.Level);
+                timeCounter.Set(elapsed, "{0:00}:{1:00}", time / 60, time % 60);
+                goldCounter.Set(gold, "GOLD {0:#,##0}", Mathf.Round(wallet ? wallet.CurrentMoney : 0));
+                levelCounter.Set(level, "LVL {0:0}", stats.Level);
             }
-            gems.SetText("GEM {0:#,##0}", wallet ? wallet.CurrentGems : 0);
-            kills.SetText("KILL {0:0}", stage.SpawnKills);
+            gemCounter.Set(gems, "GEM {0:#,##0}", wallet ? wallet.CurrentGems : 0);
+            killCounter.Set(kills, "KILL {0:0}", stage.SpawnKills);
             Vector3 velocity = playerBody ? playerBody.linearVelocity : Vector3.zero;
-            fps.SetText("FPS  {0:0}\nSPD  {1:0.0}", frameTime > 0 ? 1 / frameTime : 0, new Vector2(velocity.x, velocity.z).magnitude);
+            performanceCounter.Set(fps, "FPS  {0:0}\nSPD  {1:0.0}", frameTime > 0 ? Mathf.Round(1 / frameTime) : 0,
+                Mathf.Round(new Vector2(velocity.x, velocity.z).magnitude * 10f) * .1f);
 
             RefreshLoadoutSlots();
             if (Time.unscaledTime >= mapRefreshAt)
             {
                 mapRefreshAt = Time.unscaledTime + 1f;
-                pillars = FindObjectsByType<SupportUpgradePillar>(FindObjectsSortMode.None);
-                portal = FindAnyObjectByType<StagePortalVisual>();
+                if (!mapFeatures) mapFeatures = FindAnyObjectByType<MapFeaturePopulator>(FindObjectsInactive.Include);
+                if (mapFeatures)
+                {
+                    mapFeatures.GetChargeShrines(pillars);
+                    portal = mapFeatures.StagePortal;
+                }
                 if (!loot) loot = FindAnyObjectByType<SurvivorDailyLoot>(FindObjectsInactive.Include);
             }
             if (!stage.UsesStageBossShrines && portal &&
                 (portal.transform.position - health.transform.position).sqrMagnitude < 196f) exitSeen = true;
             bool exitOpen = stage.UsesStageBossShrines ? stage.StageExitReady : stage.IsOvertime;
-            exitBackground.color = exitOpen || exitSeen ? new Color(.04f,.31f,.13f,.90f) : Dark;
-            exitState.text = exitOpen ? MiningLocalization.Text("✓  Exit open", "✓  Cổng thoát đã mở")
-                : exitSeen ? MiningLocalization.Text("✓  Find the exit", "✓  Tìm cổng thoát")
-                : MiningLocalization.Text("–  Find the exit", "–  Tìm cổng thoát");
+            int presentation = exitOpen ? 2 : exitSeen ? 1 : 0;
+            if (exitPresentation != presentation)
+            {
+                exitPresentation = presentation;
+                exitBackground.color = presentation != 0 ? new Color(.04f,.31f,.13f,.90f) : Dark;
+                exitState.SetText(exitOpen ? MiningLocalization.Text("✓  Exit open", "✓  Cổng thoát đã mở")
+                    : exitSeen ? MiningLocalization.Text("✓  Find the exit", "✓  Tìm cổng thoát")
+                    : MiningLocalization.Text("–  Find the exit", "–  Tìm cổng thoát"));
+            }
             RefreshNpcQuest();
             int used = 0;
             foreach (var pillar in pillars) if (pillar && pillar.IsClaimed) used++;
-            lanterns.SetText(MiningLocalization.Text("Charge shrines", "Cột đèn") + "   {0:0} / {1:0}", used, pillars.Length);
-            shrines.SetText(MiningLocalization.Text("Boss shrines", "Đền boss") + "   {0:0} / {1:0}", stage.UsedShrines, stage.TotalShrines);
+            lanternCounter.Set(lanterns, lanternFormat, used, pillars.Count);
+            shrineCounter.Set(shrines, shrineFormat, stage.UsedShrines, stage.TotalShrines);
             int collected = loot ? loot.CollectedBoxCount : 0;
             int total = loot ? loot.TotalBoxCount : 0;
-            chests.SetText(MiningLocalization.Text("Chests", "Rương") + "   {0:0} / {1:0}", collected, total);
+            chestCounter.Set(chests, chestFormat, collected, total);
         }
 
         private void RefreshNpcQuest()

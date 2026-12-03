@@ -17,6 +17,7 @@ MonoBehaviour:
   baseProjectileCount: 1
   bonusProjectileCount: 0
   interval: 1.1
+  baseAcquireRange: 9.5
   reach: 3.8
   radius: 0.28
   knockback: 0.65

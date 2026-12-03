@@ -5,7 +5,8 @@ namespace MiningSimulator.Ores
     public enum GroundSurface { Grass, Stone, Iron, Wood }
     public static class GroundSurfaceLayers
     {
-        public static int Mask => LayerMask.GetMask("Ground","Grass","Stone","Iron","Wood");
+        private static readonly string[] GroundLayers = { "Ground", "Grass", "Stone", "Iron", "Wood" };
+        public static int Mask => LayerMask.GetMask(GroundLayers);
         public static bool Contains(int layer)=>(Mask&(1<<layer))!=0;
     }
     [CreateAssetMenu(menuName="Survivor/Audio/Surface footsteps",fileName="SurfaceAudio")]

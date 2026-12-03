@@ -363,6 +363,9 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             var rewards=MonsterLootSettings.RewardsFor(data);
             float xp = Mathf.Max(0, rewards.experience) * Mathf.Max(0f, experienceMultiplier);
             float money = wallet && (!wallet.GameData || wallet.GameData.GoldFromMonsterKills) ? Mathf.Max(0, rewards.gold) * Mathf.Max(0f, goldMultiplier) * rewards.GoldMultiplier(monsterLevel) : 0f;
+            float difficultyReward = MonsterRewardMultiplier;
+            xp *= difficultyReward;
+            money *= difficultyReward;
             if (upgradeSystem != null)
             {
                 xp = upgradeSystem.CalculatePlayerExperienceReward(xp);
@@ -451,7 +454,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
 
             var prefab = SupportAllyPrefab(fallen);
             if (!prefab) return false;
-            supportAllies.RemoveAll(RemoveInactiveMonster);
+            supportAllies.RemoveAll(removeInactiveMonster ??= RemoveInactiveMonster);
             var ally = RentEnemy(prefab, fallen.transform.position, fallen.transform.rotation);
             if (!ally) return false;
             ally.transform.localScale = fallen.transform.localScale;
@@ -514,7 +517,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             }
             CheckMonsterUnlocks();
             if (!nativeHorde && player && !DebugSpawningPaused) PrepareNativeHorde();
-            if (alive.RemoveAll(RemoveInactiveMonster) > 0) ForecastChanged?.Invoke();
+            if (alive.Count > 0 && alive.RemoveAll(removeInactiveMonster ??= RemoveInactiveMonster) > 0)
+                ForecastChanged?.Invoke();
             if (DebugSpawningPaused) return;
             if (dayNight == null || !dayNight.isActiveAndEnabled) return;
             if(rewardDay!=dayNight.DayNumber||rewardPeriod!=dayNight.CurrentPeriod){rewardDay=dayNight.DayNumber;rewardPeriod=dayNight.CurrentPeriod;periodSpawns=0;periodRewarded=periodHasKill=false;}
@@ -671,6 +675,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             ForecastChanged?.Invoke();
         }
 
+        private System.Predicate<MushroomMonster> removeInactiveMonster;
+
         private bool RemoveInactiveMonster(MushroomMonster monster)
         {
             bool remove = monster == null || monster.IsDespawning || monster.Health == null || monster.Health.Health <= 0f;
@@ -734,7 +740,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             StageEnemyVariant variant = StageEnemyVariant.Normal, Vector3? anchor = null)
         {
             if (DebugSpawningPaused || HordeOnly) return false;
-            alive.RemoveAll(RemoveInactiveMonster);
+            if (alive.Count > 0) alive.RemoveAll(removeInactiveMonster ??= RemoveInactiveMonster);
             if (entry?.prefab == null || LivingCountOnField() >= LivingMonsterLimit ||
                 (!overtime && variant == StageEnemyVariant.Normal && !(regular ? CanSpawnRegular(entry) : CanSpawnSpecies(entry))))
                 return false;
@@ -877,6 +883,9 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             {
                 if (!zone) continue;
                 count += zone.nativeHorde ? zone.nativeHorde.HostileCount : 0;
+                foreach (var bridge in zone.horde)
+                    if (bridge && bridge.Health && bridge.Health.Health > 0f) count++;
+                if (zone.godBoss && zone.godBoss.Health && zone.godBoss.Health.Health > 0f) count++;
                 foreach (var monster in zone.alive)
                     if (monster != null && !monster.IsDespawning && monster.Health != null && monster.Health.Health > 0f)
                         count++;

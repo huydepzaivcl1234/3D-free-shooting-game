@@ -22,7 +22,14 @@ namespace MiningSimulator.Ores
         public float CurrentStageDuration => spawnSettings ? spawnSettings.StageDuration(CurrentStage) : 600f;
         internal bool UsesStageDirector => PlayerHuntMode && spawnSettings && spawnSettings.PhaseAt(0) != null;
         public float Difficulty => UsesStageDirector
-            ? 1 + (CurrentStage - 1) * Mathf.Max(0, spawnSettings.difficultyPerStage) + difficultyBonus + (playerStats ? playerStats.CurseBonus : 0f) : 1;
+            ? 1 + (CurrentStage - 1) * Mathf.Max(0, spawnSettings.difficultyPerStage) + difficultyBonus + PlayerDifficultyBonus
+            : PlayerHuntMode ? 1 + difficultyBonus + PlayerDifficultyBonus : 1f;
+
+        private float PlayerDifficultyBonus => playerStats
+            ? playerStats.CurseBonus + (playerStats.CoreData ? Mathf.Max(0f, playerStats.CoreData.curseDifficulty) : 0f)
+            : 0f;
+        private float SpawnDifficulty => Mathf.Min(Difficulty, 6f);
+        private float MonsterRewardMultiplier => 1f + (Difficulty - 1f) * .5f;
         public bool CanActivateStagePortal => UsesStageDirector && spawnSettings.stageBoss &&
             !StageRunComplete && !portalBossActive && !StageExitReady;
 
@@ -147,7 +154,7 @@ namespace MiningSimulator.Ores
 
         internal float EffectiveEliteChance => spawnSettings
             ? Mathf.Clamp01((spawnSettings.baseEliteSpawnChance + spawnElapsedSeconds / 60f * spawnSettings.eliteChancePerMinute) *
-                (Difficulty + (playerStats && playerStats.CoreData ? Mathf.Max(0f, playerStats.CoreData.curseDifficulty) : 0f)))
+                Difficulty)
             : 0f;
 
         internal float VariantExperience(StageEnemyVariant variant) =>

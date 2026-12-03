@@ -63,7 +63,7 @@ namespace MiningSimulator.Ores
         private Sprite[] iconSprites;
         private Vector2 mapOrigin, mapExtent;
         private Vector3 projectedCenter;
-        private int cachedSeed, shrineLayer;
+        private int cachedSeed;
         private bool hasProjected, terrainDirty = true;
         private float nextDiscovery, nextTracking, nextBinding;
 
@@ -87,7 +87,6 @@ namespace MiningSimulator.Ores
 
         private void Build()
         {
-            shrineLayer = LayerMask.NameToLayer("MapObstacle");
             var root = (RectTransform)transform;
             root.anchorMin = root.anchorMax = root.pivot = TopRight;
             root.anchoredPosition = new Vector2(-32f, -90f);
@@ -306,23 +305,19 @@ namespace MiningSimulator.Ores
 
             if (stage)
             {
-                var root = stage.transform;
-                for (int i = 0; i < root.childCount; ++i)
-                {
-                    var child = root.GetChild(i);
-                    // The spawning code assigns this name and uses a visual-only shrine prefab.
-                    if (child.gameObject.layer == shrineLayer && child.gameObject.activeInHierarchy &&
-                        child.name == "God Boss Shrine")
-                        markers.Add((child, Icon.Shrine));
-                }
+                for (int i = 0; i < stage.TotalShrines; ++i)
+                    if (stage.ShrineMarker(i) is { } marker) markers.Add((marker, Icon.Shrine));
             }
 
-            if (loot)
-                foreach (var box in loot.CurrentBoxes)
-                    if (box && box.isActiveAndEnabled) markers.Add((box, Icon.Chest));
+            if (loot) AddLootMarkers(loot.CurrentBoxes, Icon.Chest);
             if (abilityLoot && abilityLoot.isActiveAndEnabled)
-                foreach (var box in abilityLoot.CurrentBoxes)
-                    if (box && box.isActiveAndEnabled) markers.Add((box, Icon.AbilityBox));
+                AddLootMarkers(abilityLoot.CurrentBoxes, Icon.AbilityBox);
+        }
+
+        private void AddLootMarkers(IReadOnlyList<SurvivorLootBox> boxes, Icon icon)
+        {
+            for (int i = 0; i < boxes.Count; i++)
+                if (boxes[i] is { } box && box && !box.ChestOpened && box.isActiveAndEnabled) markers.Add((box, icon));
         }
 
         private void DrawMarkers()
@@ -348,7 +343,7 @@ namespace MiningSimulator.Ores
             float pixelsPerMeter = disk.rect.width / ViewWidth;
             foreach (var (source, icon) in markers)
             {
-                if (!source || !source.gameObject.activeInHierarchy) continue;
+                if (!source || !source.gameObject.activeInHierarchy || source is SurvivorLootBox { ChestOpened: true }) continue;
                 if (!Explored(source.transform.position)) continue;
                 Vector3 delta = source.transform.position - center;
                 var offset = new Vector2(delta.x, delta.z) * pixelsPerMeter;

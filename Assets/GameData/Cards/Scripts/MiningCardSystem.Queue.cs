@@ -10,13 +10,13 @@ namespace MiningSimulator.Ores
         {
             public MiningCardData.Tier tier;
             public float rarityMultiplier;
-            public bool lootDraft;
+            public bool lootDraft, chestReveal;
             public List<SurvivorUpgradeData.Offer> rolled;
         }
         [System.Serializable]
         public sealed class SavedQueuedUpgrade
         {
-            public bool ability;
+            public bool ability, chestReveal;
             public bool lootDraft;
             public float rarityMultiplier;
             public List<SurvivorUpgradeData.Offer> rolled;
@@ -31,8 +31,9 @@ namespace MiningSimulator.Ores
                 {
                     ability = entry.tier == data.abilityCard,
                     lootDraft = entry.lootDraft,
+                    chestReveal = entry.chestReveal,
                     rarityMultiplier = entry.rarityMultiplier,
-                    rolled = entry.rolled
+                    rolled = entry.rolled == null ? null : new List<SurvivorUpgradeData.Offer>(entry.rolled)
                 });
             return saved;
         }
@@ -41,29 +42,40 @@ namespace MiningSimulator.Ores
         {
             if (saved == null || !data || data.tiers == null || data.tiers.Length == 0) return;
             upgradeQueue.Clear();
+            chestAwaiting = false;
             foreach (var entry in saved)
             {
-                if (entry == null) continue;
+                if (entry == null || (data.survivorUpgrades && !entry.ability)) continue;
                 var tier = entry.ability ? data.abilityCard : data.tiers[0];
                 if (tier == null) continue;
                 upgradeQueue.Add(new QueuedUpgrade
                 {
                     tier = tier,
                     lootDraft = entry.lootDraft,
+                    chestReveal = entry.chestReveal,
                     rarityMultiplier = float.IsFinite(entry.rarityMultiplier) && entry.rarityMultiplier > 0
                         ? entry.rarityMultiplier : 1f,
-                    rolled = entry.rolled != null && entry.rolled.Count > 0 ? entry.rolled : null
+                    rolled = RestoreAbilityOffers(entry.rolled)
                 });
             }
             RefreshQueueHud();
         }
 
-        private readonly List<QueuedUpgrade> upgradeQueue=new();
+        private List<SurvivorUpgradeData.Offer> RestoreAbilityOffers(List<SurvivorUpgradeData.Offer> saved)
+        {
+            if (saved == null || saved.Count == 0) return null;
+            if (data.survivorUpgrades)
+                saved.RemoveAll(offer => data.survivorUpgrades.Find(offer.id) is not { Ability: true, Retired: false });
+            return saved.Count > 0 ? saved : null;
+        }
+
+        private readonly List<QueuedUpgrade> upgradeQueue=new(16);
         private QueuedUpgrade currentUpgrade;
         private bool choiceOpen;
         private RectTransform queueHud;
         private Button statQueueButton,abilityQueueButton;
         private int shownStats=-1,shownAbilities=-1;
+        private List<SurvivorUpgradeData.Offer> pendingAbilityReroll;
         public int PendingStatUpgrades=>PendingCount(false);
         public int PendingAbilityUpgrades=>PendingCount(true);
         private int PendingCount(bool ability){int count=0;foreach(var q in upgradeQueue)if((q.tier==data.abilityCard)==ability)count++;return count;}
@@ -87,11 +99,11 @@ namespace MiningSimulator.Ores
 
         internal bool OpenShrineDraft(bool golden)
         {
-            if (!CanCollect || choiceOpen || !data || !data.survivorUpgrades || data.tiers?.Length is not > 0)
+            if (chestAwaiting || !CanCollect || choiceOpen || !data || !data.survivorUpgrades || data.tiers?.Length is not > 0)
                 return false;
-            var roll = data.survivorUpgrades.Roll(player, legendaryStats: golden);
+            var roll = data.survivorUpgrades.Roll(player, rarityMultiplier: golden ? 1000f : 1f);
             if (roll.Count == 0) return false;
-            var request = new QueuedUpgrade { tier = data.tiers[0], rarityMultiplier = 1f, rolled = roll };
+            var request = new QueuedUpgrade { tier = data.abilityCard, rarityMultiplier = 1f, rolled = roll };
             upgradeQueue.Add(request);
             RefreshQueueHud();
             return OpenQueuedRequest(request);
@@ -99,7 +111,7 @@ namespace MiningSimulator.Ores
 
         internal bool QueueLootDraft(float rarityMultiplier, SurvivorDailyLoot owner)
         {
-            if (!CanCollect || choiceOpen || !data || !data.survivorUpgrades ||
+            if (chestAwaiting || !CanCollect || choiceOpen || !data || !data.survivorUpgrades ||
                 !Enqueue(data.abilityCard, rarityMultiplier, lootDraft: true)) return false;
             lootDraftOwner = owner;
             return true;
@@ -143,10 +155,26 @@ namespace MiningSimulator.Ores
         private void RerollLootDraft()
         {
             if (!choiceOpen || pickFeedback != null || currentUpgrade?.lootDraft != true ||
-                !lootDraftOwner || lootDraftOwner.RerollsRemaining == 0) return;
-            var roll = data.survivorUpgrades.Roll(player, 3, true, currentUpgrade.rarityMultiplier, offers);
+                !lootDraftOwner || lootDraftOwner.RerollsRemaining == 0 || (draftReveal && draftReveal.Busy)) return;
+            List<SurvivorUpgradeData.Offer> roll;
+            if (IsChestChoice)
+            {
+                roll = offers == chestReroll ? chestOffers : chestReroll;
+                data.survivorUpgrades.RollInto(player, roll, 3, currentUpgrade.rarityMultiplier, offers,
+                    banned: lootDraftOwner.ChestBanishes);
+            }
+            else roll = data.survivorUpgrades.Roll(player, 3, currentUpgrade.rarityMultiplier, offers);
             if (roll.Count == 0 || !lootDraftOwner.SpendReroll()) return;
-            currentUpgrade.rolled = offers = roll;
+            pendingAbilityReroll = currentUpgrade.rolled = roll;
+            if (draftReveal) draftReveal.Reroll();
+            else CompleteAbilityReroll();
+        }
+
+        private void CompleteAbilityReroll()
+        {
+            if (pendingAbilityReroll == null || !choiceOpen) return;
+            offers = pendingAbilityReroll;
+            pendingAbilityReroll = null;
             RefreshPresentation();
             RefreshLootReroll();
             RevealOffers();
@@ -155,15 +183,26 @@ namespace MiningSimulator.Ores
 
         public bool OpenQueued(bool ability)
         {
-            if(!choiceOpen&&!CanCollect)return false;
+            if(chestAwaiting || (!choiceOpen&&!CanCollect))return false;
             foreach(var q in upgradeQueue)if((q.tier==data.abilityCard)==ability)return OpenQueuedRequest(q);
             return false;
         }
         private bool OpenQueuedRequest(QueuedUpgrade request)
         {
             currentUpgrade=request;
+            bool ability = request.tier == data.abilityCard;
+            if (ability)
+            {
+                InitializeDraftReveal();
+                draftReveal?.SuspendLegacy();
+            }
             if(request.rolled==null){
-                if(!BeginChoice(request.tier,request.rarityMultiplier)){currentUpgrade=null;return false;}
+                if(!BeginChoice(request.tier,request.rarityMultiplier))
+                {
+                    if (ability) draftReveal?.End();
+                    currentUpgrade=null;
+                    return false;
+                }
                 request.rolled=offers;
             }else{
                 offers=request.rolled;pending=request.tier;abilityChoice=request.tier==data.abilityCard;blueChoice=false;
@@ -176,7 +215,8 @@ namespace MiningSimulator.Ores
             }
             RefreshLootReroll();
             PanelAudio(true);
-            RevealOffers();
+            SetChestActions(request.chestReveal);
+            RevealOffers(request.chestReveal);
             return true;
         }
         private void CompleteQueuedChoice()
@@ -198,9 +238,12 @@ namespace MiningSimulator.Ores
         public void ClosePending()
         {
             CancelPickFeedback();
+            SetChestActions(false);
+            if (orbChoice || abilityChoice) draftReveal?.End();
+            pendingAbilityReroll = null;
             PanelAudio(false);
             choiceOpen=false;
-            orbChoice = orbBanishMode = false;
+            orbChoice = orbBanishMode = abilityChoice = false;
             RefreshOrbActions();
             if(coordinator&&coordinator.isActiveAndEnabled&&choicePanel)coordinator.NotifyExternalPanelClosed(choicePanel);
             if(choicePanel)choicePanel.gameObject.SetActive(false);
@@ -220,14 +263,19 @@ namespace MiningSimulator.Ores
                 var statsPanel=FindAnyObjectByType<PlayerStatsPanel>();var anchor=statsPanel?statsPanel.OpenButtonRect:null;if(!anchor)return;
                 queueHud=new GameObject("Queued upgrade cards",typeof(RectTransform)).GetComponent<RectTransform>();queueHud.SetParent(anchor.parent,false);
                 queueHud.anchorMin=anchor.anchorMin;queueHud.anchorMax=anchor.anchorMax;queueHud.pivot=anchor.pivot;queueHud.sizeDelta=new Vector2(150,84);queueHud.anchoredPosition=anchor.anchoredPosition+new Vector2(0,anchor.rect.height+18);
-                statQueueButton=QueueButton("Stat card",0,Hex("B94257"),false);abilityQueueButton=QueueButton("Ability card",78,Hex("277FCA"),true);
+                if (!data.survivorUpgrades) statQueueButton=QueueButton("Stat card",0,Hex("B94257"),false);
+                abilityQueueButton=QueueButton("Ability card",data.survivorUpgrades ? 0 : 78,Hex("277FCA"),true);
             }
             bool showHud = !coordinator || !coordinator.IsMainMenuOpen;
             if (queueHud.gameObject.activeSelf != showHud) queueHud.gameObject.SetActive(showHud);
             int red=PendingStatUpgrades,blue=PendingAbilityUpgrades;if(red==shownStats&&blue==shownAbilities)return;
             shownStats=red;shownAbilities=blue;
-            statQueueButton.gameObject.SetActive(red>0);abilityQueueButton.gameObject.SetActive(blue>0);
-            Label((RectTransform)statQueueButton.transform.Find("CountBadge"),"Count",red.ToString(),0,0,26,26,17,Color.white).alignment=TMPro.TextAlignmentOptions.Center;
+            abilityQueueButton.gameObject.SetActive(blue>0);
+            if (statQueueButton)
+            {
+                statQueueButton.gameObject.SetActive(red>0);
+                Label((RectTransform)statQueueButton.transform.Find("CountBadge"),"Count",red.ToString(),0,0,26,26,17,Color.white).alignment=TMPro.TextAlignmentOptions.Center;
+            }
             Label((RectTransform)abilityQueueButton.transform.Find("CountBadge"),"Count",blue.ToString(),0,0,26,26,17,Color.white).alignment=TMPro.TextAlignmentOptions.Center;
         }
         private Button QueueButton(string name,float x,Color color,bool ability)

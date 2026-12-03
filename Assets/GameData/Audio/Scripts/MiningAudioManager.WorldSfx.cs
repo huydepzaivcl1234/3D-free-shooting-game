@@ -26,6 +26,25 @@ namespace MiningSimulator.Ores
                 RegisterWorldSfxSource(source);
         }
 
+        private void PrewarmWorldSfx()
+        {
+            if (audioData == null) return;
+            worldSfxVoices ??= new AudioSource[audioData.WorldSfxVoiceCount];
+            for (int i = 0; i < worldSfxVoices.Length; i++) GetWorldVoice(i);
+        }
+
+        private AudioSource GetWorldVoice(int index)
+        {
+            var voice = worldSfxVoices[index];
+            if (voice != null) return voice;
+            var channel = new GameObject($"World SFX {index + 1}");
+            channel.transform.SetParent(transform, false);
+            voice = channel.AddComponent<AudioSource>();
+            voice.playOnAwake = false;
+            RegisterWorldSfxSource(voice, 1f);
+            return worldSfxVoices[index] = voice;
+        }
+
         public void PlayWorldSfx(AudioClip clip, Vector3 position, float volumeMultiplier = 1f)
         {
             if (!isActiveAndEnabled || audioData == null || sfxMuted || !EnsureClipLoaded(clip)) return;
@@ -42,15 +61,7 @@ namespace MiningSimulator.Ores
                     break;
                 }
             }
-            var voice = worldSfxVoices[index];
-            if (voice == null)
-            {
-                var channel = new GameObject($"World SFX {index + 1}");
-                channel.transform.SetParent(transform, false);
-                voice = channel.AddComponent<AudioSource>();
-                voice.playOnAwake = false;
-                worldSfxVoices[index] = voice;
-            }
+            var voice = GetWorldVoice(index);
             voice.Stop();
             voice.transform.position = position;
             RegisterWorldSfxSource(voice, 1f);

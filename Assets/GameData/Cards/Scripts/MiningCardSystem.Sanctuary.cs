@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -28,7 +28,7 @@ namespace MiningSimulator.Ores
         void SanctuaryInput()
         {
             if(!choiceOpen||Keyboard.current==null)return;
-            if(Keyboard.current.escapeKey.wasPressedThisFrame){if(!orbChoice)ClosePending();return;}
+            if(Keyboard.current.escapeKey.wasPressedThisFrame){if (IsChestChoice) SkipChest(); else if(!orbChoice)ClosePending();return;}
             if(Keyboard.current.digit1Key.wasPressedThisFrame)PickWithFeedback(0);
             if(Keyboard.current.digit2Key.wasPressedThisFrame)PickWithFeedback(1);
             if(Keyboard.current.digit3Key.wasPressedThisFrame)PickWithFeedback(2);
@@ -36,6 +36,13 @@ namespace MiningSimulator.Ores
         void PickWithFeedback(int index)
         {
             if(!choiceOpen||pickFeedback!=null||index>=offers.Count||index<0)return;
+            if ((orbChoice || abilityChoice) && draftReveal)
+            {
+                if (!draftReveal.CanChoose(index) || TryBanishChestCard(index)) return;
+                panelAudio?.PlayCardPickSfx(offers[index].rarity);
+                if (!ChooseOffer(index)) RefreshPresentation();
+                return;
+            }
             foreach(var choice in choices){var motion=choice?choice.GetComponent<UpgradeChoiceFx>():null;if(motion&&motion.enabled&&motion.IsRevealing)return;}
             pickFeedback=StartCoroutine(ConfirmPick(index));
         }
@@ -52,8 +59,13 @@ namespace MiningSimulator.Ores
             pickFeedback=null;
             if(choiceOpen&&!ChooseOffer(index))RefreshPresentation();
         }
-        void RevealOffers()
+        void RevealOffers(bool fromChest = false)
         {
+            if ((orbChoice || abilityChoice) && draftReveal)
+            {
+                draftReveal.Begin(offers, fromChest);
+                return;
+            }
             for(int i=0;i<Mathf.Min(3,choices.Length);i++)if(choices[i]&&choices[i].gameObject.activeInHierarchy){var fx=choices[i].GetComponent<UpgradeChoiceFx>();if(fx&&fx.enabled)fx.PlayReveal(.10f+i*.08f);}
         }
         void CancelPickFeedback(){if(pickFeedback!=null)StopCoroutine(pickFeedback);pickFeedback=null;}

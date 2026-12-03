@@ -606,6 +606,7 @@ namespace MiningSimulator.Ores
             using var sample = MonsterUpdate.Auto();
             if (RuneStation.PlayerUsesRuneTime) return;
             if (health.Health <= 0f || IsDespawning) return;
+            if (health.CombatStunned) { if (animator) animator.speed = 0f; return; }
             if (IsOvertimeGhost)
             {
                 TickGhostFlight(Time.deltaTime);

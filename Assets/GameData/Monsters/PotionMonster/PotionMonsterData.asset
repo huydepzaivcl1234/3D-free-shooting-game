@@ -153,12 +153,12 @@ MonoBehaviour:
   healingRange: 10
   healingFlat: 10
   healingMaxHealthPercent: 5
-  redFlatDamage: 1
-  redPlayerMaxHealthPercent: 1
+  redFlatDamage: 0.5
+  redPlayerMaxHealthPercent: 0.25
   burnDuration: 5
-  abilityPower: 2
+  abilityPower: 1
   abilityPowerPerLevel: 1
-  yellowFlatDamage: 5
+  yellowFlatDamage: 3
   yellowAbilityPowerPercent: 5
   attackSpeedSlowPercent: 25
   slowDuration: 5

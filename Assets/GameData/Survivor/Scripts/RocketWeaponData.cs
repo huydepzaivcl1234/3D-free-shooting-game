@@ -12,6 +12,7 @@ namespace GameData.Player.Script
         [Min(.1f)] public float interval = 2.2f;
         [Min(.1f)] public float speed = 17f, launchSpeed = 10f, turnRate = 7.5f;
         [Min(.01f)] public float boostSeconds = .18f, staggerSeconds = .05f;
+        [Min(.1f)] public float baseScanRadius = 13f;
         [Min(.25f)] public float lifetime = 2.8f;
         [Min(.01f)] public float impactRadius = .16f, blastRadius = 2.4f;
         [Min(0f)] public float knockback = 1.4f;

@@ -37,7 +37,9 @@ namespace GameData.Player.Script
                 float radius = stats && stats.CoreData && stats.CoreData.aura
                     ? (stats.CoreData.aura.radius + stats.UpgradeBonus(SurvivorUpgradeId.AuraSize)) * stats.WeaponSizeMultiplier
                     : Mathf.Max(0, Settings.uncommon.aura.radius.At(Level(SurvivorUpgradeId.Aura)));
-                return combat ? combat.WeaponReach(radius) : radius;
+                if (!combat) return radius;
+                return stats && stats.CoreData && stats.CoreData.aura
+                    ? radius * combat.AttackRangeMultiplier : combat.WeaponReach(radius);
             }
         }
         private int Level(SurvivorUpgradeId id)=>stats?stats.UpgradeLevel(id):0;
@@ -49,7 +51,13 @@ namespace GameData.Player.Script
 
         private static float RepeatedAbilityDamage(float damage, int level) => damage * .1f + 10f * (level - 1);
 
-        private void Awake(){stats=GetComponent<PlayerStats>();health=GetComponent<CharacterHealth>();combat=GetComponent<SurvivorAutoCombat>();}
+        private void Awake()
+        {
+            stats = GetComponent<PlayerStats>();
+            health = GetComponent<CharacterHealth>();
+            combat = GetComponent<SurvivorAutoCombat>();
+            if (stats && stats.CoreData && stats.CoreData.aura) InitializeAuraRing();
+        }
         private void OnEnable(){CharacterHealth.AnyDamaged+=OnDamage;HordeDataWorld.HostileDamaged+=OnNativeDamage;CharacterHealth.AnyDied+=OnDeath;}
         private void Start(){ResetLife();if(health&&health.HealthBar&&!GetComponent<PlayerShieldBar>())gameObject.AddComponent<PlayerShieldBar>();}
         public void ResetLife(){ResetSword();ResetCube();ResetBomb();shieldLevel=Level(SurvivorUpgradeId.Shield);shield=MaxShield;shieldDelay=lifeTimer=auraTimer=invulnTimer=invulnerable=recoveryCooldown=recoveryRemaining=0;incomingHits=orbHits=orbBurstsPending=0;attackers.Clear();}
@@ -103,13 +111,15 @@ namespace GameData.Player.Script
                     var point = transform.position;
                     Targets(scratch, point, radius, true);
                     foreach (var target in scratch)
-                        if (target && target.IsTargetable) target.DealPeriodicDamage(damage, CombatDamageType.Magic, gameObject);
+                        if (target && target.IsTargetable) target.DealPeriodicDamage(damage, CombatDamageType.Magic, gameObject, weaponHit: weapon);
                     var native = NativeHordeRuntime.ActiveRun;
                     if (native) native.DamageArea(point, radius, damage, CombatDamageType.Magic, gameObject,
-                        planar: true, rollCrit: true);
+                        planar: true, rollCrit: true, weaponHit: weapon);
                 }
             }
-            SurvivorLoopVfx.Set(ref auraEffect, visual, transform, level > 0, radius / Mathf.Max(.01f, visual.referenceRadius));
+            bool showPrefab = level > 0 && (!weapon || auraRing == null) && visual != null;
+            SurvivorLoopVfx.Set(ref auraEffect, visual, transform, showPrefab,
+                visual != null ? radius / Mathf.Max(.01f, visual.referenceRadius) : 1f);
         }
 
         public float ReceiveHit(float amount,GameObject source)
@@ -255,6 +265,6 @@ namespace GameData.Player.Script
 
         private static void Targets(List<CharacterHealth> list, Vector3 point, float range, bool planar = false) =>
             SurvivorTargetQuery.Collect(list, point, range, planar);
-        private void OnDestroy(){DestroySword();DestroyCube();DestroyBomb();if(auraEffect)Destroy(auraEffect);if(shieldEffect)Destroy(shieldEffect);}
+        private void OnDestroy(){DisposeAuraRing();DestroySword();DestroyCube();DestroyBomb();if(auraEffect)Destroy(auraEffect);if(shieldEffect)Destroy(shieldEffect);}
     }
 }

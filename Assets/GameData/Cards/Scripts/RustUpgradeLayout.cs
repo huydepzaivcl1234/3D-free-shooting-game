@@ -2,6 +2,7 @@ using GameData.Player.Script;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using Unity.VectorGraphics;
 
 namespace MiningSimulator.Ores
@@ -106,27 +107,44 @@ namespace MiningSimulator.Ores
 
         private void BuildOwned(UpgradePanelView view)
         {
-            Raised(design, "Your build", 48, 192, 341, 512, C(0x1C1714), C(0x57493D), 4);
-            Raised(design, "Level badge", 65, 209, 39, 34, ButtonFill, ButtonEdge, 3);
-            view.playerLevel = Label(design, "Player level", "", 65, 209, 39, 34, 20, Ink, TextAlignmentOptions.Center, bold:true);
-            Localize(Label(design, "Build title", "YOUR BUILD", 116, 208, 230, 24, 18, Ink, heading:true), "DRAFT_BUILD_TITLE");
-            Localize(Label(design, "Combat mode", "SURVIVOR / AUTOMATIC ATTACKS", 116, 232, 245, 16, 11, Muted, bold:true), "DRAFT_COMBAT_MODE");
-            Flat(design, "Stats divider", 67, 263, 303, 1, Line);
-            Localize(Label(design, "Current stats", "CURRENT STATS", 67, 278, 220, 20, 13, Muted, bold:true), "DRAFT_CURRENT_STATS");
-            view.damage = Stat("Damage", "DRAFT_BUILD_DAMAGE", 309);
-            view.attackSpeed = Stat("Attack speed", "DRAFT_BUILD_ATTACK_SPEED", 340);
-            view.attackRange = Stat("Attack range", "DRAFT_BUILD_ATTACK_RANGE", 371);
-            view.projectileSpeed = Stat("Projectile speed", "DRAFT_BUILD_PROJECTILE_SPEED", 402);
-            Flat(design, "Owned divider", 67, 450, 303, 1, Line);
-            Localize(Label(design, "Owned cards", "OWNED CARDS", 67, 473, 190, 25, 17, Ink, heading:true), "DRAFT_OWNED_CARDS");
-            view.ownedCount = Label(design, "Owned count", "", 284, 475, 81, 20, 12, Muted, TextAlignmentOptions.MidlineRight, bold:true);
-            var scroll = Rect(design, "Owned scroll", 66, 503, 302, 174).gameObject.AddComponent<ScrollRect>();
-            Flat(scroll.transform, "Scroll target", 0, 0, 302, 174, Color.clear).raycastTarget = true;
-            scroll.horizontal = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 42;
-            scroll.viewport = Rect(scroll.transform, "Viewport", 0, 0, 302, 174);
-            scroll.viewport.gameObject.AddComponent<RectMask2D>();
+            var sidebar = Rect(design, "Run summary", 1000, 0, 0, 0);
+            Raised(sidebar, "Run summary frame", 48, 192, 341, 512, Card, ButtonEdge, 4);
+            Raised(sidebar, "Level badge", 65, 209, 39, 34, ButtonFill, ButtonEdge, 3);
+            view.playerLevel = Label(sidebar, "Player level", "", 65, 209, 39, 34, 20, Ink, TextAlignmentOptions.Center, bold:true);
+            Localize(Label(sidebar, "Current stats", "CURRENT STATS", 116, 211, 205, 32, 22, Ink, heading:true), "DRAFT_CURRENT_STATS");
+            Flat(sidebar, "Stats divider", 67, 251, 303, 1, Line);
+            var stats = SummaryScroll(sidebar, "Stats", 66, 263, 302, 288);
+            stats.content = Rect(stats.viewport, "Stat rows", 0, 0, 302, 0);
+            statsValues = new TMP_Text[22];
+            int index = 0;
+            Stat("Health", "PLAYER_STATS_HEALTH");
+            Stat("HP regeneration", "PLAYER_STATS_REGEN_SPEED");
+            Stat("Armor", "PLAYER_STATS_ARMOR");
+            Stat("Magic resistance", "PLAYER_STATS_MAGIC_RESISTANCE");
+            Stat("Evasion", "DRAFT_TOTAL_EVASION");
+            Stat("Life steal", "DRAFT_STAT_BlessLifeSteal");
+            Stat("Damage", "DRAFT_BUILD_DAMAGE");
+            Stat("Attack speed", "DRAFT_BUILD_ATTACK_SPEED");
+            Stat("Critical chance", "DRAFT_STAT_BlessPrecision");
+            Stat("Critical damage", "DRAFT_STAT_BlessCrit");
+            Stat("Attack range", "DRAFT_BUILD_ATTACK_RANGE");
+            Stat("Projectile speed", "DRAFT_BUILD_PROJECTILE_SPEED");
+            Stat("Bonus projectiles", "DRAFT_TOTAL_BONUS_PROJECTILES");
+            Stat("Weapon size", "DRAFT_TOTAL_WEAPON_SIZE");
+            Stat("Movement speed", "PLAYER_STATS_MOVEMENT_SPEED");
+            Stat("Extra jumps", "DRAFT_TOTAL_JUMPS");
+            Stat("Luck", "DRAFT_STAT_BlessLuck");
+            Stat("Difficulty", "DRAFT_TOTAL_DIFFICULTY");
+            Stat("Pickup range", "DRAFT_TOTAL_PICKUP");
+            Stat("XP gain", "DRAFT_TOTAL_XP");
+            Stat("Gold gain", "DRAFT_TOTAL_GOLD");
+            Stat("Stamina", "PLAYER_STATS_STAMINA");
+            stats.content.sizeDelta = new Vector2(302f, index * 18f);
+
+            Flat(sidebar, "Inventory divider", 67, 557, 303, 1, Line);
+            Localize(Label(sidebar, "Owned cards", "OWNED CARDS", 67, 565, 190, 25, 17, Ink, heading:true), "DRAFT_OWNED_CARDS");
+            view.ownedCount = Label(sidebar, "Owned count", "", 284, 567, 81, 20, 12, Muted, TextAlignmentOptions.MidlineRight, bold:true);
+            var scroll = SummaryScroll(sidebar, "Owned scroll", 66, 596, 302, 91);
             view.ownedContent = Rect(scroll.viewport, "Owned list", 0, 0, 302, 0);
             scroll.content = view.ownedContent;
             var group = view.ownedContent.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -141,9 +159,130 @@ namespace MiningSimulator.Ores
             Flat(row, "Icon slot", 0, 3, 32, 32, Well);
             Icons(row, 2, 5, 28, out _, out _);
             Label(row, "Name", "", 44, 0, 171, 38, 17, Ink);
-            Label(row, "Level", "", 216, 0, 84, 38, 14, Muted, TextAlignmentOptions.MidlineRight);
+            Label(row, "Level", "", 216, 0, 84, 38, 14, Muted, TextAlignmentOptions.MidlineRight, bold:true);
             Flat(row, "Divider", 44, 38, 256, 1, Line);
             row.gameObject.SetActive(false);
+
+            chaosIcon = Flat(sidebar, "Chaos Bless history", 333, 208, 35, 35, Color.white);
+            chaosIcon.preserveAspect = true;
+            chaosIcon.raycastTarget = true;
+            var trigger = chaosIcon.gameObject.AddComponent<EventTrigger>();
+            BindHover(trigger, EventTriggerType.PointerEnter, true);
+            BindHover(trigger, EventTriggerType.PointerExit, false);
+            chaosTooltip = Rect(design, "Chaos Stat History", 758, 250, 611, 60);
+            chaosTooltipBackground = Surface(chaosTooltip, "Background", 0, 0, 611, 60, Back, ButtonEdge, ButtonEdge, 4, 2).rectTransform;
+            Localize(Label(chaosTooltip, "Heading", "Chaos Bless", 14, 8, 578, 24, 20, Ink, heading:true), "CHAOS_HISTORY_TITLE");
+            chaosEmpty = Localize(Label(chaosTooltip, "Empty", "No Chaos rolls recorded yet", 14, 36, 578, 22, 15, Muted), "CHAOS_HISTORY_EMPTY");
+            chaosRows = new TMP_Text[ChaosBlessing.Pool.Length];
+            for (int i = 0; i < chaosRows.Length; i++)
+                chaosRows[i] = Label(chaosTooltip, "Roll", "", 14, 36, 284, 22, 15, Ink);
+            chaosTooltip.gameObject.SetActive(false);
+            chaosIcon.gameObject.SetActive(false);
+
+            void Stat(string name, string key)
+            {
+                var rowRoot = Rect(stats.content, name, 0, index * 18f, 302, 18);
+                Localize(Label(rowRoot, "Name", name, 3, 0, 191, 18, 14, Muted), key);
+                statsValues[index++] = Label(rowRoot, "Value", "", 188, 0, 109, 18, 14, Ink, TextAlignmentOptions.MidlineRight);
+            }
+        }
+
+        private static ScrollRect SummaryScroll(RectTransform parent, string name, float x, float y, float width, float height)
+        {
+            var root = Rect(parent, name, x, y, width, height);
+            Flat(root, "Scroll target", 0, 0, width, height, Color.clear).raycastTarget = true;
+            var scroll = root.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 27f;
+            scroll.viewport = Rect(root, "Viewport", 0, 0, width, height);
+            scroll.viewport.gameObject.AddComponent<RectMask2D>();
+            var track = Flat(root, "Scrollbar track", width + 3f, 0, 5f, height, Line);
+            var handle = Flat(track.transform, "Scrollbar handle", 0, 0, 5f, height, ButtonEdge);
+            Stretch(handle.rectTransform);
+            track.raycastTarget = true;
+            handle.raycastTarget = true;
+            var scrollbar = track.gameObject.AddComponent<Scrollbar>();
+            scrollbar.targetGraphic = handle;
+            scrollbar.handleRect = handle.rectTransform;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scroll.verticalScrollbar = scrollbar;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            return scroll;
+        }
+
+        private TMP_Text[] statsValues, chaosRows;
+        private TMP_Text chaosEmpty;
+        private Image chaosIcon;
+        private RectTransform chaosTooltip, chaosTooltipBackground;
+
+        private void BindHover(EventTrigger trigger, EventTriggerType type, bool show)
+        {
+            var entry = new EventTrigger.Entry { eventID = type };
+            entry.callback.AddListener(_ =>
+            {
+                chaosTooltip.gameObject.SetActive(show);
+                if (show)
+                {
+                    chaosTooltip.SetAsLastSibling();
+                }
+            });
+            trigger.triggers.Add(entry);
+        }
+
+        internal void RefreshRunSummary(PlayerStats stats, CharacterHealth health, SurvivorAutoCombat combat)
+        {
+            if (statsValues == null || !stats) return;
+            const string number = "{0:0.00}";
+            const string percent = "{0:0.0}%";
+            int row = 0;
+            statsValues[row++].SetText("{0:0.0} / {1:0.0}", health ? health.Health : stats.MaxHealth, stats.MaxHealth);
+            float regen = health ? health.EffectiveRegenAmount : stats.RegenAmount;
+            float interval = health ? health.RegenInterval : stats.RegenInterval;
+            statsValues[row++].SetText("{0:0.00} HP/s", regen / Mathf.Max(.01f, interval));
+            statsValues[row++].SetText(number, health ? health.Armor : stats.Armor);
+            statsValues[row++].SetText(number, health ? health.MagicResistance : stats.MagicResistance);
+            statsValues[row++].SetText(percent, stats.EvasionChance * 100f);
+            statsValues[row++].SetText(percent, stats.LifeStealChance * 100f);
+            statsValues[row++].SetText(number, (combat ? combat.EffectiveDamage : stats.Damage) * stats.BlessDamageMultiplier);
+            statsValues[row++].SetText("{0:0.00} /s", combat ? combat.ShotsPerSecond : stats.AttackSpeed);
+            statsValues[row++].SetText(percent, stats.CriticalChance * 100f);
+            statsValues[row++].SetText(percent, stats.CriticalMultiplier * 100f);
+            statsValues[row++].SetText("{0:0.0} m", combat ? combat.AttackRange : 0f);
+            statsValues[row++].SetText("{0:0.0} m/s", combat ? combat.ProjectileSpeed : 0f);
+            statsValues[row++].SetText("+{0:0}", stats.BonusProjectileCount);
+            statsValues[row++].SetText(percent, stats.WeaponSizeMultiplier * 100f);
+            statsValues[row++].SetText("{0:0.0} m/s", stats.WalkSpeed);
+            statsValues[row++].SetText("+{0:0}", stats.ExtraJumps);
+            statsValues[row++].SetText("+{0:0.0}%", stats.LuckBonus * 100f);
+            statsValues[row++].SetText("+{0:0.0}%", stats.CurseBonus * 100f);
+            statsValues[row++].SetText(percent, stats.PickupRangeMultiplier * 100f);
+            statsValues[row++].SetText(percent, 100f + stats.UpgradeBonus(SurvivorUpgradeId.ChaosXpGain));
+            statsValues[row++].SetText(percent, stats.GoldGainMultiplier * 100f);
+            var stamina = stats.GetComponent<AnimationRunMana>();
+            if (stamina && stats.CoreData) statsValues[row].SetText("{0:0} / {1:0}", stamina.CurrentMana, stats.CoreData.maxStamina);
+            else statsValues[row].SetText("—");
+
+            var blessing = stats.FindBlessing(SurvivorUpgradeId.BlessChaos);
+            bool equipped = blessing && stats.UpgradeLevel(SurvivorUpgradeId.BlessChaos) > 0;
+            chaosTooltip.gameObject.SetActive(false);
+            chaosIcon.gameObject.SetActive(equipped);
+            if (!equipped) return;
+            chaosIcon.sprite = blessing.icon;
+            int visible = 0;
+            for (int i = 0; i < chaosRows.Length; i++)
+            {
+                float total = stats.ChaosTotal(i);
+                var label = chaosRows[i];
+                label.gameObject.SetActive(total > 0f);
+                if (total <= 0f) continue;
+                var stat = ChaosBlessing.Pool[i];
+                label.SetText(MiningLocalization.TextKey(stat.Key, stat.Fallback), total);
+                label.rectTransform.anchoredPosition = new Vector2(14f + 293f * (visible % 2), -36f - 22f * (visible / 2));
+                visible++;
+            }
+            chaosEmpty.gameObject.SetActive(visible == 0);
+            chaosTooltipBackground.sizeDelta = new Vector2(611f, 46f + 22f * Mathf.Max(1, (visible + 1) / 2));
         }
 
         private static TMP_Text Localize(TMP_Text label, string key)
@@ -153,15 +292,9 @@ namespace MiningSimulator.Ores
             return label;
         }
 
-        private TMP_Text Stat(string name, string key, float y)
-        {
-            Localize(Label(design, name, name, 69, y, 190, 25, 16, Muted), key);
-            return Label(design, name + " value", "", 247, y, 117, 25, 17, Ink, TextAlignmentOptions.MidlineRight, bold:true);
-        }
-
         private UpgradeCardView BuildCard(RectTransform parent, int index)
         {
-            const float x = 414, y = 192, width = 312, height = 512;
+            const float x = 50, y = 192, width = 312, height = 512;
             var root = Rect(parent, "Offer " + (index + 1), x + index * 329, y, width, height);
             root.pivot = new Vector2(.5f, .5f);
             root.anchoredPosition = new Vector2(x + index * 329 + width * .5f, -y - height * .5f);

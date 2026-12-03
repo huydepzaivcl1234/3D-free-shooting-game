@@ -63,7 +63,7 @@ public sealed class MonsterLootSettingsEditor : Editor
         root.TrackPropertyValue(serializedObject.FindProperty("dropMode"),_=>Refresh());
         root.TrackPropertyValue(serializedObject.FindProperty("rewardMode"),_=>Refresh());
         root.TrackPropertyValue(serializedObject.FindProperty("shared"),_=>Refresh());
-        root.Add(new HelpBox("Card chance = chance of one card. Ability Card Share divides successful cards into blue abilities vs red stat cards. Every item entry rolls independently. Gold level growth is applied once; boss multipliers are applied once.",HelpBoxMessageType.Info));
+        root.Add(new HelpBox("Survivor ability drop chance = Card Chance multiplied by Ability Card Share. Every item entry rolls independently. Gold level growth is applied once; boss multipliers are applied once.",HelpBoxMessageType.Info));
         Refresh();return root;
     }
     [MenuItem("Survivor/Game Data/Monster Loot and Rewards")]

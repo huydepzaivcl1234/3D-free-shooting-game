@@ -38,7 +38,7 @@ namespace GameData.Player.Script
             new(SurvivorUpgradeId.BlessSpeed, 15f, "CHAOS_STAT_MOVE_SPEED", "+{0:0.0}% Movement Speed"),
             new(SurvivorUpgradeId.ChaosJumps, 1f, "CHAOS_STAT_JUMPS", "+{0:0} Extra Jumps"),
             new(SurvivorUpgradeId.BlessLuck, 7f, "CHAOS_STAT_LUCK", "+{0:0.0}% Luck"),
-            new(SurvivorUpgradeId.BlessCurse, 3.5f, "CHAOS_STAT_CURSE", "+{0:0.0}% Curse"),
+            new(SurvivorUpgradeId.BlessCurse, 3.5f, "CHAOS_STAT_CURSE", "+{0:0.0}% Difficulty"),
             new(SurvivorUpgradeId.ChaosPickupRange, 10f, "CHAOS_STAT_PICKUP", "+{0:0.0}% Pickup Range"),
             new(SurvivorUpgradeId.ChaosXpGain, 8f, "CHAOS_STAT_XP", "+{0:0.0}% XP Gain"),
             new(SurvivorUpgradeId.ChaosGoldGain, 8f, "CHAOS_STAT_GOLD", "+{0:0.0}% Gold Gain")

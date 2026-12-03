@@ -29,11 +29,11 @@ MonoBehaviour:
     trackingEndFraction: 0.85
     chaseTurnSpeed: 720
     animationBlendSeconds: 0.08
-    moveSpeed: 3
+    moveSpeed: 2
     detectionRange: 6
     attackRange: 1.3
     attackArc: 60
-    damage: 0.5
+    damage: 0.05
     knockbackSpeed: 0
     knockbackLift: 0
     attackCooldown: 0.75

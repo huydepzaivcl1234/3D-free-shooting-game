@@ -10,7 +10,9 @@ namespace MiningSimulator.Ores
         [SerializeField, Min(.05f)] private float contactInvulnerabilitySeconds = .30f;
         [SerializeField, Min(.05f)] private float contactHurtRadius = .45f;
         [SerializeField, Min(0f)] private float contactDamageGrowthPerMinute = .03f;
-        private double contactInvulnerableUntil, fallRecoveryGraceUntil;
+        private double contactInvulnerableUntil, fallRecoveryGraceUntil, combatStunnedUntil;
+        internal bool CombatStunned => Time.timeAsDouble < combatStunnedUntil;
+        internal void StunCombat(float seconds) => combatStunnedUntil = System.Math.Max(combatStunnedUntil, Time.timeAsDouble + seconds);
         internal void GrantFallRecoveryGrace() => fallRecoveryGraceUntil = Time.timeAsDouble + .5;
         private float contactFlashRemaining;
         private TopDownSurvivor contactCamera;

@@ -25,6 +25,12 @@ namespace MiningSimulator.Ores
         private readonly List<GodShrineState> godShrines = new();
         public GodBossController ActiveGodBoss => godBoss;
         internal int TotalShrines => godShrines.Count;
+
+        internal Transform ShrineMarker(int index)
+        {
+            var instance = godShrines[index].instance;
+            return instance && instance.activeInHierarchy ? instance.transform : null;
+        }
         internal int UsedShrines
         {
             get
@@ -128,7 +134,7 @@ namespace MiningSimulator.Ores
 
         private bool TrySummonGod(GodShrineState shrine)
         {
-            if (HordeOnly || shrine == null || shrine.used || godBoss) return false;
+            if (HordeOnly || shrine == null || shrine.used || godBoss || LivingCountOnField() >= LivingMonsterLimit) return false;
 
             var motor = godBossData.prefab.GetComponent<CharacterController>();
             if (!motor) return false;

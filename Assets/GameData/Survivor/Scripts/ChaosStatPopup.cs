@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using MiningSimulator.Ores;
 using TMPro;
 using UnityEngine;
@@ -7,14 +8,14 @@ namespace GameData.Player.Script
 {
     internal sealed class ChaosStatPopup : MonoBehaviour
     {
-        private const int Capacity = 8;
+        private const int Capacity = 8, PendingCapacity = 32;
         private const float Lifetime = 1.6f, Stagger = .25f;
         private static readonly Vector2 StartPosition = new(72f, 54f);
         private readonly TextMeshProUGUI[] labels = new TextMeshProUGUI[Capacity];
         private readonly Entry[] entries = new Entry[Capacity];
         private readonly string[] formats = new string[ChaosBlessing.Pool.Length];
-        private MiningCardSystem draft;
-        private UiPanelCoordinator coordinator;
+        private readonly Queue<Entry> pending = new(PendingCapacity);
+        private PlayerStats player;
         private int head, count;
         private float clock, nextStart;
 
@@ -25,15 +26,14 @@ namespace GameData.Player.Script
             internal float begin;
         }
 
-        internal void Initialize(MiningCardSystem owner, UiPanelCoordinator ui, TMP_FontAsset font)
+        internal void Initialize(PlayerStats owner, TMP_FontAsset font)
         {
-            draft = owner;
-            coordinator = ui;
+            player = owner;
             var root = new GameObject("Chaos Bless Notifications", typeof(Canvas), typeof(CanvasScaler));
             root.transform.SetParent(transform, false);
             var canvas = root.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 55;
+            canvas.sortingOrder = 2000;
             var scaler = root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -57,6 +57,7 @@ namespace GameData.Player.Script
             }
             RefreshFormats();
             MiningLocalization.LanguageChanged += RefreshFormats;
+            player.ChaosStatRolled += OnStatRolled;
         }
 
         private void RefreshFormats()
@@ -85,25 +86,20 @@ namespace GameData.Player.Script
             }
         }
 
-        internal void Enqueue(ChaosBlessing.Roll roll, Color tint)
+        private void OnStatRolled(ChaosBlessing.Roll roll, int rarity)
         {
-            if (count == Capacity) RemoveOldest();
-            int slot = (head + count++) % Capacity;
-            entries[slot] = new Entry { roll = roll, tint = tint, begin = -1f };
+            if (pending.Count == PendingCapacity) pending.Dequeue();
+            pending.Enqueue(new Entry { roll = roll, tint = DraftRarity.Color(rarity), begin = -1f });
         }
 
         private void LateUpdate()
         {
-            if (count == 0 || !draft) return;
-            if (draft.IsChoosing || Time.timeScale <= 0f || (coordinator && coordinator.BlocksGameplay))
-            {
-                for (int i = 0; i < count; i++) labels[(head + i) % Capacity].canvasRenderer.SetAlpha(0f);
-                return;
-            }
-
-            clock += Time.deltaTime;
+            if (count == 0 && pending.Count == 0) return;
+            clock += Time.unscaledDeltaTime;
             while (count > 0 && entries[head].begin >= 0f && clock - entries[head].begin >= Lifetime)
                 RemoveOldest();
+            while (count < Capacity && pending.TryDequeue(out var next))
+                entries[(head + count++) % Capacity] = next;
 
             for (int i = 0; i < count; i++)
             {
@@ -119,7 +115,7 @@ namespace GameData.Player.Script
 
                 float age = clock - entry.begin;
                 var label = labels[slot];
-                label.rectTransform.anchoredPosition = StartPosition + Vector2.up * (age * 132f);
+                label.rectTransform.anchoredPosition = StartPosition + Vector2.up * (age * 156f);
                 label.canvasRenderer.SetAlpha(Mathf.Clamp01((Lifetime - age) / .55f));
             }
         }
@@ -138,6 +134,10 @@ namespace GameData.Player.Script
             count--;
         }
 
-        private void OnDestroy() => MiningLocalization.LanguageChanged -= RefreshFormats;
+        private void OnDestroy()
+        {
+            MiningLocalization.LanguageChanged -= RefreshFormats;
+            if (player) player.ChaosStatRolled -= OnStatRolled;
+        }
     }
 }

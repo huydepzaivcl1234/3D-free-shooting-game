@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -85,20 +86,22 @@ namespace MiningSimulator.Ores
             if(slot.vectorIcon){slot.vectorIcon.gameObject.SetActive(vector);slot.vectorIcon.sprite=vector?icon:null;}
             if(slot.rasterIcon){slot.rasterIcon.gameObject.SetActive(!vector&&icon);slot.rasterIcon.sprite=vector?null:icon;}
         }
-        public void SetOwned(string[] names,int[] levels,Sprite[] icons)
+        public void SetOwned(IReadOnlyList<string> names, IReadOnlyList<int> levels, IReadOnlyList<Sprite> icons)
         {
-            Text(ownedCount,names.Length.ToString());
-            if(ownedEmpty)ownedEmpty.gameObject.SetActive(names.Length==0);
+            if (ownedCount) ownedCount.SetText("{0}", names.Count);
+            if(ownedEmpty)ownedEmpty.gameObject.SetActive(names.Count==0);
             if(!ownedContent||!ownedRowTemplate)return;
             // Keep the authored template separate from the generated entries.
 
             foreach(Transform child in ownedContent){if(child==ownedRowTemplate||child==ownedEmpty?.transform)continue;child.gameObject.SetActive(false);}
-            for(int i=0;i<names.Length;i++){
+            string levelFormat = MiningLocalization.TextKey("ENERGY_ORB_HUD_LEVEL", "LV. {0}");
+            for(int i=0;i<names.Count;i++){
                 string key="Entry "+i;var row=ownedContent.Find(key) as RectTransform;
                 if(!row){row=Instantiate(ownedRowTemplate,ownedContent);row.name=key;}
                 row.gameObject.SetActive(true);row.SetAsLastSibling();
                 Text(row.Find("Name")?.GetComponent<TMP_Text>(),names[i]);
-                Text(row.Find("Level")?.GetComponent<TMP_Text>(),levels[i]+" / 99");
+                var levelLabel = row.Find("Level")?.GetComponent<TMP_Text>();
+                if (levelLabel) levelLabel.SetText(levelFormat, levels[i]);
                 var svg=row.Find("Vector icon")?.GetComponent<SVGImage>();var raster=row.Find("Raster icon")?.GetComponent<Image>();var icon=icons[i];bool vector=icon&&icon.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
                 if(svg){svg.sprite=vector?icon:null;svg.gameObject.SetActive(vector);}if(raster){raster.sprite=vector?null:icon;raster.gameObject.SetActive(!vector&&icon);}
             }

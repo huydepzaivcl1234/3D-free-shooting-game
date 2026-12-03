@@ -48,6 +48,12 @@ namespace MiningSimulator.Ores
         public HordeSpeciesData Species => enemies?.Species;
         internal HordeDataWorld Enemies => enemies;
         internal float RocketGround(Vector3 point) => environment.Ground(point);
+        internal Vector3 ClampRobotPosition(Vector3 point)
+        {
+            point.x = Mathf.Clamp(point.x, terrain.PlayableMinXZ.x, terrain.PlayableMaxXZ.x);
+            point.z = Mathf.Clamp(point.z, terrain.PlayableMinXZ.y, terrain.PlayableMaxXZ.y);
+            return point;
+        }
 
         internal void Begin(HordeSpeciesData species, TerrainGenerator map, MonsterSpawnZone zone, CharacterHealth actor,
             int enemyCapacity = DefaultCapacity, HordeSpeciesData[] roster = null)
@@ -115,6 +121,8 @@ namespace MiningSimulator.Ores
 
         internal void ResetEncounter()
         {
+            var robot = OrbitalRobotSummon.Active;
+            if (robot) robot.ResetEncounter();
             ClearAllHordeEnemies();
             projectiles?.Clear();
             nextRecycle = 0f;
@@ -171,7 +179,7 @@ namespace MiningSimulator.Ores
         }
 
         internal void DamageArea(Vector3 center, float radius, float amount, CombatDamageType type, GameObject source,
-            bool planar = false, bool rollCrit = false, bool abilityProc = false, float targetMaxHealthFraction = 0f)
+            bool planar = false, bool rollCrit = false, bool abilityProc = false, float targetMaxHealthFraction = 0f, bool weaponHit = false)
         {
             if (enemies == null) return;
             enemies.QuerySphere(center, radius, areaTargets, planar);
@@ -184,7 +192,7 @@ namespace MiningSimulator.Ores
                 int index = enemies.Resolve(handle);
                 if (index < 0) continue;
                 float damage = amount + targetMaxHealthFraction * enemies.maxHPs[index];
-                enemies.Damage(handle, CombatCritical.Scale(damage, multiplier, tier), type, source, float3.zero, tier, abilityProc);
+                enemies.Damage(handle, CombatCritical.Scale(damage, multiplier, tier), type, source, float3.zero, tier, abilityProc, weaponHit);
             }
             areaTargets.Clear();
         }
@@ -241,8 +249,11 @@ namespace MiningSimulator.Ores
             bool liveCombat = !IsBenchmark && owner && !owner.IsRestoringWorld;
             if (liveCombat && player && player.IsTargetable)
                 enemies.ApplyPlayerContact(player, owner.SpawnElapsedSeconds);
+            var robot = OrbitalRobotSummon.Active;
+            bool taunt = liveCombat && robot && robot.IsFighting;
             enemies.Step(dt, environment, player, goal, liveCombat,
-                owner ? owner.AllyTuning.allySearchRange : 0f, owner ? owner.AllyTuning.enemyAggroRange : 0f, projectiles);
+                owner ? owner.AllyTuning.allySearchRange : 0f, owner ? owner.AllyTuning.enemyAggroRange : 0f, projectiles,
+                taunt ? robot.Position : default, taunt ? robot.HurtRadius : 0f, taunt ? robot.AggroRadius : 0f);
             projectiles.Step(dt, enemies, environment);
             projectiles.StepThrows(dt, enemies, player);
             if (IsBenchmark)

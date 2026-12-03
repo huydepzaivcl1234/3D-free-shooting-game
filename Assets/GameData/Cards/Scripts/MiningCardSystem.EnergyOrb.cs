@@ -12,7 +12,17 @@ namespace MiningSimulator.Ores
         private readonly SurvivorUpgradeId[] orbCandidates = new SurvivorUpgradeId[15];
         private bool orbChoice, orbBanishMode, orbHiddenClose, orbHiddenLater;
         private RectTransform orbActions;
-        private ChaosStatPopup chaosPopup;
+        private DraftRevealAnimator draftReveal;
+
+        private void InitializeDraftReveal()
+        {
+            if (draftReveal || !panelView || !panelView.cardsRoot) return;
+            var animator = GetComponent<DraftRevealAnimator>();
+            if (!animator) animator = gameObject.AddComponent<DraftRevealAnimator>();
+            if (animator.Initialize(this, panelView)) draftReveal = animator;
+        }
+
+        internal void PlayDraftHover() => panelAudio?.PlayCardHoverSfx();
         private Button orbReroll, orbBanish;
         private TMP_Text orbRerollText, orbBanishText, orbSkipText;
         private EnergyOrbWeaponData OrbWeapon => player && player.CoreData ? player.CoreData.energyOrb : null;
@@ -22,8 +32,21 @@ namespace MiningSimulator.Ores
         {
             if (!OrbWeapon || player.PendingOrbDrafts <= 0 || !CanCollect ||
                 !data || data.tiers == null || data.tiers.Length == 0 || !choicePanel) return;
+            InitializeDraftReveal();
+            RollOrbDraft();
+            if (orbOffers.Count == 0)
+            {
+                player.ResolveOrbDraft(default, false, false);
+                return;
+            }
             orbChoice = true;
-            if (!BeginChoice(data.tiers[0])) { orbChoice = false; return; }
+            draftReveal?.SuspendLegacy();
+            if (!BeginChoice(data.tiers[0]))
+            {
+                draftReveal?.End();
+                orbChoice = false;
+                return;
+            }
             RevealOffers();
         }
 
@@ -39,11 +62,7 @@ namespace MiningSimulator.Ores
             if (player.CoreData.blessings != null)
                 foreach (var blessing in player.CoreData.blessings)
                     if (blessing) AddCandidate(blessing.stat);
-            if (count == 0)
-            {
-                orbOffers.Add(new SurvivorUpgradeData.Offer { id = SurvivorUpgradeId.OrbRank, item = SurvivorUpgradeId.Count, amount = OrbWeapon.fallbackGold });
-                return;
-            }
+
             for (int i = 0; i < Mathf.Min(3, count); i++)
             {
                 int swap = Random.Range(i, count);
@@ -134,14 +153,7 @@ namespace MiningSimulator.Ores
 
         private bool FinishOrbDraft(SurvivorUpgradeData.Offer offer, bool take, bool banish = false)
         {
-            if (!orbChoice || !IsChoosing || !player.ResolveOrbDraft(offer, take, banish, out var chaos)) return false;
-            if (chaos.Amount > 0f && chaosPopup) chaosPopup.Enqueue(chaos, DraftRarity.Color(offer.rarity));
-            if (take && !banish && offer.item == SurvivorUpgradeId.Count)
-            {
-                var wallet = player.GetComponent<PlayerWallet>();
-                if (!wallet) wallet = FindAnyObjectByType<PlayerWallet>();
-                if (wallet) wallet.AddMoney(OrbWeapon.fallbackGold);
-            }
+            if (!orbChoice || !IsChoosing || !player.ResolveOrbDraft(offer, take, banish)) return false;
             orbOffers.Clear();
             offers = orbOffers;
             ClosePending();
@@ -150,23 +162,31 @@ namespace MiningSimulator.Ores
 
         private void RerollOrbDraft()
         {
-            if (!orbChoice || pickFeedback != null || !player.SpendOrbReroll()) return;
+            if (!orbChoice || pickFeedback != null || (draftReveal && draftReveal.Busy) || !player.SpendOrbReroll()) return;
             orbBanishMode = false;
+            if (draftReveal) draftReveal.Reroll();
+            else CompleteDraftReroll();
+        }
+
+        internal void CompleteDraftReroll()
+        {
+            if (!orbChoice) { CompleteAbilityReroll(); return; }
             RollOrbDraft();
-            RefreshPresentation();
+            if (panelView) RefreshOrbCards();
+            else RefreshPresentation();
             RevealOffers();
         }
 
         private void ToggleOrbBanish()
         {
-            if (!orbChoice || pickFeedback != null || player.OrbBanishes <= 0) return;
+            if (!orbChoice || pickFeedback != null || (draftReveal && draftReveal.Busy) || player.OrbBanishes <= 0) return;
             orbBanishMode = !orbBanishMode;
-            RefreshPresentation();
+            RefreshOrbCards();
         }
 
         private void SkipOrbDraft()
         {
-            if (pickFeedback == null) FinishOrbDraft(default, false);
+            if (pickFeedback == null && (!draftReveal || !draftReveal.Busy)) FinishOrbDraft(default, false);
         }
 
         private void RefreshOrbActions()
@@ -197,7 +217,7 @@ namespace MiningSimulator.Ores
             }
             orbActions.SetAsLastSibling();
             orbActions.gameObject.SetActive(true);
-            bool canUpgrade = orbOffers[0].item != SurvivorUpgradeId.Count;
+            bool canUpgrade = orbOffers.Count > 0;
             orbReroll.interactable = canUpgrade && player.OrbRerolls > 0;
             orbBanish.interactable = canUpgrade && player.OrbBanishes > 0;
             orbRerollText.SetText(OrbText("ENERGY_ORB_REROLL", "Reroll ({0})"), player.OrbRerolls);
@@ -225,7 +245,7 @@ namespace MiningSimulator.Ores
             if (offer.item == SurvivorUpgradeId.Count)
                 return string.Format(OrbText("ENERGY_ORB_GOLD_DETAIL", "+{0:0.##} Gold"), offer.amount);
             if (offer.item == SurvivorUpgradeId.BlessChaos)
-                return OrbText("CHAOS_BLESS_PREVIEW", "+1 Random Stat Boost");
+                return OrbText("CHAOS_BLESS_PREVIEW", "+1 Random Stat");
             if (offer.amount <= 0f) return OrbText("DRAFT_NO_STAT_BONUS", "No stat bonus");
             string first = Line(offer.id, offer.amount);
             if (offer.secondAmount > 0) first += "\n" + Line(offer.secondStat, offer.secondAmount);

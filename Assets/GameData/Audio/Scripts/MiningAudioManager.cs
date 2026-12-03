@@ -172,6 +172,7 @@ namespace MiningSimulator.Ores
 
         private void Start()
         {
+            PrewarmWorldSfx();
             if (audioData != null && audioData.PlayMusicOnStart)
             {
                 if (IsMainMenuVisible())

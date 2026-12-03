@@ -17,7 +17,7 @@ namespace MiningSimulator.Ores
         private WorldProximityLabel chestWorldLabel, shrineWorldLabel;
         private MonsterSpawnEntry overtimeEntry;
         public event System.Action OnFinalSwarmStarted;
-        internal int HudEnemyCount => LivingCountOnField() + horde.Count + (godBoss && godBoss.Health && godBoss.Health.Health > 0f ? 1 : 0);
+        internal int HudEnemyCount => LivingCountOnField();
         internal int HudEnemyCap => !HordeOnly && !IsOvertime && StagePhase is { } phase
             ? StageRosterLimit(phase)
             : LivingMonsterLimit;
@@ -153,14 +153,14 @@ namespace MiningSimulator.Ores
             if (!IsOvertime || !spawnSettings.overtimeEnemy || dt <= 0) return;
             float minutes = OvertimeMinutes;
             float interval = Mathf.Max(Mathf.Max(.1f, spawnSettings.overtimeMinimumInterval),
-                spawnSettings.overtimeInterval - minutes * spawnSettings.overtimeIntervalReductionPerMinute);
+                (spawnSettings.overtimeInterval - minutes * spawnSettings.overtimeIntervalReductionPerMinute) / SpawnDifficulty);
             overtimeCredit += dt;
             if (overtimeCredit < interval) return;
             overtimeCredit = 0;
             var entry = GetOvertimeEntry();
             if (entry == null) return;
 
-            int count = Mathf.Max(1, spawnSettings.overtimeBatchSize);
+            int count = ScaledBatchSize(spawnSettings.overtimeBatchSize);
             for (int i = 0; i < count; i++)
                 if (!SpawnOne(entry, overtime: true)) break;
         }

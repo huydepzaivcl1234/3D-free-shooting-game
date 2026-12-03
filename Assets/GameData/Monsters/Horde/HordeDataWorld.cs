@@ -12,12 +12,14 @@ namespace MiningSimulator.Ores
     internal sealed partial class HordeDataWorld : IDisposable
     {
         private const float GridSize = 1f;
+        private const int MaxSeparationNeighbors = 10;
+        private int gridStart;
         private static readonly ProfilerMarker GridMarker = new("Horde.NativeGrid");
         private static readonly ProfilerMarker MotionMarker = new("Horde.NativeSimulation");
         public readonly HordeSpeciesData Species;
         private struct Status
         {
-            public float burnTime, burnDamage, burnInterval, nextBurn, slowTime, slowMultiplier, damageTaken, shockTime, hitFlash;
+            public float burnTime, burnDamage, burnInterval, nextBurn, slowTime, slowMultiplier, damageTaken, shockTime, hitFlash, stunTime;
         }
 
         private NativeArray<Status> statuses;
@@ -283,7 +285,7 @@ namespace MiningSimulator.Ores
             dirty = true;
         }
 
-        public float Damage(EnemyHandle target, float amount, CombatDamageType type, GameObject source, float3 impulse, int critTier = 0, bool abilityProc = false)
+        public float Damage(EnemyHandle target, float amount, CombatDamageType type, GameObject source, float3 impulse, int critTier = 0, bool abilityProc = false, bool weaponHit = false)
         {
             int dense = Resolve(target);
             if (dense < 0) return 0f;
@@ -319,7 +321,11 @@ namespace MiningSimulator.Ores
                 Remove(dense, target);
                 if (hostile) Defeated?.Invoke(target, point, facing, source, def, level, variant);
             }
-            if (hostile && source) HostileDamaged?.Invoke(point, dealt, source, abilityProc);
+            if (hostile && source)
+            {
+                if (weaponHit) OrbitalRobotSummon.RecordWeaponHit(source);
+                HostileDamaged?.Invoke(point, dealt, source, abilityProc);
+            }
             return dealt;
         }
 
@@ -430,13 +436,17 @@ namespace MiningSimulator.Ores
             using var measured = GridMarker.Auto();
             cells.Clear();
             allies.Clear();
-            new BuildGrid { positions = positions, cells = cells, affiliations = affiliations, allies = allies, count = Count }
+            // Rotate the first entries in dense cells so the separation budget doesn't always sample the same enemies.
+            gridStart = Count > 0 ? (gridStart + 17) % Count : 0;
+            new BuildGrid { positions = positions, cells = cells, affiliations = affiliations, allies = allies,
+                count = Count, start = gridStart }
                 .Schedule().Complete();
             dirty = false;
         }
 
         public EnemyHandle GetNearestEnemy(Vector3 center, float range)
         {
+            if (HostileCount == 0) return default;
             EnsureGrid();
             return Nearest(center, range, 0, positions, handles, affiliations, cells, Count);
         }
@@ -444,15 +454,30 @@ namespace MiningSimulator.Ores
         public void QuerySphere(Vector3 center, float radius, List<EnemyHandle> results, bool planar = false)
         {
             results.Clear();
-            if (!float.IsFinite(radius) || radius < 0f) return;
+            QuerySphere(center, radius, planar, results, System.Span<EnemyHandle>.Empty);
+        }
+
+        internal int QuerySphere(Vector3 center, float radius, System.Span<EnemyHandle> buffer, bool planar = false) =>
+            QuerySphere(center, radius, planar, null, buffer);
+
+        private int QuerySphere(Vector3 center, float radius, bool planar, List<EnemyHandle> results,
+            System.Span<EnemyHandle> buffer)
+        {
+            if (!float.IsFinite(radius) || radius < 0f) return 0;
             EnsureGrid();
             float3 point = center;
             float r2 = radius * radius;
+            int count = 0;
             if (radius > 32f)
             {
                 for (int i = 0; i < Count; i++)
-                    if (affiliations[i] == 0 && DistanceSquared(point, positions[i], planar) <= r2) results.Add(handles[i]);
-                return;
+                    if (affiliations[i] == 0 && DistanceSquared(point, positions[i], planar) <= r2)
+                    {
+                        if (results != null) results.Add(handles[i]);
+                        else if (count < buffer.Length) buffer[count++] = handles[i];
+                        else return count;
+                    }
+                return count;
             }
             int2 min = Cell(point - radius), max = Cell(point + radius);
             for (int z = min.y; z <= max.y; z++)
@@ -460,15 +485,20 @@ namespace MiningSimulator.Ores
                     if (cells.TryGetFirstValue(new int2(x,z), out int i, out var iterator))
                         do
                         {
-                            if (affiliations[i] == 0 && DistanceSquared(point, positions[i], planar) <= r2) results.Add(handles[i]);
+                            if (affiliations[i] != 0 || !(DistanceSquared(point, positions[i], planar) <= r2)) continue;
+                            if (results != null) results.Add(handles[i]);
+                            else if (count < buffer.Length) buffer[count++] = handles[i];
+                            else return count;
                         } while (cells.TryGetNextValue(out i, ref iterator));
+            return count;
         }
 
         private static float DistanceSquared(float3 a, float3 b, bool planar) =>
             planar ? math.distancesq(a.xz, b.xz) : math.distancesq(a, b);
 
         public void Step(float dt, HordeEnvironmentGrid environment, CharacterHealth player, float3 goal,
-            bool attack, float allyRange, float aggroRange, ProjectileManager projectiles)
+            bool attack, float allyRange, float aggroRange, ProjectileManager projectiles,
+            float3 robotPosition = default, float robotRadius = 0f, float robotAggro = 0f)
         {
             if (Count == 0 || dt <= 0f) return;
             EnsureGrid();
@@ -487,6 +517,7 @@ namespace MiningSimulator.Ores
                     gpu = gpu, attackEvents = attackEvents.AsParallelWriter(),
                     statuses = statuses, burnTicks = burnTicks.AsParallelWriter(),
                     goal = goal, playerAlive = playerAlive, doAttack = attack, dt = dt, maxRadius = MaximumRadius,
+                    robotPosition = robotPosition, robotRadius = robotRadius, robotAggro = robotAggro,
                     playerHurtRadius = playerAlive ? player.ContactHurtRadius : 0f, playableMin = playableMin, playableMax = playableMax,
                     tuning = tuning, speciesIds = speciesIds, scales = scales, isEliteFlags = isEliteFlags, eliteStats = EliteStats,
                     allyRange = allyRange, aggroRange = aggroRange, speedMultipliers = speedMultipliers,
@@ -690,14 +721,16 @@ namespace MiningSimulator.Ores
             [ReadOnly] public NativeArray<byte> affiliations;
             public NativeParallelMultiHashMap<int2, int> cells;
             public NativeList<int> allies;
-            public int count;
+            public int count, start;
 
             public void Execute()
             {
-                for (int i = 0; i < count; i++)
+                int i = start;
+                for (int visited = 0; visited < count; visited++)
                 {
                     cells.Add(Cell(positions[i]), i);
                     if (affiliations[i] != 0) allies.AddNoResize(i);
+                    if (++i == count) i = 0;
                 }
             }
         }
@@ -707,7 +740,7 @@ namespace MiningSimulator.Ores
         {
             float best = range > 0f ? range * range : float.PositiveInfinity;
             int result = -1;
-            if (range <= 0f || range > 16f)
+            if (range <= 0f || range > 64f)
             {
                 // An unlimited search usually finds a nearby target without a full pass.
                 if (range <= 0f)
@@ -727,22 +760,96 @@ namespace MiningSimulator.Ores
             return result < 0 ? default : handles[result];
         }
 
+        internal TargetSearch SearchTargets(float3 center, float range)
+        {
+            EnsureGrid();
+            return new TargetSearch(center, range, 0, cells, affiliations);
+        }
+
+        // Visit only each newly exposed square perimeter. All later cells are at least
+        // the distance to the nearest edge of the completed square.
+        internal struct TargetSearch
+        {
+            private readonly float3 center;
+            private readonly float rangeSquared;
+            private readonly int2 origin;
+            private readonly byte side;
+            private readonly NativeParallelMultiHashMap<int2, int> cells;
+            private readonly NativeArray<byte> affiliations;
+            private NativeParallelMultiHashMapIterator<int2> iterator;
+            private int ring, offset;
+            private bool inCell;
+
+            internal TargetSearch(float3 center, float range, byte side,
+                NativeParallelMultiHashMap<int2, int> cells, NativeArray<byte> affiliations)
+            {
+                this = default;
+                this.center = center;
+                rangeSquared = range * range;
+                origin = Cell(center);
+                this.side = side;
+                this.cells = cells;
+                this.affiliations = affiliations;
+            }
+
+            internal bool Next(float bestSquared, out int index)
+            {
+                bestSquared = math.min(bestSquared, rangeSquared);
+                while (true)
+                {
+                    while (inCell)
+                    {
+                        inCell = cells.TryGetNextValue(out index, ref iterator);
+                        if (inCell && affiliations[index] == side) return true;
+                    }
+
+                    if (offset == (ring == 0 ? 1 : 8 * ring))
+                    {
+                        ring++;
+                        offset = 0;
+                    }
+                    if (offset == 0 && ring != 0)
+                    {
+                        float2 lower = center.xz - (float2)(origin - ring + 1) * GridSize;
+                        float2 upper = (float2)(origin + ring) * GridSize - center.xz;
+                        float edge = math.cmin(math.min(lower, upper));
+                        if (edge * edge > bestSquared) break;
+                    }
+
+                    int2 key = origin;
+                    if (ring != 0)
+                    {
+                        int edge = offset / (2 * ring), along = offset % (2 * ring);
+                        key += edge switch
+                        {
+                            0 => new int2(-ring + along, -ring),
+                            1 => new int2(ring, -ring + along),
+                            2 => new int2(ring - along, ring),
+                            _ => new int2(-ring, ring - along)
+                        };
+                    }
+                    offset++;
+                    inCell = cells.TryGetFirstValue(key, out index, out iterator);
+                    if (inCell && affiliations[index] == side) return true;
+                }
+                index = -1;
+                return false;
+            }
+        }
+
         private static int FindInGrid(float3 center, float range, byte side, NativeArray<float3> positions,
             NativeArray<byte> affiliations, NativeParallelMultiHashMap<int2,int> cells)
         {
             int result = -1;
             float best = range * range;
-            int2 lower = Cell(center - range), upper = Cell(center + range);
-            for (int z = lower.y; z <= upper.y; z++)
-                for (int x = lower.x; x <= upper.x; x++)
-                    if (cells.TryGetFirstValue(new int2(x,z), out int i, out var iterator))
-                        do
-                        {
-                            float d = math.distancesq(center, positions[i]);
-                            if (affiliations[i] != side || d >= best) continue;
-                            best = d;
-                            result = i;
-                        } while (cells.TryGetNextValue(out i, ref iterator));
+            var search = new TargetSearch(center, range, side, cells, affiliations);
+            while (search.Next(best, out int i))
+            {
+                float distance = math.distancesq(center, positions[i]);
+                if (distance > best) continue;
+                best = distance;
+                result = i;
+            }
             return result;
         }
 
@@ -784,16 +891,18 @@ namespace MiningSimulator.Ores
             public int count, width, depth, simTick;
             public bool canThrottle;
             public float2 terrainOrigin, playableMin, playableMax;
-            public float3 goal;
+            public float3 goal, robotPosition;
+            public float robotRadius, robotAggro;
             public bool playerAlive, doAttack;
             public float dt, allyRange, aggroRange, maxRadius, eliteStats, playerHurtRadius;
 
-            private void KeepOutsidePlayer(ref float3 next, float3 previous, float bodyHeight, float radius, int id)
+            private static void KeepOutsideTarget(ref float3 next, float3 previous, float bodyHeight, float radius, int id,
+                float3 goal, float targetRadius, float targetHeight)
             {
-                float stop = .85f * (playerHurtRadius + radius);
+                float stop = .85f * (targetRadius + radius);
                 float2 relative = next.xz - goal.xz;
                 float distanceSq = math.lengthsq(relative);
-                if (distanceSq >= stop * stop || next.y >= goal.y + CharacterHealth.ContactBodyHeight ||
+                if (distanceSq >= stop * stop || next.y >= goal.y + targetHeight ||
                     next.y + bodyHeight <= goal.y) return;
 
                 // Pick a stable outward direction even when the player spawns inside a pack.
@@ -838,8 +947,21 @@ namespace MiningSimulator.Ores
                 else status.nextBurn = 0f;
                 status.shockTime = math.max(0f, status.shockTime - dt);
                 status.hitFlash = math.max(0f, status.hitFlash - dt);
+                bool stunned = status.stunTime > 0f;
+                status.stunTime = math.max(0f, status.stunTime - dt);
                 statuses[i] = status;
                 float size = scales[i];
+                if (stunned)
+                {
+                    states[i] = climbing[i] = 0;
+                    knockback[i] = float3.zero;
+                    movementDebt[i] = 0f;
+                    nextPositions[i] = point;
+                    var frozen = Pose(point, yaw[i], 0f, affiliations[i] != 0, size * stats.modelScale, elite);
+                    frozen.pose.z = 1f;
+                    gpu[i] = frozen;
+                    return;
+                }
                 float bodyHeight = stats.height * size, radius = stats.radius * size;
                 float3 target = goal;
                 bool ally = affiliations[i] != 0;
@@ -871,14 +993,30 @@ namespace MiningSimulator.Ores
                         best = d; chosen = candidate;
                     }
                 }
-                if (chosen >= 0) target = positions[chosen];
+                bool targetsRobot = false;
+                if (!ally && robotRadius > 0f)
+                {
+                    float2 robotOffset = point.xz - robotPosition.xz;
+                    bool insideBox = math.all(math.abs(robotOffset) <= robotAggro);
+                    float playerDistance = playerAlive ? math.distancesq(point.xz, goal.xz) : float.PositiveInfinity;
+                    float robotDistance = math.lengthsq(robotOffset);
+                    targetsRobot = (insideBox && robotDistance <= robotAggro * robotAggro) || robotDistance < playerDistance;
+                }
+                if (targetsRobot) target = robotPosition;
+                else if (chosen >= 0) target = positions[chosen];
 
                 float3 offset = target - point;
                 bool slam = elite && !ally && !stats.ranged && !stats.flies &&
-                    (states[i] == 1 ? attackTargets[i].generation == 0 : chosen < 0 && playerAlive);
+                    !targetsRobot && (states[i] == 1 ? attackTargets[i].generation == 0 : chosen < 0 && playerAlive);
                 float hitAt = slam ? EliteSlamHitTime(stats.attackDuration, stats.hitMoment) : stats.attackDuration * stats.hitMoment;
                 if (slam) stats.attackDuration = math.max(stats.attackDuration, hitAt + .12f);
-                bool canStrike = doAttack && (chosen >= 0 || ((elite || stats.ranged) && !ally && playerAlive));
+                bool canStrike = doAttack && !targetsRobot && (chosen >= 0 || ((elite || stats.ranged) && !ally && playerAlive));
+                if (targetsRobot && states[i] == 1)
+                {
+                    states[i] = 0;
+                    timers[i] = 0f;
+                    attackTargets[i] = default;
+                }
                 float timer = timers[i];
                 byte state = states[i];
                 cooldowns[i] = math.max(0f, cooldowns[i] - dt);
@@ -923,7 +1061,7 @@ namespace MiningSimulator.Ores
                 bool rooted = state == 1 && (!stats.golem || stats.attackDuration - timer <= 1f);
                 // Move closer after a blocked shot so a wall cannot lock the shooter in place.
                 float walkDistance = distanceToTarget;
-                if (stats.ranged && holdsRangedPosition[i] != 0 && (chosen >= 0 || (!ally && playerAlive)) &&
+                if (stats.ranged && holdsRangedPosition[i] != 0 && !targetsRobot && (chosen >= 0 || (!ally && playerAlive)) &&
                     math.abs(offset.y) <= math.min(stats.hitHeight * size, 3f))
                     walkDistance = math.max(0f, walkDistance - stats.range * size * .82f);
                 float3 next = point;
@@ -943,50 +1081,57 @@ namespace MiningSimulator.Ores
                     int2 cell = Cell(point);
                     int actorId = handles[i].index;
 
-                    for (int z = -1; !distant && z <= 1; z++)
-                        for (int x = -1; x <= 1; x++)
+                    int remaining = MaxSeparationNeighbors;
+                    float maxReachSq = maxReach * maxReach;
+                    int firstCell = (int)(((uint)simTick + (uint)actorId) % 9);
+                    for (int cellOffset = 0; !distant && cellOffset < 9 && remaining > 0; cellOffset++)
+                    {
+                        int sample = firstCell + cellOffset;
+                        if (sample >= 9) sample -= 9;
+                        var neighborCell = cell + new int2(sample % 3 - 1, sample / 3 - 1);
+                        if (!cells.TryGetFirstValue(neighborCell, out int other, out var iterator)) continue;
+                        do
                         {
-                            if (!cells.TryGetFirstValue(cell + new int2(x,z), out int other, out var iterator)) continue;
-                            do
+                            // Count rejected candidates too, so stacked or out-of-range bodies can't cause a long scan.
+                            remaining--;
+                            if (other == i) continue;
+                            float3 delta = positions[other] - point;
+                            float d2 = math.lengthsq(delta.xz);
+                            if (d2 > maxReachSq || delta.y >= bodyHeight) continue;
+                            var neighbor = tuning[speciesIds[other]];
+                            if (neighbor.flies) continue;
+                            float neighborSize = scales[other];
+                            float reach = radius + neighbor.radius * neighborSize;
+                            float reachSq = reach * reach;
+                            if (d2 > reachSq * (1.05f * 1.05f)) continue;
+                            float top = positions[other].y + neighbor.height * neighborSize;
+
+                            if (wall != 0 && d2 <= reachSq * (.65f * .65f) &&
+                                point.y >= top - .16f && top <= ceiling)
+                                support = math.max(support, top);
+
+                            float overlapY = math.min(point.y + bodyHeight, top) - math.max(point.y, positions[other].y);
+                            if (overlapY <= .12f) continue;
+                            float distance = math.sqrt(d2);
+                            float2 normal;
+                            if (distance > .0001f) normal = delta.xz / distance;
+                            else
                             {
-                                if (other == i) continue;
-                                float3 delta = positions[other] - point;
-                                float d2 = math.lengthsq(delta.xz);
-                                if (d2 > maxReach * maxReach || delta.y >= bodyHeight) continue;
-                                var neighbor = tuning[speciesIds[other]];
-                                if (neighbor.flies) continue;
-                                float neighborSize = scales[other];
-                                float reach = radius + neighbor.radius * neighborSize;
-                                float reachSq = reach * reach;
-                                if (d2 > reachSq * (1.05f * 1.05f)) continue;
-                                float top = positions[other].y + neighbor.height * neighborSize;
-
-                                if (wall != 0 && d2 <= reachSq * (.65f * .65f) &&
-                                    point.y >= top - .16f && top <= ceiling)
-                                    support = math.max(support, top);
-
-                                float overlapY = math.min(point.y + bodyHeight, top) - math.max(point.y, positions[other].y);
-                                if (overlapY <= .12f) continue;
-                                float distance = math.sqrt(d2);
-                                float2 normal;
-                                if (distance > .0001f) normal = delta.xz / distance;
-                                else
-                                {
-                                    // The pair receives equal and opposite pushes even when spawned at exactly the same XZ.
-                                    int otherId = handles[other].index;
-                                    float2 axis = ((actorId ^ otherId) & 1) == 0 ? new float2(1f, 0f) : new float2(0f, 1f);
-                                    normal = actorId < otherId ? axis : -axis;
-                                }
-                                float penetration = math.max(0f, reach - distance);
-                                separation -= normal * penetration;
-                                float ahead = math.dot(dir, normal);
-                                float side = math.dot(tangent, normal);
-                                sideLoad += side * (penetration + .15f * reach);
-                                if (ahead > .55f)
-                                    blocking = math.max(blocking, math.saturate(.55f + penetration / reach));
-                                if (ahead > .72f && delta.y <= .3f) frontCount++;
-                            } while (cells.TryGetNextValue(out other, ref iterator));
-                        }
+                                // The pair receives equal and opposite pushes even when spawned at exactly the same XZ.
+                                int otherId = handles[other].index;
+                                float2 axis = ((actorId ^ otherId) & 1) == 0 ? new float2(1f, 0f) : new float2(0f, 1f);
+                                normal = actorId < otherId ? axis : -axis;
+                            }
+                            float penetration = math.max(0f, reach - distance);
+                            separation -= normal * penetration;
+                            float ahead = math.dot(dir, normal);
+                            float side = math.dot(tangent, normal);
+                            sideLoad += side * (penetration + .15f * reach);
+                            if (ahead > .55f)
+                                blocking = math.max(blocking, math.saturate(.55f + penetration / reach));
+                            if (ahead > .72f && delta.y <= .3f) frontCount++;
+                        } while (remaining > 0 && cells.TryGetNextValue(out other, ref iterator));
+                    }
 
                     bool bottlenecked = wallAhead || (wall != 0 && frontCount >= 2);
                     bool swarmClimb = !rooted && bottlenecked && frontCount > 0 &&
@@ -1001,7 +1146,10 @@ namespace MiningSimulator.Ores
                     if (pushLengthSq > pushLimit * pushLimit) push *= pushLimit * math.rsqrt(pushLengthSq);
                     float2 step = walk + (push + impulse.xz) * moveDt;
                     next.xz += step;
-                    if (!ally && playerAlive) KeepOutsidePlayer(ref next, point, bodyHeight, radius, actorId);
+                    if (!ally && playerAlive) KeepOutsideTarget(ref next, point, bodyHeight, radius, actorId,
+                        goal, playerHurtRadius, CharacterHealth.ContactBodyHeight);
+                    if (!ally && robotRadius > 0f) KeepOutsideTarget(ref next, point, bodyHeight, radius, actorId,
+                        robotPosition, robotRadius, CharacterHealth.ContactBodyHeight);
                     next.xz = math.clamp(next.xz, playableMin, playableMax);
 
                     int prospective = HordeEnvironmentGrid.Cell(next, terrainOrigin, width, depth);
@@ -1050,7 +1198,10 @@ namespace MiningSimulator.Ores
                 {
                     float3 flight = offset + new float3(0f, .25f, 0f);
                     next = point + math.normalizesafe(flight) * math.min(stats.speed * moveDt, math.length(flight));
-                    if (!ally && playerAlive) KeepOutsidePlayer(ref next, point, bodyHeight, radius, handles[i].index);
+                    if (!ally && playerAlive) KeepOutsideTarget(ref next, point, bodyHeight, radius, handles[i].index,
+                        goal, playerHurtRadius, CharacterHealth.ContactBodyHeight);
+                    if (!ally && robotRadius > 0f) KeepOutsideTarget(ref next, point, bodyHeight, radius, handles[i].index,
+                        robotPosition, robotRadius, CharacterHealth.ContactBodyHeight);
                     next.xz = math.clamp(next.xz, playableMin, playableMax);
                 }
                 nextPositions[i] = next;
