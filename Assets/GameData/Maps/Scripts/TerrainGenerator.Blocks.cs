@@ -15,6 +15,8 @@ namespace MiningSimulator.Ores
         private Material waterMaterial;
         private readonly List<(Mesh mesh, MeshRenderer renderer, Bounds bounds)> blockChunks = new();
         private int[,] blockTiers, blockSlopes;
+        private const int ReliefSubdivisions = 4;
+        private float[,] blockRelief;
         private bool UsesBlocks => blockSurfaceMaterial;
 
         internal bool TryGetBlockLayout(out int[,] tiers, out int[,] slopes)
@@ -24,11 +26,12 @@ namespace MiningSimulator.Ores
             return UsesBlocks && tiers != null && slopes != null;
         }
 
-        private void BuildBlocks(int[,] tiers, int[,] slopes)
+        private void BuildBlocks(int[,] tiers, int[,] slopes, float[,] relief)
         {
             ClearBlocks();
             blockTiers = tiers;
             blockSlopes = slopes;
+            blockRelief = relief;
             blockMesh = CreateBlockMesh(tiers, slopes);
             var root = new GameObject(BlocksRoot, typeof(MeshCollider));
             root.layer = gameObject.layer;
@@ -115,7 +118,7 @@ namespace MiningSimulator.Ores
             }
         }
 
-        private Mesh CreateBlockMesh(int[,] tiers, int[,] slopes, int startX = 0, int startZ = 0, int size = MapSize)
+        private Mesh CreateBlockMesh(int[,] tiers, int[,] slopes, int startX = 0, int startZ = 0, int size = 0)
         {
             var vertices = new List<Vector3>();
             var uvs = new List<Vector2>();
@@ -124,6 +127,7 @@ namespace MiningSimulator.Ores
             float tileSize = worldSize / MapSize;
             float grassDepth = tierHeight * .24f;
 
+            if (size <= 0) size = MapSize;
             int endX = Mathf.Min(startX + size, MapSize);
             int endZ = Mathf.Min(startZ + size, MapSize);
             for (int z = startZ; z < endZ; z++)
@@ -134,11 +138,30 @@ namespace MiningSimulator.Ores
                     var corner = SurfaceCorners[k];
                     corners[k] = new Vector3((x + corner.x) * tileSize, Height(x, z, corner), (z + corner.y) * tileSize);
                 }
-                int top = vertices.Count;
                 int topTile = slopes[z, x] < 0 ? 0 : 1;
-                for (int k = 0; k < corners.Length; k++)
-                    Append(corners[k], topTile, SurfaceCorners[k].x, SurfaceCorners[k].y);
-                indices.AddRange(new[] { top, top + 1, top + 2, top, top + 2, top + 3 });
+                if (topTile == 0 && blockRelief != null)
+                {
+                    for (int dz = 0; dz < ReliefSubdivisions; dz++)
+                    for (int dx = 0; dx < ReliefSubdivisions; dx++)
+                    {
+                        int start = vertices.Count;
+                        foreach (var corner in SurfaceCorners)
+                        {
+                            int sx = dx + corner.x, sz = dz + corner.y;
+                            float u = sx / (float)ReliefSubdivisions, v = sz / (float)ReliefSubdivisions;
+                            float y = tiers[z, x] * tierHeight + blockRelief[z * ReliefSubdivisions + sz, x * ReliefSubdivisions + sx];
+                            Append(new Vector3((x + u) * tileSize, y, (z + v) * tileSize), topTile, u, v);
+                        }
+                        TopQuad(start);
+                    }
+                }
+                else
+                {
+                    int start = vertices.Count;
+                    for (int k = 0; k < corners.Length; k++)
+                        Append(corners[k], topTile, SurfaceCorners[k].x, SurfaceCorners[k].y);
+                    TopQuad(start);
+                }
 
                 for (int side = 0; side < 4; side++)
                 {
@@ -156,12 +179,23 @@ namespace MiningSimulator.Ores
             }
 
             var mesh = new Mesh { name = "Arena Surface" };
+            if (vertices.Count > ushort.MaxValue) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(indices, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
+
+            void TopQuad(int start)
+            {
+                indices.Add(start);
+                indices.Add(start + 1);
+                indices.Add(start + 2);
+                indices.Add(start);
+                indices.Add(start + 2);
+                indices.Add(start + 3);
+            }
 
             float Height(int x, int z, Vector2Int corner)
             {
@@ -236,6 +270,7 @@ namespace MiningSimulator.Ores
             }
             ReleaseBlockMeshes();
             blockTiers = blockSlopes = null;
+            blockRelief = null;
         }
 
         private void ReleaseBlockMeshes()
@@ -292,8 +327,57 @@ namespace MiningSimulator.Ores
                 level += offset - .5f;
                 normal = new Vector3(-dir.x * tierHeight / size, 1f, -dir.y * tierHeight / size).normalized;
             }
-            surface.y = transform.position.y + tierHeight * level;
+            float variation = slope < 0
+                ? SurfaceOffset(blockRelief, x, z, local.x / size - x, local.z / size - z, out normal)
+                : 0f;
+            surface.y = transform.position.y + tierHeight * level + variation;
             return true;
+        }
+
+        private float[,] BuildSurfaceRelief(int[,] tiers, int[,] slopes)
+        {
+            int edge = MapSize * ReliefSubdivisions;
+            float step = worldSize / edge;
+            float amplitude = Mathf.Min(surfaceRelief, step * .38f);
+            float seedOffset = (seed & 65535) * .137f;
+            var relief = new float[edge + 1, edge + 1];
+            for (int z = 1; z < edge; z++)
+            for (int x = 1; x < edge; x++)
+            {
+                int firstX = (x - 1) / ReliefSubdivisions, lastX = x / ReliefSubdivisions;
+                int firstZ = (z - 1) / ReliefSubdivisions, lastZ = z / ReliefSubdivisions;
+                int level = tiers[firstZ, firstX];
+                bool usable = true;
+                for (int tz = firstZ; tz <= lastZ; tz++)
+                for (int tx = firstX; tx <= lastX; tx++)
+                    usable &= tiers[tz, tx] == level && slopes[tz, tx] < 0 &&
+                        (tx < MapSize / 2 - 1 || tx > MapSize / 2 || tz < MapSize / 2 - 1 || tz > MapSize / 2);
+                if (!usable) continue;
+                float n = Mathf.PerlinNoise(seedOffset + x * step * .047f, seedOffset * .37f + z * step * .047f) * 2f - 1f;
+                float t = Mathf.InverseLerp(.23f, .83f, Mathf.Abs(n));
+                relief[z, x] = Mathf.Sign(n) * Mathf.SmoothStep(0f, amplitude, t);
+            }
+            return relief;
+        }
+
+        private float SurfaceOffset(float[,] relief, int x, int z, float u, float v, out Vector3 normal)
+        {
+            normal = Vector3.up;
+            if (relief == null) return 0f;
+            u = Mathf.Clamp01(u) * ReliefSubdivisions;
+            v = Mathf.Clamp01(v) * ReliefSubdivisions;
+            int sx = Mathf.Min((int)u, ReliefSubdivisions - 1);
+            int sz = Mathf.Min((int)v, ReliefSubdivisions - 1);
+            float fx = u - sx, fz = v - sz;
+            x = x * ReliefSubdivisions + sx;
+            z = z * ReliefSubdivisions + sz;
+            float a = relief[z, x], d = relief[z + 1, x + 1];
+            float b = fx <= fz ? relief[z + 1, x] : relief[z, x + 1];
+            float dx = fx <= fz ? d - b : b - a;
+            float dz = fx <= fz ? b - a : d - b;
+            float inverseStep = MapSize * ReliefSubdivisions / worldSize;
+            normal = new Vector3(-dx * inverseStep, 1f, -dz * inverseStep).normalized;
+            return a + fx * dx + fz * dz;
         }
     }
 }

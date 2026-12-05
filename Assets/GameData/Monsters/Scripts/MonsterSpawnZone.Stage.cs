@@ -36,6 +36,7 @@ namespace MiningSimulator.Ores
             if (!PlayerHuntMode || !spawnSettings) return;
             stageMenu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
             stageCamera = Camera.main;
+            PrepareSkullVisuals();
             stageLoot = FindAnyObjectByType<GameData.Player.Script.SurvivorDailyLoot>(FindObjectsInactive.Include);
             var hud = new GameObject("Survivor Stage HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             hud.transform.SetParent(transform, false);
@@ -107,6 +108,7 @@ namespace MiningSimulator.Ores
                         null, default, default, gameObject.scene);
                 }
             }
+            if (skullFight != null && skullFight.meteorRemaining > 0f) DrawSkullMeteor();
             if (!stageCanvas) return;
             stageCanvas.enabled = (!stageMenu || !stageMenu.IsOpen) && (!uiCoordinator || !uiCoordinator.BlocksGameplay);
             if (!stageCanvas.enabled || RunCheckpoint.IsRestoring || restoringWorld)
@@ -150,11 +152,12 @@ namespace MiningSimulator.Ores
 
         private void TickOvertime(float dt)
         {
-            if (!IsOvertime || !spawnSettings.overtimeEnemy || dt <= 0) return;
+            float firstGhost = GhostTuning.startAtMinute * 60f;
+            if (!IsOvertime || !spawnSettings.overtimeEnemy || dt <= 0 || spawnElapsedSeconds < firstGhost) return;
             float minutes = OvertimeMinutes;
             float interval = Mathf.Max(Mathf.Max(.1f, spawnSettings.overtimeMinimumInterval),
-                (spawnSettings.overtimeInterval - minutes * spawnSettings.overtimeIntervalReductionPerMinute) / SpawnDifficulty);
-            overtimeCredit += dt;
+                spawnSettings.overtimeInterval / (SpawnDifficulty * Mathf.Pow(1.15f, Mathf.Floor(minutes * 4f))));
+            overtimeCredit += spawnElapsedSeconds - dt < firstGhost ? interval : dt;
             if (overtimeCredit < interval) return;
             overtimeCredit = 0;
             var entry = GetOvertimeEntry();

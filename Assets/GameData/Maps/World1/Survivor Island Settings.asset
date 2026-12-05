@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1d3ee93f70f4c9f9cb9849333da545c, type: 3}
+  m_Name: Survivor Island Settings
+  m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.SurvivorIslandSettings
+  layout:
+    worldSize: 320
+    tilesPerSide: 20
+    terraceSteps: 4
+    maxHeight: 30
+    hilliness: 2.08
+    blockRampAngle: 0
+    terraceDescent: 0.65
+    surfaceRelief: 2.4
+    cliffSharpness: 0.86
+    noiseScale: 0.024
+    rampHalfWidth: 6
+    rampHalfLength: 10
+    playableEdgeInset: 0.6
+    waterPlaneY: -10
+  interactables:
+    woodenChests: 25
+    abilityLootBoxes: 17
+    chargeShrines: 13
+    greedShrines: 5
+    challengeShrines: 5
+    bloodyShrines: 3
+    succShrines: 4
+    lanterns: 13
+    bossShrines: 4
+    minimumSpacing: 20
+    startAreaRadius: 20
+    startAreaLimit: 2
+    localAreaRadius: 35
+    localAreaLimit: 4

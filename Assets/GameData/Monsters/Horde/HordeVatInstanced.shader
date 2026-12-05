@@ -16,6 +16,11 @@ Shader "Survivor/Horde/Indirect"
         [HideInInspector]_VatWidth("VAT row width", Float) = 0
         [HideInInspector]_VatRows("VAT rows per frame", Float) = 0
         _Cutoff("Alpha cutoff", Range(0,1)) = 0
+        [HideInInspector]_GhostWhite("White ghost", Color) = (1,1,1,1)
+        [HideInInspector]_GhostBlack("Black ghost", Color) = (.21,.19,.27,1)
+        [HideInInspector]_GhostPurple("Purple ghost", Color) = (.62,.35,.94,1)
+        [HideInInspector]_GhostRed("Red ghost", Color) = (.96,.26,.26,1)
+        [HideInInspector]_GhostGold("Gold ghost", Color) = (1,.8,.25,1)
     }
     SubShader
     {
@@ -41,6 +46,7 @@ Shader "Survivor/Horde/Indirect"
             Texture2D<float4> _VatPositionTex, _VatNormalTex;
             CBUFFER_START(UnityPerMaterial)
             float4 _Tint, _BaseMap_ST, _EmissionColor;
+            float4 _GhostWhite, _GhostBlack, _GhostPurple, _GhostRed, _GhostGold;
             float _Unlit;
             float _UseVat, _Cutoff;
             float _VatWidth, _VatRows;
@@ -61,7 +67,7 @@ Shader "Survivor/Horde/Indirect"
                 half3 normal : TEXCOORD1;
                 half fog : TEXCOORD2;
                 nointerpolation half ally : TEXCOORD3;
-                nointerpolation half elite : TEXCOORD4;
+                nointerpolation half appearance : TEXCOORD4;
                 float3 worldPosition : TEXCOORD5;
                 nointerpolation half stunned : TEXCOORD6;
             };
@@ -91,7 +97,7 @@ Shader "Survivor/Horde/Indirect"
                 output.uv = input.uv * _BaseMap_ST.xy + _BaseMap_ST.zw;
                 output.fog = ComputeFogFactor(output.positionCS.z);
                 output.ally = instance.pose.y;
-                output.elite = instance.pose.w;
+                output.appearance = instance.pose.w;
                 output.stunned = instance.pose.z;
                 return output;
             }
@@ -104,7 +110,13 @@ Shader "Survivor/Horde/Indirect"
                 half diffuse = saturate(dot(normal, light.direction));
                 half3 tint = lerp(half3(1, 1, 1), half3(.52, 1, .78), input.ally);
                 half3 lit = tex.rgb * tint * lerp(.55 + .45 * diffuse, 1, _Unlit) + _EmissionColor.rgb;
-                if (input.elite > .5h)
+                if (input.appearance >= 2.0h)
+                {
+                    half3 ghost = input.appearance >= 6.0h ? _GhostGold.rgb : input.appearance >= 5.0h ? _GhostRed.rgb :
+                        input.appearance >= 4.0h ? _GhostPurple.rgb : input.appearance >= 3.0h ? _GhostBlack.rgb : _GhostWhite.rgb;
+                    lit *= ghost;
+                }
+                else if (input.appearance > .5h)
                 {
                     half edge = 1 - saturate(dot(normal, GetWorldSpaceNormalizeViewDir(input.worldPosition)));
                     lit = lerp(lit, half3(1, .58, .09), .28h) + half3(.95, .55, .1) * edge * edge * .62h;

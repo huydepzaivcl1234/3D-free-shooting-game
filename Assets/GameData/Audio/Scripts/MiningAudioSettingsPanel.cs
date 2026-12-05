@@ -160,6 +160,8 @@ namespace MiningSimulator.Ores
                 graphicsOptions.Initialize();
                 graphicsPanel = GetComponent<PlayerGraphicsPanel>() ?? gameObject.AddComponent<PlayerGraphicsPanel>();
                 graphicsPanel.Build(settingsPanel, graphicsOptions);
+                if (survivorTheme && settingsPanel.TryGetComponent<Image>(out var surface) && surface.sprite)
+                    graphicsPanel.ApplySurvivorTheme(survivorTheme, surface.sprite);
             }
             ApplyLanguage();
         }

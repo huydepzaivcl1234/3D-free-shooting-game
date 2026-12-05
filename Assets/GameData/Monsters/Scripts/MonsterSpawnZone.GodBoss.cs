@@ -23,6 +23,14 @@ namespace MiningSimulator.Ores
         }
 
         private readonly List<GodShrineState> godShrines = new();
+        private readonly List<Vector3> bossShrinePlacement = new();
+        private MapFeaturePopulator bossShrineFeatures;
+
+        internal void AppendBossShrinePositions(List<Vector3> points)
+        {
+            int count = Mathf.Min(godShrines.Count, BossShrineCount);
+            for (int i = 0; i < count; i++) points.Add(godShrines[i].point);
+        }
         public GodBossController ActiveGodBoss => godBoss;
         internal int TotalShrines => godShrines.Count;
 
@@ -40,8 +48,16 @@ namespace MiningSimulator.Ores
                 return used;
             }
         }
-        private int BossShrineCount => bossShrineCountOverride >= 0 ? bossShrineCountOverride :
-            spawnSettings ? spawnSettings.BossShrinesFor(spawnWorld) : 4;
+        private int BossShrineCount
+        {
+            get
+            {
+                if (!bossShrineFeatures) bossShrineFeatures = FindAnyObjectByType<MapFeaturePopulator>();
+                int count = bossShrineFeatures?.InteractableSettings?.bossShrines ??
+                    (bossShrineCountOverride >= 0 ? bossShrineCountOverride : spawnSettings ? spawnSettings.BossShrinesFor(spawnWorld) : 4);
+                return Mathf.Clamp(count, 0, SurvivorIslandSettings.Interactables.MaximumPerType);
+            }
+        }
 
         private GodShrineState FindNearbyShrine()
         {
@@ -86,9 +102,10 @@ namespace MiningSimulator.Ores
 
         private void PopulateGodShrines(int count)
         {
-            var features = FindAnyObjectByType<MapFeaturePopulator>();
+            var features = bossShrineFeatures;
             var arena = features ? features.Arena : null;
             if (features && !features.PopulationReady) return;
+            if (features) features.CaptureLootPositions(bossShrinePlacement);
             var grid = WorldNavigationGrid.Instance;
 
             bool Clear(Vector3 point)
@@ -96,6 +113,8 @@ namespace MiningSimulator.Ores
                 if (grid && grid.IsPortalSpawnExcluded(point, 2f)) return false;
                 if (Physics.CheckSphere(point + Vector3.up * .75f, .65f, ~0, QueryTriggerInteraction.Ignore))
                     return false;
+                if (features && arena != null)
+                    return features.FitsInteractablePlacement(bossShrinePlacement, point, arena.Center);
                 foreach (var shrine in godShrines)
                     if (Vector3.ProjectOnPlane(shrine.point - point, Vector3.up).sqrMagnitude < 144f)
                         return false;
@@ -120,6 +139,7 @@ namespace MiningSimulator.Ores
                 }
                 var shrine = new GodShrineState { point = point };
                 godShrines.Add(shrine);
+                bossShrinePlacement.Add(point);
                 CreateGodShrine(shrine);
             }
         }

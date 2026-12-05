@@ -19,6 +19,12 @@ namespace MiningSimulator.Ores
         private PickupManager benchmarkPickups;
         private HordeEnvironmentGrid environment;
         private TerrainGenerator terrain;
+        private MapFeaturePopulator forest;
+        private GameData.Player.Script.SurvivorDailyLoot forestLoot;
+        private readonly Vector4[] forestCircles = new Vector4[HordeEnvironmentGrid.MaximumCircleObstacles];
+        private float nextForestRefresh;
+        private int forestCircleCount = -1;
+        private float forestLargestBody;
         private Bounds bounds;
         private Camera view;
         private MonsterSpawnZone owner;
@@ -47,7 +53,9 @@ namespace MiningSimulator.Ores
         public bool IsBenchmark => benchmarkEnemies > 0;
         public HordeSpeciesData Species => enemies?.Species;
         internal HordeDataWorld Enemies => enemies;
+        internal HordeEnvironmentGrid PickupTerrain => environment;
         internal float RocketGround(Vector3 point) => environment.Ground(point);
+        internal Vector3 GroundNormal(Vector3 point) => environment.GroundNormal(point);
         internal Vector3 ClampRobotPosition(Vector3 point)
         {
             point.x = Mathf.Clamp(point.x, terrain.PlayableMinXZ.x, terrain.PlayableMaxXZ.x);
@@ -68,8 +76,9 @@ namespace MiningSimulator.Ores
             try
             {
                 BakeTerrain();
-                enemies = new HordeDataWorld(species, enemyCapacity, roster)
+                enemies = new HordeDataWorld(species, enemyCapacity, roster, zone ? zone.GhostTuning : MonsterSpawnZone.DefaultGhostSettings)
                 {
+                    EliteHealth = zone ? zone.EliteHealth : 4.5f,
                     EliteStats = zone ? zone.EliteStats : 1.35f,
                     EliteSize = zone ? zone.EliteSize : 1.35f
                 };
@@ -138,16 +147,17 @@ namespace MiningSimulator.Ores
 
         private void RecycleOutOfRangeEnemies()
         {
+            if (owner && owner.SkullCutoffReached) return;
             RecycledSlotsAvailable = Mathf.Min(enemies.Capacity,
                 RecycledSlotsAvailable + enemies.RecycleOutOfRange(player.transform.position, DespawnRadius));
         }
 
         public EnemyHandle Spawn(Vector3 point) => enemies?.Spawn(point) ?? default;
 
-        internal EnemyHandle Spawn(Vector3 point, HordeSpeciesData data, float size, int level, float health, float damage, bool summon = false, StageEnemyVariant variant = StageEnemyVariant.Normal)
+        internal EnemyHandle Spawn(Vector3 point, HordeSpeciesData data, float size, int level, float health, float damage, bool summon = false, StageEnemyVariant variant = StageEnemyVariant.Normal, byte ghostAppearance = 0, int challengeId = 0)
         {
             RecycleAtCapacity();
-            var result = enemies.Spawn(point, data: data, size: size, level: level, healthFactor: health, damageFactor: damage, summon: summon, variant: variant);
+            var result = enemies.Spawn(point, data: data, size: size, level: level, healthFactor: health, damageFactor: damage, summon: summon, variant: variant, ghostAppearance: ghostAppearance, challengeId: challengeId);
             if (!summon && result.generation != 0 && RecycledSlotsAvailable > 0) RecycledSlotsAvailable--;
             return result;
         }
@@ -232,8 +242,49 @@ namespace MiningSimulator.Ores
             var next = HordeEnvironmentGrid.Bake(bounds, LayerMask.GetMask("Ground", "Terrain", "Wall", "MapObstacle"));
             environment.Dispose();
             environment = next;
+            forestCircleCount = -1;
             enemies?.ConfigurePerimeter(environment, terrain.PlayableMinXZ, terrain.PlayableMaxXZ);
             bounds.Expand(10f);
+        }
+
+        private void RefreshForestObstacles()
+        {
+            if (Time.time < nextForestRefresh || !terrain || IsBenchmark) return;
+            nextForestRefresh = Time.time + .5f;
+            if (!forest) forest = terrain.GetComponent<MapFeaturePopulator>();
+            if (!forest) return;
+            if (!forestLoot) forestLoot = FindAnyObjectByType<GameData.Player.Script.SurvivorDailyLoot>();
+            int count = forest.CopyShrineObstacles(forestCircles);
+            if (owner)
+            {
+                for (int i = 0; i < owner.TotalShrines && count < forestCircles.Length; i++)
+                {
+                    var shrine = owner.ShrineMarker(i);
+                    if (shrine && shrine.TryGetComponent<Collider>(out var body) && body.enabled && !body.isTrigger)
+                        forestCircles[count++] = MapFeaturePopulator.ShrineObstacle(body);
+                }
+            }
+            if (forestLoot)
+            {
+                var chests = forestLoot.CurrentBoxes;
+                for (int i=0; i<chests.Count && count<forestCircles.Length; i++)
+                    if (chests[i] && chests[i].isActiveAndEnabled && chests[i].ReadyToOpen)
+                    {
+                        Vector3 p = chests[i].transform.position;
+                        forestCircles[count++] = new Vector4(p.x,p.y-.5f,p.z,.65f);
+                    }
+            }
+            float largest = enemies.MaximumRadius;
+            bool changed = count != forestCircleCount || largest != forestLargestBody;
+            for (int i=0; !changed && i<count; i++)
+            {
+                float4 point = forestCircles[i];
+                changed = math.any(point != environment.circleObstacles[i]);
+            }
+            if (!changed) return;
+            environment.SetCircleObstacles(forestCircles,count,largest);
+            forestCircleCount = count;
+            forestLargestBody = largest;
         }
 
         private void Update()
@@ -244,6 +295,7 @@ namespace MiningSimulator.Ores
                 nextRecycle = Time.time + .5f;
                 RecycleOutOfRangeEnemies();
             }
+            RefreshForestObstacles();
             float dt = Mathf.Min(Time.deltaTime, .05f);
             float3 goal = IsBenchmark ? benchmarkGoal : player ? (float3)player.transform.position : float3.zero;
             bool liveCombat = !IsBenchmark && owner && !owner.IsRestoringWorld;
@@ -258,7 +310,7 @@ namespace MiningSimulator.Ores
             projectiles.StepThrows(dt, enemies, player);
             if (IsBenchmark)
             {
-                benchmarkPickups.Step(dt, benchmarkGoal, 5.5f, out _, out _);
+                benchmarkPickups.Step(dt, benchmarkGoal, 5.5f, out _, out _, out _, terrain: environment);
                 RefillBenchmark();
             }
         }
@@ -275,9 +327,9 @@ namespace MiningSimulator.Ores
             benchmarkPickups?.Draw(view, bounds, Time.time);
         }
 
-        private void OnDefeated(EnemyHandle handle, Vector3 point, float angle, GameObject killer, HordeSpeciesData data, int level, StageEnemyVariant variant)
+        private void OnDefeated(EnemyHandle handle, Vector3 point, float angle, GameObject killer, HordeSpeciesData data, int level, StageEnemyVariant variant, int challengeId)
         {
-            if (owner) owner.HandleNativeHordeDefeat(point, angle, killer, data, level, variant);
+            if (owner) owner.HandleNativeHordeDefeat(point, angle, killer, data, level, variant, challengeId);
         }
 
         internal void SpawnCompanion(Vector3 point, int level, MonsterSpawnSettings.AllySettings settings, HordeSpeciesData data = null)

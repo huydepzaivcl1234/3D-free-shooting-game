@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.EventSystems;
 using System.Collections.Generic;
 using MiningSimulator.Ores;
 
@@ -10,20 +9,21 @@ namespace GameData.Player.Script
     public sealed class TopDownSurvivor : MonoBehaviour
     {
         public Camera viewCamera;
-        [Range(10,55)] public float cameraAngle=18f;
-        [Range(3,20)] public float cameraDistance=9.5f;
-        [Range(50,80)] public float fieldOfView=65f;
+        [Range(-8f,72f)] public float cameraAngle = 29f;
+        [Range(4f,18f)] public float cameraDistance = 10.8f;
+        [Range(50,80)] public float fieldOfView = 64f;
         public float cameraYaw;
         public float pivotHeight=1.2f;
-        public float lookAhead=1.8f;
+        public float lookAhead = .85f;
         private GameData.Player.Manager.InputManager input;
         private SurvivorAutoCombat combat;
         private CharacterHealth health;
-        [Range(.02f,.3f)] public float followSmoothTime=.085f;
+        [Range(.02f,.3f)] public float followSmoothTime = .072f;
         private Vector3 smoothedFocus, previousPlayerPosition, followVelocity;
         private Rigidbody body;
         private PlayerRagdoll ragdoll;
-        private bool initialized, orbiting;
+        private bool initialized, cursorCaptured;
+        private PlayerController1 playerController;
         [Header("Death orbit")]
         [SerializeField,Min(1)] private float deathDistance=3.2f;
         [SerializeField,Range(10,70)] private float deathPitch=28f;
@@ -50,13 +50,23 @@ namespace GameData.Player.Script
             deathView=true;deathDuration=Mathf.Max(.1f,seconds);deathElapsed=0;deathStartTime=Time.unscaledTime;
             deathYaw=viewCamera.transform.eulerAngles.y;deathStartPosition=viewCamera.transform.position;
             deathStartRotation=viewCamera.transform.rotation;deathStartFov=viewCamera.fieldOfView;
-            deathFocus=DeathFocus();deathFocusVelocity=Vector3.zero;orbiting=false;
+            deathFocus=DeathFocus();deathFocusVelocity=Vector3.zero;
+            ReleaseCameraCursor();
             var obstacles=new List<Renderer>();
             foreach(var enemy in CharacterHealth.ActiveMonsters){if(!enemy||(enemy.transform.position-deathFocus).sqrMagnitude>900)continue;foreach(var r in enemy.GetComponentsInChildren<Renderer>())if(r is MeshRenderer||r is SkinnedMeshRenderer)obstacles.Add(r);}
             deathObstacles=obstacles.ToArray();
         }
         public void EndDeathView(){if(!deathView)return;deathView=false;initialized=false;followVelocity=Vector3.zero;foreach(var pair in hiddenForDeath)if(pair.Key)pair.Key.forceRenderingOff=pair.Value;hiddenForDeath.Clear();deathObstacles=System.Array.Empty<Renderer>();}
-        private void OnDisable()=>EndDeathView();
+        private void OnDisable()
+        {
+            ReleaseCameraCursor();
+            EndDeathView();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) ReleaseCameraCursor();
+        }
         Vector3 DeathFocus()=>ragdoll&&ragdoll.IsRagdoll?ragdoll.FollowPosition+Vector3.up*.2f:transform.position+Vector3.up*.8f;
         private void UpdateDeathView()
         {
@@ -65,7 +75,7 @@ namespace GameData.Player.Script
             deathFocus=Vector3.SmoothDamp(deathFocus,DeathFocus(),ref deathFocusVelocity,.09f,Mathf.Infinity,dt);
             var rotation=Quaternion.Euler(deathPitch,deathYaw+360*orbit,0);
             var backwards=-(rotation*Vector3.forward);float distance=Mathf.Max(deathDistance,Mathf.Abs(transform.lossyScale.y)*deathDistance);
-            int count=Physics.SphereCastNonAlloc(deathFocus,.15f,backwards,cameraHits,distance,~LayerMask.GetMask("Enemy","Ragdoll"),QueryTriggerInteraction.Ignore);
+            int count=Physics.SphereCastNonAlloc(deathFocus,.15f,backwards,cameraHits,distance,deathCameraObstacles,QueryTriggerInteraction.Ignore);
             for(int i=0;i<count;i++){var c=cameraHits[i].collider;if(c.transform.IsChildOf(transform)||c.GetComponentInParent<CharacterHealth>())continue;distance=Mathf.Min(distance,Mathf.Max(.5f,cameraHits[i].distance-.1f));}
             float zoom=Mathf.SmoothStep(0,1,Mathf.Clamp01(deathElapsed/.65f));
             viewCamera.transform.SetPositionAndRotation(Vector3.Lerp(deathStartPosition,deathFocus+backwards*distance,zoom),Quaternion.Slerp(deathStartRotation,rotation,zoom));
@@ -77,7 +87,7 @@ namespace GameData.Player.Script
         private float displayedYaw, displayedAngle, displayedDistance, collisionDistance;
         private float yawVelocity, pitchVelocity, zoomVelocity, collisionVelocity;
         private readonly RaycastHit[] cameraHits=new RaycastHit[64];
-        private int cameraObstacles, solidMap;
+        private int cameraObstacles, solidMap, deathCameraObstacles;
 
         private float ClearDistance(Vector3 origin, Vector3 direction, float distance, float radius)
         {
@@ -109,11 +119,13 @@ namespace GameData.Player.Script
         private void Awake()
         {
             body=GetComponent<Rigidbody>();ragdoll=GetComponent<PlayerRagdoll>();input=GetComponent<GameData.Player.Manager.InputManager>();
+            playerController = GetComponent<PlayerController1>();
             combat=GetComponent<SurvivorAutoCombat>();
             health=GetComponent<CharacterHealth>();
             if(!viewCamera)viewCamera=Camera.main;
             solidMap = LayerMask.GetMask("Ground", "MapObstacle");
             cameraObstacles = solidMap | 1;
+            deathCameraObstacles = ~LayerMask.GetMask("Enemy", "Ragdoll");
             Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
         }
         private void FixedUpdate()
@@ -165,7 +177,7 @@ namespace GameData.Player.Script
                 collisionDistance = distance;
                 collisionVelocity = 0f;
             }
-            else collisionDistance = Mathf.SmoothDamp(collisionDistance, distance, ref collisionVelocity, .18f, Mathf.Infinity, dt);
+            else collisionDistance = Mathf.SmoothDamp(collisionDistance, distance, ref collisionVelocity, .22f, Mathf.Infinity, dt);
             var cameraPosition = clearFocus + backwards * collisionDistance;
             // Sphere casts can miss a collider that already overlaps their origin.
             if (Physics.CheckSphere(cameraPosition, radius, solidMap, QueryTriggerInteraction.Ignore) ||
@@ -180,36 +192,60 @@ namespace GameData.Player.Script
             return cameraPosition;
         }
 
+        private void ReleaseCameraCursor()
+        {
+            if (!cursorCaptured) return;
+            cursorCaptured = false;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        private void UpdateCameraInput(bool active)
+        {
+            var mouse = Mouse.current;
+            if (!active || !Application.isFocused || mouse == null || TowerPlacement.IsPlacing ||
+                Keyboard.current?.leftAltKey.isPressed == true)
+            {
+                ReleaseCameraCursor();
+                return;
+            }
+
+            if (!cursorCaptured || Cursor.lockState != CursorLockMode.Locked)
+            {
+                cursorCaptured = true;
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                return; // Skip the mouse delta produced by recentering.
+            }
+
+            Vector2 delta = mouse.delta.ReadValue();
+            float sensitivity = playerController ? playerController.EffectiveMouseSensitivity / 60f : .18f;
+            cameraYaw = Mathf.Repeat(cameraYaw + delta.x * sensitivity, 360f);
+            cameraAngle = Mathf.Clamp(cameraAngle - delta.y * sensitivity, -8f, 72f);
+
+            float scroll = mouse.scroll.ReadValue().y;
+            // Input System backends report either wheel ticks or 120-unit notches.
+            float notches = Mathf.Abs(scroll) >= 20f ? scroll / 120f : scroll;
+            cameraDistance = Mathf.Clamp(cameraDistance - notches * .8f, 4f, 18f);
+        }
+
         private void LateUpdate()
         {
-            if(!viewCamera)return;
-            if(deathView){UpdateDeathView();return;}
-            float dt=Time.deltaTime;
-            var mouse=Mouse.current;
-            bool controls=dt>0 && (!health||health.Health>0) && (!combat||combat.CanAttack);
-            if(!controls || mouse==null || !mouse.rightButton.isPressed) orbiting=false;
-            else if(mouse.rightButton.wasPressedThisFrame)
-                orbiting=EventSystem.current==null || !EventSystem.current.IsPointerOverGameObject();
-            if(controls && mouse!=null)
+            if (!viewCamera) return;
+            if (deathView) { UpdateDeathView(); return; }
+            bool running = Time.timeScale > 0f;
+            UpdateCameraInput(running && (!health || health.Health > 0f) && (!combat || combat.CanAttack));
+            if (!running) return;
+            float dt = Mathf.Min(.05f, Time.unscaledDeltaTime);
+            if (!initialized)
             {
-                if(orbiting)
-                {
-                    Vector2 delta=mouse.delta.ReadValue();
-                    cameraYaw=Mathf.Repeat(cameraYaw+delta.x*.12f,360);
-                    cameraAngle=Mathf.Clamp(cameraAngle-delta.y*.12f,10,55);
-                }
-                if(EventSystem.current==null || !EventSystem.current.IsPointerOverGameObject())
-                {
-                    float scroll=mouse.scroll.ReadValue().y;
-                    // Input System backends report either wheel ticks or 120-unit notches.
-                    float notches=Mathf.Abs(scroll)>=20f?scroll/120f:scroll;
-                    cameraDistance=Mathf.Clamp(cameraDistance-notches*.8f,3,20);
-                }
+                displayedYaw = cameraYaw;
+                displayedAngle = cameraAngle;
+                displayedDistance = collisionDistance = cameraDistance;
+                yawVelocity = pitchVelocity = zoomVelocity = collisionVelocity = 0f;
             }
-            if(dt<=0)return;
-            if(!initialized){displayedYaw=cameraYaw;displayedAngle=cameraAngle;displayedDistance=collisionDistance=cameraDistance;}
-            displayedYaw=Mathf.SmoothDampAngle(displayedYaw,cameraYaw,ref yawVelocity,.085f,Mathf.Infinity,dt);
-            displayedAngle=Mathf.SmoothDampAngle(displayedAngle,cameraAngle,ref pitchVelocity,.085f,Mathf.Infinity,dt);
+            displayedYaw = Mathf.SmoothDampAngle(displayedYaw, cameraYaw, ref yawVelocity, .043f, Mathf.Infinity, dt);
+            displayedAngle = Mathf.SmoothDampAngle(displayedAngle, cameraAngle, ref pitchVelocity, .043f, Mathf.Infinity, dt);
             displayedDistance=Mathf.SmoothDamp(displayedDistance,cameraDistance,ref zoomVelocity,.14f,Mathf.Infinity,dt);
             Quaternion rotation=Quaternion.Euler(displayedAngle,displayedYaw,0);
             Vector3 playerPosition=ragdoll&&ragdoll.IsRagdoll?ragdoll.FollowPosition-Vector3.up*.9f:transform.position;
@@ -220,7 +256,13 @@ namespace GameData.Player.Script
             bool teleport=initialized&&(playerPosition-previousPlayerPosition).sqrMagnitude>64;
             previousPlayerPosition=playerPosition;
             if(!initialized||teleport){smoothedFocus=focus;followVelocity=Vector3.zero;}
-            else if(dt>0)smoothedFocus=Vector3.SmoothDamp(smoothedFocus,focus,ref followVelocity,followSmoothTime,Mathf.Infinity,dt);
+            else
+            {
+                smoothedFocus = Vector3.SmoothDamp(smoothedFocus, focus, ref followVelocity, followSmoothTime, Mathf.Infinity, dt);
+                Vector3 lag = Vector3.ClampMagnitude(smoothedFocus - focus, 1.1f);
+                lag.y = Mathf.Clamp(lag.y, -.35f, .35f);
+                smoothedFocus = focus + lag;
+            }
             initialized=true;
             var cameraPosition = ResolveCameraPosition(pivot, smoothedFocus, rotation, displayedDistance, radius, dt);
             if (shakeElapsed < shakeSeconds)

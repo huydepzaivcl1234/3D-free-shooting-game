@@ -13,6 +13,9 @@ MonoBehaviour:
   m_Name: EnergyOrb
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.EnergyOrbWeaponData
   icon: {fileID: 21300000, guid: b1ac7a905ac95884ab2ae0228489c011, type: 3}
+  fireRateMultiplier: 1
+  knockback: 1.5
+  maximumAcquireRange: 20
   baseDamage: 1
   projectileCount: 1
   projectileBounces: 1

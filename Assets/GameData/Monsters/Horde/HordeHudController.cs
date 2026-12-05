@@ -1,6 +1,7 @@
 using TMPro;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MiningSimulator.Ores
 {
@@ -21,7 +22,9 @@ namespace MiningSimulator.Ores
         private RectTransform alertRect;
         private Material timerOutline;
         private Sprite xpSprite;
-        private string levelFormat, stageFormat, enemyFormat, goldFormat, complete;
+        private string levelFormat, stageFormat, enemyFormat, complete;
+        private Image clockIcon;
+        private Sprite clockNormal, clockOvertime;
         private float barTarget, displayedGold = -1f, alertRemaining;
         private int level = -1, stage = -1, enemies = -1, cap = -1, seconds = -1;
         private bool overtime, completed;
@@ -38,6 +41,10 @@ namespace MiningSimulator.Ores
             timerOutline.SetFloat(ShaderUtilities.ID_OutlineWidth, .23f);
             timerOutline.SetColor(ShaderUtilities.ID_OutlineColor, new Color32(12, 13, 16, 255));
             timerText.fontSharedMaterial = timerOutline;
+            clockNormal = SurvivorHudIcons.Load("Time");
+            clockOvertime = SurvivorHudIcons.Load("Overtime");
+            clockIcon = SurvivorHudIcons.Attach(timerText, clockNormal, 32f, -77f);
+            SurvivorHudIcons.Attach(goldText, SurvivorHudIcons.Load("Gold"), 20f);
             WarmLabel(levelText);
             WarmLabel(timerText);
             WarmLabel(stageText);
@@ -89,7 +96,6 @@ namespace MiningSimulator.Ores
             levelFormat = MiningLocalization.TextKey("HORDE_HUD_LEVEL", "LV. {0}");
             stageFormat = MiningLocalization.TextKey("HORDE_HUD_STAGE", "STAGE {0}");
             enemyFormat = MiningLocalization.TextKey("HORDE_HUD_ENEMIES", "ENEMIES {0} / {1}");
-            goldFormat = MiningLocalization.TextKey("HORDE_HUD_GOLD", "GOLD {0}");
             complete = MiningLocalization.TextKey("HORDE_HUD_COMPLETE", "RUN COMPLETE");
             alertText.SetText(MiningLocalization.TextKey("HORDE_HUD_SWARM", "FINAL SWARM!"));
             stage = enemies = level = seconds = -1;
@@ -111,7 +117,7 @@ namespace MiningSimulator.Ores
             value = Mathf.Floor(value);
             if (value == displayedGold) return;
             displayedGold = value;
-            goldText.SetText(goldFormat, value);
+            goldText.SetText("{0:0}", value);
         }
 
         private void StartAlert() => alertRemaining = alertDuration;
@@ -131,6 +137,8 @@ namespace MiningSimulator.Ores
                 seconds = nowSecond;
                 overtime = nowOvertime;
                 completed = nowComplete;
+                SurvivorHudIcons.SetClock(clockIcon, clockNormal, clockOvertime, overtime);
+                if (clockIcon) clockIcon.enabled = !completed;
                 timerText.color = overtime ? new Color32(255, 66, 70, 255) : new Color32(250, 245, 231, 255);
                 if (completed) timerText.SetText(complete);
                 else timerText.SetText("{0:00}:{1:00}", seconds / 60, seconds % 60);
@@ -161,6 +169,40 @@ namespace MiningSimulator.Ores
                 alertRect.localScale = Vector3.one * (1f + .045f * pulse);
                 alert.alpha = Mathf.Clamp01(alertRemaining * 4f) * (.83f + .17f * pulse);
             }
+        }
+    }
+
+    internal static class SurvivorHudIcons
+    {
+        public static Sprite Load(string icon) => Resources.Load<Sprite>("SurvivorHud" + icon);
+
+        public static Image Attach(TMP_Text label, Sprite sprite, float size, float centeredOffset = 0f)
+        {
+            if (!sprite) return null;
+            var image = new GameObject(sprite.name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            var rect = image.rectTransform;
+            rect.SetParent(label.transform, false);
+            bool centered = centeredOffset != 0f;
+            rect.anchorMin = rect.anchorMax = new Vector2(centered ? .5f : 0f, .5f);
+            rect.sizeDelta = Vector2.one * size;
+            rect.anchoredPosition = new Vector2(centered ? centeredOffset : size * .5f, 0f);
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            if (!centered)
+            {
+                label.alignment = TextAlignmentOptions.MidlineLeft;
+                Vector4 margin = label.margin;
+                margin.x = size + 5f;
+                label.margin = margin;
+            }
+            return image;
+        }
+
+        public static void SetClock(Image clock, Sprite normal, Sprite overtime, bool isOvertime)
+        {
+            Sprite sprite = isOvertime && overtime ? overtime : normal;
+            if (clock && clock.sprite != sprite) clock.sprite = sprite;
         }
     }
 }

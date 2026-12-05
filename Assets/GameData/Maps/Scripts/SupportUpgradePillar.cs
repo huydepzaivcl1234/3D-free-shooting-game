@@ -1,8 +1,12 @@
+using GameData.Player.Script;
 using UnityEngine;
+using TMPro;
 using UnityEngine.Rendering;
 
 namespace MiningSimulator.Ores
 {
+    internal enum ForestShrineKind { Charge, Greed, Challenge, Bloody, Succ, Lantern }
+
     [DisallowMultipleComponent]
     public sealed class SupportUpgradePillar : MonoBehaviour
     {
@@ -29,28 +33,75 @@ namespace MiningSimulator.Ores
         private UiPanelCoordinator coordinator;
         private GameMainMenu menu;
         private PlayerSupportUpgrades upgrades;
-        private MiningCardSystem cards;
+        private PlayerStats stats;
+        private SurvivorDailyLoot lanternLoot;
+
         private MaterialPropertyBlock lanternProperties;
+        private MaterialPropertyBlock flashProperties;
+        private MeshRenderer shrineModel, shockwave, chargeRing;
+        private Mesh terrainChargeRing;
+        private MaterialPropertyBlock chargeProperties;
+        private int drawnCharge = -1;
+        private float feedbackUntil;
         private bool golden;
-        private Color ShrineColor => golden ? new Color(1f, .84f, .24f, .95f) : InactiveColor;
+        internal ForestShrineKind Kind { get; private set; }
+        internal int ChargePercent { get; private set; }
+        internal bool ChargesOnEnter => Kind is ForestShrineKind.Charge or ForestShrineKind.Lantern;
+        private Color ShrineColor => Kind != ForestShrineKind.Charge ? InactiveColor : golden ? new Color(1f, .84f, .24f, .95f) : InactiveColor;
         private string saveKey;
         private Camera view;
+        private TextMeshPro chargeLabel;
+        private float chargeLabelHeight, chargeLabelOffset;
+        private int lastDisplayedPercent = -1;
+        private static readonly string[] PercentStrings = BuildPercentStrings();
+
+        private static string[] BuildPercentStrings()
+        {
+            var labels = new string[101];
+            for (int i = 0; i < labels.Length; i++)
+                labels[i] = i.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+            return labels;
+        }
         private LineRenderer groundRing, chargeTrack, chargeFill;
         private readonly Vector3[] arc = new Vector3[RingSegments + 1];
         private float elapsed, chargeCenterHeight;
-        private bool claimed, exhausted;
+        private bool claimed;
 
         internal void Initialize(IProceduralArena arena, int slot, CharacterHealth player,
-            MonsterSpawnZone stage, UiPanelCoordinator coordinator, GameMainMenu menu)
+            MonsterSpawnZone stage, UiPanelCoordinator coordinator, GameMainMenu menu, ForestShrineKind kind = ForestShrineKind.Charge,
+            LanternPillarSettings tuning = null)
         {
             this.player = player;
             this.stage = stage;
             this.coordinator = coordinator;
             this.menu = menu;
+            Kind = kind;
+            if (tuning) settings = tuning;
             saveKey = MakeSaveKey(arena.Seed, slot);
-            golden = new System.Random(unchecked(arena.Seed * 397 ^ slot * 7919)).NextDouble() < .10;
-            cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
+            stats = player ? player.GetComponent<PlayerStats>() : null;
+            golden = kind == ForestShrineKind.Charge &&
+                new System.Random(unchecked(arena.Seed * 397 ^ slot * 7919)).NextDouble() <
+                Mathf.Clamp(.1f + (stats ? stats.LuckBonus : 0f) * .1f, .1f, .35f);
+            if (kind == ForestShrineKind.Charge && transform.childCount > 0)
+            {
+                var child = transform.GetChild(0);
+                chargeRing = child.GetComponent<MeshRenderer>();
+                if (chargeRing && chargeRing.sharedMaterial && chargeRing.sharedMaterial.HasProperty("_Progress"))
+                {
+                    FitChargeRingToTerrain(arena, child);
+                    chargeProperties = new MaterialPropertyBlock();
+                    if (golden) chargeProperties.SetColor("_Tint",new Color(2.5f,1.4f,.11f,.95f));
+                    DrawGroundCharge(0);
+                }
+                else chargeRing = null;
+            }
             lanternProperties = new MaterialPropertyBlock();
+            shrineModel = GetComponent<MeshRenderer>();
+            if (ChargesOnEnter) BuildChargeNumber();
+            if (kind == ForestShrineKind.Lantern && player)
+                lanternLoot = FindAnyObjectByType<SurvivorDailyLoot>(FindObjectsInactive.Include);
+            if (kind is ForestShrineKind.Greed or ForestShrineKind.Challenge or ForestShrineKind.Succ)
+                flashProperties = new MaterialPropertyBlock();
             if (!ringMaterial) return;
 
             groundRing = CreateLine("Activation radius", golden ? .18f : .12f, ShrineColor);
@@ -85,6 +136,60 @@ namespace MiningSimulator.Ores
             ShowCharge(false);
         }
 
+        private void FitChargeRingToTerrain(IProceduralArena arena, Transform ring)
+        {
+            if (!ring.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh) return;
+
+            terrainChargeRing = Instantiate(filter.sharedMesh);
+            var vertices = terrainChargeRing.vertices;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 point = ring.TransformPoint(vertices[i]);
+                if (arena.TrySample(point, out var surface, out _))
+                {
+                    point.y = surface.y + .12f;
+                    vertices[i] = ring.InverseTransformPoint(point);
+                }
+            }
+            terrainChargeRing.vertices = vertices;
+            terrainChargeRing.RecalculateBounds();
+            filter.sharedMesh = terrainChargeRing;
+        }
+
+        private void OnDestroy()
+        {
+            if (terrainChargeRing) Destroy(terrainChargeRing);
+        }
+
+        internal void BindShockwave(GameObject ring)
+        {
+            if (!ring) return;
+            var wave = Instantiate(ring, transform);
+            wave.name = "Challenge activation shockwave";
+            shockwave = wave.GetComponent<MeshRenderer>();
+            if (shockwave) shockwave.enabled = false;
+        }
+
+        private void TickFeedback()
+        {
+            if (feedbackUntil <= 0f) return;
+            float remaining = Mathf.Clamp01((feedbackUntil-Time.time)/.55f);
+            if (shrineModel && Kind == ForestShrineKind.Greed)
+            {
+                flashProperties.SetColor("_EmissionColor",Color.white * Mathf.Lerp(3.1f,8f,remaining));
+                shrineModel.SetPropertyBlock(flashProperties);
+            }
+            if (shockwave)
+            {
+                shockwave.enabled = remaining > 0f;
+                shockwave.transform.localScale = Vector3.one * (Mathf.Lerp(.23f,1.3f,1f-remaining) / transform.lossyScale.x);
+                flashProperties.SetColor("_Tint", Kind == ForestShrineKind.Succ
+                    ? new Color(.03f,1.45f,2.5f,remaining) : new Color(.95f,.18f,2f,remaining));
+                shockwave.SetPropertyBlock(flashProperties);
+            }
+            if (remaining <= 0f) feedbackUntil = 0f;
+        }
+
         internal static string MakeSaveKey(int seed, int slot) =>
             System.FormattableString.Invariant($"lantern:{seed}:{slot}");
 
@@ -103,9 +208,11 @@ namespace MiningSimulator.Ores
             return line;
         }
 
-        private void LateUpdate()
+        internal void TickInteraction(bool interact)
         {
             if (saveKey == null || !player) return;
+            TickFeedback();
+            RefreshChargeNumber();
 
             Vector3 offset = player.transform.position - transform.position;
             float horizontalDistance = offset.x * offset.x + offset.z * offset.z;
@@ -117,8 +224,6 @@ namespace MiningSimulator.Ores
 
             if (restoring)
             {
-                if (exhausted && groundRing) groundRing.startColor = groundRing.endColor = InactiveColor;
-                exhausted = false;
                 ResetCharge();
                 return;
             }
@@ -133,41 +238,129 @@ namespace MiningSimulator.Ores
             if (!near)
             {
                 if (live) elapsed = Mathf.Max(0f, elapsed - Time.deltaTime * .5f);
+                ChargePercent = claimed ? 100 : Mathf.Clamp(Mathf.FloorToInt(elapsed / ChargeSeconds * 100f),0,100);
+                DrawGroundCharge(ChargePercent);
                 ShowCharge(false);
                 return;
             }
-            if (!live || !upgrades || claimed || exhausted) return;
-            elapsed += Time.deltaTime;
-            float progress = Mathf.Clamp01(elapsed / Mathf.Max(.1f, settings ? settings.chargeSeconds : chargeSeconds));
+            if (!live || !upgrades || claimed) return;
+            if (!ChargesOnEnter)
+            {
+                if (interact && stage && stage.TryActivateForestShrine(Kind, transform.position))
+                {
+                    upgrades.MarkPillarClaimed(saveKey);
+                    if (flashProperties != null) feedbackUntil = Time.time + .55f;
+                    SetClaimed(true);
+                    MonsterSpawnZone.CaptureWorldsIfDue(force: true);
+                }
+                return;
+            }
+            elapsed = Mathf.Min(ChargeSeconds, elapsed + Time.deltaTime);
+            float progress = Mathf.Clamp01(elapsed / ChargeSeconds);
+            ChargePercent = Mathf.FloorToInt(progress * 100f);
+            DrawGroundCharge(ChargePercent);
             if (progress < 1f)
             {
                 DrawCharge(progress);
                 return;
             }
 
-            if (cards && cards.OpenShrineDraft(golden))
+            if (Kind == ForestShrineKind.Charge)
             {
-                upgrades.MarkPillarClaimed(saveKey);
+                if (upgrades.CanReceiveReward && SurvivorChestRewardPanel.ShowShrine(coordinator, this, stats, golden))
+                    ShowCharge(false);
+                return;
+            }
+
+            if (lanternLoot && lanternLoot.TryGrantLanternReward(upgrades, saveKey))
+            {
                 SetClaimed(true);
-                ResetCharge();
+                GameSaveHost.RequestCheckpoint();
             }
-            else
-            {
-                exhausted = true;
-                ResetCharge();
-            }
+            ResetCharge();
+        }
+
+        internal bool TryResolveChargeShrine(SurvivorUpgradeId stat, int amount)
+        {
+            if (Kind != ForestShrineKind.Charge || claimed || ChargePercent != 100 ||
+                !upgrades || !upgrades.CanReceiveReward || upgrades.HasClaimedPillar(saveKey)) return false;
+            if (amount > 0 && (!stats || !stats.GrantShrineBoon(stat, amount, golden))) return false;
+            upgrades.MarkPillarClaimed(saveKey);
+            SetClaimed(true);
+            ResetCharge();
+            GameSaveHost.RequestCheckpoint();
+            return true;
         }
 
         private void ResetCharge()
         {
             elapsed = 0f;
+            ChargePercent = claimed ? 100 : 0;
+            DrawGroundCharge(ChargePercent);
             ShowCharge(false);
+        }
+
+        private void BuildChargeNumber()
+        {
+            var number = new GameObject("Charge percentage");
+            number.transform.SetParent(transform,false);
+            chargeLabel = number.AddComponent<TextMeshPro>();
+            chargeLabel.font = TMP_Settings.defaultFontAsset;
+            chargeLabel.alignment = TextAlignmentOptions.Center;
+            chargeLabel.fontSize = 35f;
+            chargeLabel.color = golden ? new Color(1f,.84f,.29f) : new Color(.62f,1f,1f);
+            chargeLabel.rectTransform.sizeDelta = new Vector2(15f,6f);
+            number.transform.localScale = Vector3.one * (.12f / transform.lossyScale.x);
+            var renderer = number.GetComponent<MeshRenderer>();
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            if (shrineModel)
+            {
+                var bounds = shrineModel.bounds;
+                chargeLabelHeight = bounds.center.y - transform.position.y;
+                chargeLabelOffset = Mathf.Max(bounds.extents.x,bounds.extents.z) + .06f;
+            }
+            else
+            {
+                chargeLabelHeight = 1.5f;
+                chargeLabelOffset = .7f;
+            }
+        }
+
+        private void RefreshChargeNumber()
+        {
+            if (!chargeLabel) return;
+            if (!view || !view.isActiveAndEnabled) view = Camera.main;
+            bool visible = view && (player.transform.position-transform.position).sqrMagnitude <= 28f*28f;
+            if (chargeLabel.enabled != visible) chargeLabel.enabled = visible;
+            if (!visible) return;
+            int percent = ChargePercent;
+            if (lastDisplayedPercent != percent)
+            {
+                lastDisplayedPercent = percent;
+                chargeLabel.text = PercentStrings[percent];
+            }
+            Vector3 toward = view.transform.position - transform.position;
+            toward.y = 0f;
+            chargeLabel.transform.SetPositionAndRotation(transform.position + Vector3.up * chargeLabelHeight +
+                toward.normalized * chargeLabelOffset, view.transform.rotation);
+        }
+
+        private float ChargeSeconds => Mathf.Max(.1f, settings ? settings.chargeSeconds : chargeSeconds);
+
+        private void DrawGroundCharge(int percent)
+        {
+            if (!chargeRing || percent == drawnCharge) return;
+            drawnCharge = percent;
+            chargeProperties.SetFloat("_Progress",Mathf.Clamp01(percent*.01f));
+            chargeRing.SetPropertyBlock(chargeProperties);
         }
 
         private void SetClaimed(bool value)
         {
             if (claimed == value) return;
             claimed = value;
+            ChargePercent = value ? 100 : 0;
+            DrawGroundCharge(ChargePercent);
             if (groundRing) groundRing.startColor = groundRing.endColor = value ? ClaimedColor : ShrineColor;
             if (!lantern) return;
 

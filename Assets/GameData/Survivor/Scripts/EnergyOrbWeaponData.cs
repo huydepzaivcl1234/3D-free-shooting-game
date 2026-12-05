@@ -7,10 +7,15 @@ namespace GameData.Player.Script
     public sealed class EnergyOrbWeaponData : WeaponData
     {
         public const int StatCount = 5;
+        [Header("Base attack")]
         [Min(0)] public float baseDamage = 1f;
+        [Min(.01f), Tooltip("Multiplier for attacks per second. 1 uses the Survivor combat rate.")]
+        public float fireRateMultiplier = 1f;
+        [Min(0f)] public float knockback = 1.5f;
         [Min(1)] public int projectileCount = 1;
         [Min(0)] public int projectileBounces = 1;
         [Min(.1f)] public float baseAcquireRange = 11f;
+        [Min(.1f)] public float maximumAcquireRange = 20f;
         [Min(.1f)] public float projectileSpeed = 22f;
         [Min(.01f)] public float radius = .14f;
         [Min(.1f)] public float bounceRange = 6f;

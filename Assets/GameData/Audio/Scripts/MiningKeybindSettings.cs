@@ -14,8 +14,6 @@ namespace MiningSimulator.Ores
             public string labelKey;
             public string actionName;
             public string compositePart;
-            public bool cameraLock;
-            public bool fpsWeapon;
             public Button button;
             public TextMeshProUGUI label;
             public TextMeshProUGUI value;
@@ -28,7 +26,7 @@ namespace MiningSimulator.Ores
         [SerializeField] private BindingRow[] rows;
         [SerializeField] private Button openButton, backButton, resetButton;
         [SerializeField] private Button closeButton;
-        [SerializeField] private TextMeshProUGUI statusLabel;
+        [SerializeField] private TextMeshProUGUI statusLabel, shortcutLabel;
         [Min(1f), SerializeField] private float rebindTimeoutSeconds = 10f;
         private const string PlayerKey = "MiningSimulator.CustomPlayerBindings.v1";
         private InputActionRebindingExtensions.RebindingOperation operation;
@@ -41,26 +39,25 @@ namespace MiningSimulator.Ores
         {
             if (playerInput == null) playerInput = FindFirstObjectByType<PlayerInput>();
             if (playerInput == null || playerInput.actions == null) return;
-            EnsureBuildRow();
             try
             {
                 if (PlayerPrefs.HasKey(PlayerKey)) playerInput.actions.LoadBindingOverridesFromJson(PlayerPrefs.GetString(PlayerKey));
             }
             catch (Exception e) { Debug.LogWarning("Unable to read saved controls: " + e.Message, this); }
+            var map = playerInput.currentActionMap ?? playerInput.actions.FindActionMap(playerInput.defaultActionMap);
             foreach (var row in rows)
             {
-                row.action = row.cameraLock || row.fpsWeapon ? null : playerInput.currentActionMap?.FindAction(row.actionName);
+                row.action = map?.FindAction(row.actionName);
                 if (row.button != null) row.button.interactable = row.action != null;
                 if (row.action != null)
                     for (int i = 0; i < row.action.bindings.Count; i++)
                     {
                         var binding = row.action.bindings[i];
-                        if (!binding.isComposite && (binding.path.Contains("<Keyboard>") || row.cameraLock || row.fpsWeapon) &&
+                        if (!binding.isComposite && binding.path.Contains("<Keyboard>") &&
                             (string.IsNullOrEmpty(row.compositePart) || binding.name == row.compositePart))
                         { row.index = i; break; }
                     }
-                var captured = row;
-                row.button.onClick.AddListener(() => BeginRebind(captured));
+                if (row.button) row.button.onClick.AddListener(() => BeginRebind(row));
             }
             openButton.onClick.AddListener(Open);
             backButton.onClick.AddListener(Close);
@@ -68,20 +65,6 @@ namespace MiningSimulator.Ores
             closeButton?.onClick.AddListener(Close);
             controlsPanel.SetActive(false);
             RefreshLabels();
-        }
-        public void EnsureBuildRow()
-        {
-            if(rows==null||rows.Length==0||controlsPanel==null)return;
-            foreach(var row in rows)if(row.actionName=="Build"&&!row.cameraLock)return;
-            var template=rows[rows.Length-1];
-            if(template.button==null||template.label==null)return;
-            var button=Instantiate(template.button,template.button.transform.parent,false);
-            button.name="Build Binding";button.onClick=new Button.ButtonClickedEvent();
-            ((RectTransform)button.transform).anchoredPosition-=new Vector2(0,48);
-            var label=Instantiate(template.label,template.label.transform.parent,false);
-            label.name="Build Action";label.rectTransform.anchoredPosition-=new Vector2(0,48);
-            Array.Resize(ref rows,rows.Length+1);
-            rows[rows.Length-1]=new BindingRow {labelKey="Build",actionName="Build",button=button,label=label,value=button.GetComponentInChildren<TextMeshProUGUI>(true)};
         }
         private void OnEnable()
         {
@@ -128,7 +111,7 @@ namespace MiningSimulator.Ores
         {
             var row = editing;
             var op = operation; operation = null; editing = null;
-            bool duplicate = false;
+            bool duplicate = completed && row != null && IsReserved(row.action.bindings[row.index].effectivePath);
             if (completed && row != null)
                 foreach (var other in rows)
                     if (other != row && other.action != null && other.index >= 0 &&
@@ -148,6 +131,10 @@ namespace MiningSimulator.Ores
             RefreshLabels();
             if (duplicate) statusLabel.text = MiningLocalization.Text("KEY ALREADY IN USE");
         }
+        private static bool IsReserved(string path) =>
+            path is "<Keyboard>/q" or "<Keyboard>/e" or "<Keyboard>/leftAlt" or "<Keyboard>/escape" or
+                "<Keyboard>/leftCtrl" or "<Keyboard>/c";
+
         private void Cancel() { if (operation != null) operation.Cancel(); }
         public void ResetBindings()
         {
@@ -165,9 +152,11 @@ namespace MiningSimulator.Ores
             if (rows == null) return;
             foreach (var row in rows)
             {
-                if (row.label != null) row.label.text = row.actionName=="Build"?MiningLocalization.Text("Build","Xây dựng"):MiningLocalization.Text(row.labelKey);
+                if (row.label != null) row.label.text = MiningLocalization.Text(row.labelKey);
                 if (row.value != null) row.value.text = row.action != null && row.index >= 0 ? row.action.GetBindingDisplayString(row.index) : "—";
             }
+            if (shortcutLabel) shortcutLabel.text = MiningLocalization.TextKey("SETTINGS_SURVIVOR_SHORTCUTS",
+                "Q Ability | E Interact | Alt Cursor | Wheel Zoom");
             if (statusLabel != null && operation == null) statusLabel.text = MiningLocalization.Text("CLICK TO CHANGE KEY");
             SetText(openButton, "CONTROLS"); SetText(backButton, "BACK"); SetText(resetButton, "RESET KEYS");
         }

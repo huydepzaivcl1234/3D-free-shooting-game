@@ -18,6 +18,7 @@ namespace MiningSimulator.Ores
         private readonly Transform actor;
         private readonly Branch[] branches;
         private Quaternion tilt = Quaternion.identity;
+        internal Quaternion Rotation => tilt;
         private int index = -1;
         private bool applied;
 

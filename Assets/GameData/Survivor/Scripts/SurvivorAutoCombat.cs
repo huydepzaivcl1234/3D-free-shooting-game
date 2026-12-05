@@ -94,7 +94,12 @@ namespace GameData.Player.Script
         }
         public float EffectiveDamage=>Stats?Stats.CalculateSurvivorDamage(BaseDamage):BaseDamage;
         public float AttackInterval=>1f/ShotsPerSecond;
-        public float ShotsPerSecond=>Stats?Stats.CalculateAttacksPerSecond():data?data.AttacksPerSecond():BaseFireRate;
+        public float ShotsPerSecond => OrbShotsPerSecond();
+        internal float OrbShotsPerSecond(float bonusPercent = 0f)
+        {
+            float rate = Stats ? Stats.CalculateAttacksPerSecond(bonusPercent) : data ? data.AttacksPerSecond(bonusPercent) : BaseFireRate;
+            return rate * (data && data.energyOrb ? Mathf.Max(.01f, data.energyOrb.fireRateMultiplier) : 1f);
+        }
         public int TrueProjectileCount=>Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.TrueBarrage)>0?Mathf.Clamp(Mathf.RoundToInt(Stats.AbilityData.epic.trueBarrage.projectileCount.At(Stats.UpgradeLevel(SurvivorUpgradeId.TrueBarrage))),0,SurvivorUpgradeData.LevelCap):0;
         private int ElementalProjectileCount=>(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.Burn)>0?1:0)+(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.Frostbite)>0?1:0);
         public int ProjectileCount=>OrbProjectileCount+ElementalProjectileCount+(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.TwinMagic)>0?1:0)+TrueProjectileCount;

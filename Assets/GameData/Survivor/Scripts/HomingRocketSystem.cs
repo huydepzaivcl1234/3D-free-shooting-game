@@ -356,6 +356,7 @@ namespace GameData.Player.Script
 
         private void Detonate(HordeDataWorld world, Flight shot, float3 point, float now)
         {
+            ForestPots.Active?.Strike(point, point, shot.blast);
             float bossReach = shot.blast + shot.radius;
             float r2 = bossReach * bossReach;
             if (world != null)
@@ -375,7 +376,7 @@ namespace GameData.Player.Script
                     if (math.lengthsq(radial) > reach * reach) continue;
                     int tier = CombatCritical.RollTier(shot.crit, Random.value);
                     float amount = CombatCritical.Scale(shot.damage, shot.critMultiplier, tier);
-                    world.Damage(handle, amount, CombatDamageType.Physical, source,
+                    world.Damage(handle, amount, weapon.damageType, source,
                         math.normalizesafe(new float3(radial.x, 0f, radial.z)) * weapon.knockback, tier, weaponHit: true);
                 }
                 enemies.Clear();
@@ -386,9 +387,8 @@ namespace GameData.Player.Script
                 if (!boss || !boss.IsTargetable || !boss.TryGetBossContact(out var bounds, out _, out _) ||
                     bounds.SqrDistance(point) > r2) continue;
                 int tier = CombatCritical.RollTier(shot.crit, Random.value);
-                if (boss.DealDamageWithTrueBonus(CombatCritical.Scale(shot.damage, shot.critMultiplier, tier),
-                    CombatDamageType.Physical, source, 0f, critTier: tier, weaponHit: true) > 0f)
-                    PlayerSupportUpgrades.Knockback(boss, point, weapon.knockback);
+                boss.DealDamageWithTrueBonus(CombatCritical.Scale(shot.damage, shot.critMultiplier, tier),
+                    weapon.damageType, source, 0f, critTier: tier, weaponHit: true);
             }
             if (burstCount < bursts.Length)
                 bursts[burstCount++] = new Burst { radius = shot.blast, time = now, point = point };

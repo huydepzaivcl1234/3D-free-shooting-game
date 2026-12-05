@@ -46,6 +46,8 @@ namespace MiningSimulator.Ores
         public event System.Action Died;
         [SerializeField] private Transform healthBar;
         [SerializeField] private MicroBar microBar;
+        private UnityEngine.UI.Image hpFill, ghostFill;
+        private float currentHpFill, ghostDamageFill, targetHpFill, chipHold;
         [SerializeField] private TMP_Text healthLabel;
         [Header("Micro Bar labels (optional styled layout)")]
         [SerializeField] private TMP_Text levelLabel;
@@ -111,7 +113,7 @@ namespace MiningSimulator.Ores
             spawnedMaxHealth = Mathf.Max(1, value);
             initializedMaxHealth = MaxHealth;
             health = MaxHealth;
-            if (!IsMonster && microBar != null) microBar.Initialize(MaxHealth);
+            if (!IsMonster && !hpFill && microBar != null) microBar.Initialize(MaxHealth);
             Refresh(true);
         }
 
@@ -132,7 +134,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             spawnedMaxHealth = Mathf.Max(1f, value);
             initializedMaxHealth = MaxHealth;
             health = alive ? Mathf.Clamp(preserveDamage ? health + MaxHealth - oldMax : MaxHealth, 0f, MaxHealth) : 0f;
-            if (!IsMonster && microBar != null) microBar.Initialize(MaxHealth);
+            if (!IsMonster && !hpFill && microBar != null) microBar.Initialize(MaxHealth);
             Refresh(true);
         }
         public void ConfigureRegeneration(float amount, float interval)
@@ -147,7 +149,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         public float HealingMultiplier => 1f + (Mathf.Max(0f,
             HasPlayerStats ? (EquipmentBonuses != null ? EquipmentBonuses.healingBonusPercent : 0f) : healingBonusPercent) +
             
-            (HasPlayerStats ? PlayerStats.CardHealingPercent : 0f) +
+            (HasPlayerStats ? PlayerStats.CardHealingPercent + PlayerStats.AppetiteHealingBonus : 0f) +
             (PlayerStats?.Support?.Level(SupportUpgradeId.Healing) ?? 0)) * 0.01f;
         public float EffectiveRegenAmount => RegenAmount * HealingMultiplier;
         private float initializedMaxHealth;
@@ -191,10 +193,10 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
 
         public float DealDamage(float amount, CombatDamageType type, GameObject source)
             => DealDamageWithTrueBonus(amount, type, source, 0f);
-        public float DealPeriodicDamage(float amount, CombatDamageType type, GameObject source, bool weaponHit = false)
+        public float DealPeriodicDamage(float amount, CombatDamageType type, GameObject source, bool weaponHit = false, bool abilityProc = false)
         {
             int tier = CombatCritical.RollAbility(source);
-            return DealDamageWithTrueBonus(CombatCritical.Scale(amount, CombatCritical.AbilityMultiplier(source), tier), type, source, 0f, false, true, critTier: tier, weaponHit: weaponHit);
+            return DealDamageWithTrueBonus(CombatCritical.Scale(amount, CombatCritical.AbilityMultiplier(source), tier), type, source, 0f, false, true, abilityProc: abilityProc, critTier: tier, weaponHit: weaponHit);
         }
 
         // One damage event for a normal strike plus its unmitigated on-hit bonus.
@@ -209,7 +211,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             trueBonus *= outgoing;
             amount = CombatDamage.Resolve(amount, type, Armor, MagicResistance, ResistanceScale);
             amount += CombatDamage.NonNegative(trueBonus);
-            if (PlayerStats != null) amount *= 1f - PlayerStats.ConsumableDamageReduction;
+            if (PlayerStats != null) amount *= (1f - PlayerStats.ConsumableDamageReduction) * PlayerStats.SkullDamageTakenMultiplier;
             if (Time.timeAsDouble < fallRecoveryGraceUntil || !damageEnabled || amount <= 0f || health <= 0f || survival&&survival.ReprieveActive) return 0f;
             float evasion = !IsMonster && !periodic && PlayerStats ? PlayerStats.EvasionChance : 0f;
             if (evasion > 0f && (evasion >= 1f || Random.value < evasion))
@@ -240,7 +242,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             // actually crossed zero owns death notification (avoid nested double Died).
             bool killedByThisHit = health <= 0f;
             if (weaponHit && IsMonster && !IsSupportAlly && dealt > 0f) OrbitalRobotSummon.RecordWeaponHit(source);
-            Refresh(false, UpdateAnim.Damage, previous);
+            Refresh(false, previous);
             bool previousProc=IsAbilityProcDamage;IsAbilityProcDamage=abilityProc;
             bool previousPeriodic = IsPeriodicDamage;
             bool previousGunShot = IsGunShot;
@@ -292,7 +294,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         {
             if (amount <= 0f || health <= 0f) return;
             health = Mathf.Min(MaxHealth, health + amount * HealingMultiplier);
-            Refresh(false, UpdateAnim.Heal);
+            Refresh(false);
         }
 
         internal void Regenerate(float amount)
@@ -335,6 +337,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         {
             TickContactFlash(Time.deltaTime);
             if (!hordeOwner) TickHealth(Time.deltaTime);
+            TickHealthFill(Time.deltaTime);
         }
         internal void TickHordeHealth(float deltaTime) => TickHealth(deltaTime);
 
@@ -350,7 +353,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 // Expiring maximum-HP buffs must not silently kill a low-health player.
                 if (health > 0) health = Mathf.Clamp(health + Mathf.Max(0, maximum - initializedMaxHealth), 0, maximum);
                 initializedMaxHealth = maximum;
-                if (!IsMonster && microBar != null) microBar.Initialize(maximum);
+                if (!IsMonster && !hpFill && microBar != null) microBar.Initialize(maximum);
                 Refresh(true);
             }
             if (health <= 0f || health >= maximum || RegenAmount <= 0f)
@@ -395,8 +398,9 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             initializedMaxHealth = MaxHealth;
             if (!IsMonster && microBar == null && healthBar != null)
                 microBar = healthBar.GetComponent<MicroBar>();
+            if (!IsMonster && microBar) microBar.TryGetManualImageFills(out hpFill, out ghostFill);
             if (!IsMonster && healthLabel == null && healthBar != null) healthLabel = healthBar.GetComponentInChildren<TMP_Text>(true);
-            if (!IsMonster && microBar != null) microBar.Initialize(MaxHealth);
+            if (!IsMonster && !hpFill && microBar != null) microBar.Initialize(MaxHealth);
             Refresh(true);
         }
 
@@ -427,7 +431,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 healthBar.rotation = Quaternion.LookRotation(toBar, healthCamera.transform.up);
         }
 
-        private void Refresh(bool skipAnimation, UpdateAnim updateType = UpdateAnim.Damage, float previousHealth = -1f)
+        private void Refresh(bool skipAnimation, float previousHealth = -1f)
         {
             if (IsMonster)
             {
@@ -444,9 +448,33 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
 
             bool showBar = screenSpaceBar || health < MaxHealth - .001f;
             if (showBar && healthBar && !healthBar.gameObject.activeSelf) healthBar.gameObject.SetActive(true);
-            if (microBar != null) microBar.UpdateBar(health, skipAnimation, updateType);
+            if (hpFill)
+            {
+                float ratio = Mathf.Clamp01(health / MaxHealth);
+                if (skipAnimation)
+                {
+                    currentHpFill = ghostDamageFill = ratio;
+                    chipHold = 0f;
+                    hpFill.fillAmount = ratio;
+                    if (ghostFill) ghostFill.fillAmount = ratio;
+                }
+                else if (ratio < targetHpFill) chipHold = .12f;
+                targetHpFill = ratio;
+            }
+            else if (microBar) microBar.UpdateBar(health, skipAnimation: true);
             RefreshLabel();
             if (!showBar && healthBar && healthBar.gameObject.activeSelf) healthBar.gameObject.SetActive(false);
+        }
+
+        private void TickHealthFill(float dt)
+        {
+            if (!hpFill || (currentHpFill == targetHpFill && ghostDamageFill == targetHpFill)) return;
+            currentHpFill = Mathf.MoveTowards(currentHpFill, targetHpFill, 5f * dt);
+            chipHold = Mathf.Max(0f, chipHold - dt);
+            if (chipHold == 0f) ghostDamageFill = Mathf.MoveTowards(ghostDamageFill, targetHpFill, 1.8f * dt);
+            ghostDamageFill = Mathf.Max(ghostDamageFill, currentHpFill);
+            hpFill.fillAmount = currentHpFill;
+            if (ghostFill) ghostFill.fillAmount = ghostDamageFill;
         }
 
         private string numericHealthFormat;

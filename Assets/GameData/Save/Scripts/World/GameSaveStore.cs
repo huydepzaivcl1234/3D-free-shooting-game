@@ -119,10 +119,12 @@ namespace MiningSimulator.Ores
                 version = document.version, legacyAllowed = document.legacyAllowed,
                 sections = new List<Entry>(document.sections)
             };
-            bool preserveBackup = recovered;
-            pendingWrite = Task.Run(() => WriteSnapshot(snapshot, preserveBackup));
+            pendingWrite = WriteSnapshotInBackground(snapshot, recovered);
             Dirty = false;
         }
+
+        private Task<string> WriteSnapshotInBackground(Document snapshot, bool preserveBackup) =>
+            Task.Run(() => WriteSnapshot(snapshot, preserveBackup));
 
         private void CompleteWrite(bool wait)
         {

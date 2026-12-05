@@ -102,6 +102,7 @@ namespace MiningSimulator.Ores
         public float MaximumSlope => maximumSlope;
         public float MaximumStep => maximumStep;
         public bool Contains(Vector3 point) => cells != null && Index(point) >= 0;
+        internal TerrainGenerator ProceduralIsland { get; set; }
         public void ConfigureArea(Vector3 center, Vector2 size)
         { autoBounds = false; areaCenter = center; areaSize = size; }
         public int StandProbeDirections => Mathf.Max(4, standProbeDirections);
@@ -356,9 +357,25 @@ namespace MiningSimulator.Ores
                 var arena = obstacle.GetComponentInParent<IProceduralArena>();
                 if (arena == null ||
                     !arena.TrySample(p, out var surface, out var normal) ||
-                    Mathf.Abs(surface.y - p.y) > .01f || normal.y >= .999f ||
-                    normal.y < Mathf.Cos(maximumSlope * Mathf.Deg2Rad)) return false;
-                float lift = radius * (1f / normal.y - 1f) + .01f;
+                    Mathf.Abs(surface.y - p.y) > .01f) return false;
+                float slopeLimit = Mathf.Cos(maximumSlope * Mathf.Deg2Rad);
+                float up = normal.y;
+                if (up >= .999f)
+                {
+                    // The center can sample the flat side of a ramp seam while the capsule already overlaps the incline.
+                    float sampleRadius = radius * .5f;
+                    float reach = sampleRadius * Mathf.Tan(maximumSlope * Mathf.Deg2Rad) + .01f;
+                    for (int sample = 0; sample < 8; sample++)
+                    {
+                        float angle = sample * Mathf.PI * .25f;
+                        var point = p + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * sampleRadius;
+                        if (arena.TrySample(point, out var edge, out var edgeNormal) &&
+                            edge.y > p.y && edge.y - p.y <= reach && edgeNormal.y >= slopeLimit)
+                            up = Mathf.Min(up, edgeNormal.y);
+                    }
+                }
+                if (up >= .999f || up < slopeLimit) return false;
+                float lift = radius * (1f / up - 1f) + .01f;
                 if (lift <= probeGroundClearance) return false;
                 count = Probe(lift);
                 if (count == overlaps.Length) return false;

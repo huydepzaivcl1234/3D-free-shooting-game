@@ -9,10 +9,12 @@ namespace GameData.Player.Script
     {
         private HordeIndirectBatch auraRing;
         private Camera auraView;
+        private PlayerController1 auraMotor;
         private NativeArray<HordeGpuInstance> auraInstance;
 
         private void InitializeAuraRing()
         {
+            auraMotor = GetComponent<PlayerController1>();
             var shader = Resources.Load<Shader>("HordeRocketEffects");
             if (!shader || !shader.isSupported || !SystemInfo.supportsIndirectArgumentsBuffer) return;
             var quad = new Mesh
@@ -36,14 +38,16 @@ namespace GameData.Player.Script
                 float ground = native.RocketGround(point);
                 if (float.IsFinite(ground)) point.y = ground;
             }
+            Quaternion rotation = auraMotor ? auraMotor.VisualSlopeRotation : Quaternion.identity;
+            point += rotation * Vector3.up * .04f;
             float radius = AuraRadius;
             auraInstance[0] = new HordeGpuInstance
             {
-                matrix = Matrix4x4.TRS(point, Quaternion.identity, Vector3.one * radius),
+                matrix = Matrix4x4.TRS(point, rotation, Vector3.one * radius),
                 pose = new float4(.5f + .5f * Mathf.Sin(Time.time * 4f), 2, 0, 0)
             };
             if (!auraView || !auraView.isActiveAndEnabled) auraView = Camera.main;
-            auraRing.Draw(auraInstance, 1, auraView, new Bounds(point, new Vector3(radius * 2f, 1f, radius * 2f)));
+            auraRing.Draw(auraInstance, 1, auraView, new Bounds(point, Vector3.one * (radius * 2f)));
         }
 
         private void DisposeAuraRing()

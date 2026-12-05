@@ -5,7 +5,7 @@ namespace MiningSimulator.Ores
     {
         public MonsterSpawnZone.SavedMonster CaptureWorld(string prefab)
         {
-            var s=new MonsterSpawnZone.SavedMonster{kind=1,prefab=prefab,level=Level,boss=IsBoss,summon=IsGodSummon,damage=scaledDamage,burnDamage=scaledBurnDamage,directorVariant=DirectorVariant,ghostTier=ghostTier,cooldown=IsOvertimeGhost?Mathf.Max(0f,nextAttack-Time.time):0f,hasLifetime=encounterVisuals!=null,lifetime=CombatTimeRemaining};s.CaptureHealth(health);return s;
+            var s=new MonsterSpawnZone.SavedMonster{kind=1,prefab=prefab,level=Level,boss=IsBoss,summon=IsGodSummon,damage=scaledDamage,burnDamage=scaledBurnDamage,directorVariant=DirectorVariant,challengeId=ChallengeId,ghostTier=ghostTier,cooldown=IsOvertimeGhost?Mathf.Max(0f,nextAttack-Time.time):0f,hasLifetime=encounterVisuals!=null,lifetime=CombatTimeRemaining};s.CaptureHealth(health);return s;
         }
         public void RestoreWorld(MonsterSpawnZone.SavedMonster s)
         {
@@ -14,7 +14,7 @@ namespace MiningSimulator.Ores
             if (s.kind == 0 || IsOvertimeGhost) nextAttack = Time.time + Mathf.Max(0f, s.cooldown);
             if (FollowsStageDirector) encounterVisuals?.RestoreExpiry(0);
             else if (s.kind == 0 || s.hasLifetime) encounterVisuals?.RestoreExpiry(s.lifetime);
-            SetDirectorVariant(s.directorVariant);
+            SetDirectorVariant(s.directorVariant, s.challengeId);
             // Old normal Bread enemies can have damage rolled with the old shared stat multiplier.
             if (!FollowsStageDirector && !s.boss && !s.summon && SpeciesData is BreadMonsterData bread)
             {

@@ -81,6 +81,7 @@ namespace MiningSimulator.Ores
             set { menuOpen=value; SyncGameplayPause(); }
         }
         private readonly Dictionary<Renderer, bool> worldBarStates = new();
+        private readonly List<Renderer> worldBarRenderers = new(8);
         private float nextWorldBarScan;
         private sealed class HudState
         {
@@ -444,17 +445,26 @@ namespace MiningSimulator.Ores
                 if (item != null && (item == root || item.IsChildOf(root))) return true;
             return false;
         }
+        private static bool ContainsPanel(Transform root, RectTransform panel) =>
+            panel != null && (panel == root || panel.IsChildOf(root));
+
+        private bool ContainsModal(Transform root)
+        {
+            if (ContainsPanel(root, activeModal) || ContainsPanel(root, upgradePanel) ||
+                ContainsPanel(root, rebirthPanel) || ContainsPanel(root, audioSettingsPanel) ||
+                ContainsPanel(root, inventoryPanel) || ContainsPanel(root, questPanel) ||
+                ContainsPanel(root, backdropRect)) return true;
+            foreach (var panel in additionalPanelHomes.Keys)
+                if (ContainsPanel(root, panel)) return true;
+            return false;
+        }
+
         private bool IsModalRoot(Transform root)
         {
-            RectTransform[] modals = { activeModal, upgradePanel, rebirthPanel, audioSettingsPanel, inventoryPanel, questPanel, backdropRect };
-            foreach (var panel in modals)
-                if (panel != null && (panel == root || panel.IsChildOf(root))) return true;
-            foreach (var panel in additionalPanelHomes.Keys)
-                if (panel != null && (panel == root || panel.IsChildOf(root))) return true;
-            // Startup/menu/transition views must never be treated as gameplay HUD.
-            return root.GetComponentInChildren<GameMainMenu>(true) != null ||
-                root.GetComponentInChildren<JuicyPlaySelection>(true) != null ||
-                root.name.Contains("Transition") || root.name == "Rebirth Flash";
+            if (ContainsModal(root) || root.GetComponentInChildren<GameMainMenu>(true) != null ||
+                root.GetComponentInChildren<JuicyPlaySelection>(true) != null) return true;
+            string name = root.name;
+            return name.Contains("Transition") || name == "Rebirth Flash";
         }
         private void SetAdditionalHudVisible(bool visible, bool immediate)
         {
@@ -521,11 +531,16 @@ namespace MiningSimulator.Ores
             if (Time.unscaledTime >= nextWorldBarScan)
             {
                 nextWorldBarScan = Time.unscaledTime + 0.25f;
-                SetWorldBarsVisible(false);
+                foreach (var entry in worldBarStates)
+                    if (entry.Key != null) entry.Key.forceRenderingOff = true;
+                foreach (var health in CharacterHealth.HostileWorldBarActors)
+                    if (health) HideWorldBar(health.HealthBar);
+                foreach (var health in CharacterHealth.ActiveSupportAllies)
+                    if (health) HideWorldBar(health.HealthBar);
             }
             foreach (var root in additionalHudRoots)
             {
-                if (root == null || !root.gameObject.activeInHierarchy || IsModalRoot(root)) continue;
+                if (root == null || !root.gameObject.activeInHierarchy || ContainsModal(root)) continue;
                 var group = root.GetComponent<CanvasGroup>();
                 if (group != null)
                 {
@@ -555,7 +570,9 @@ namespace MiningSimulator.Ores
         private void HideWorldBar(Transform root)
         {
             if (root == null) return;
-            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+            worldBarRenderers.Clear();
+            root.GetComponentsInChildren(true, worldBarRenderers);
+            foreach (var renderer in worldBarRenderers)
             {
                 if (!worldBarStates.ContainsKey(renderer)) worldBarStates.Add(renderer, renderer.forceRenderingOff);
                 renderer.forceRenderingOff = true;

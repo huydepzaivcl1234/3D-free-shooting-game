@@ -54,6 +54,7 @@ namespace MiningSimulator.Ores
 
         public void Draw(Camera camera, Bounds bounds, float maxRenderDistance = 120f)
         {
+            DrawSkullDeath(camera, bounds);
             if (Count == 0 || !camera)
             {
                 VisibleCount = 0;

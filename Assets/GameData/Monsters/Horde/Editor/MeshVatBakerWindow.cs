@@ -119,7 +119,6 @@ namespace MiningSimulator.Ores.Editor
                     {
                         data = CreateInstance<HordeSpeciesData>();
                         data.modelScale = Mathf.Abs(prefab.transform.localScale.x);
-                        data.moveSpeed = rewards.combat.moveSpeed;
                         if (prefab.TryGetComponent<CharacterController>(out var motor))
                         {
                             data.radius = motor.radius * data.modelScale;

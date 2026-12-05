@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 03cf4dbf04be57747a1950030e2f6952, type: 3}
+  m_Name: Skull Static Mesh
+  m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.HordeVatData
+  mesh: {fileID: 4300000, guid: 47037d755ac8e4d4cbd731acb89bde05, type: 2}
+  shader: {fileID: 4800000, guid: eac60ec5acc7419ca493ff22df7f0e87, type: 3}
+  positions: {fileID: 0}
+  normals: {fileID: 0}
+  albedo: {fileID: 2800000, guid: 88ebd639c33ea934aaf8257473eb4cdc, type: 3}
+  sourceMaterials: []
+  moveFrames: 1
+  attackFrames: 0
+  packedVertexWidth: 0
+  rowsPerFrame: 0
+  moveDuration: 1
+  attackDuration: 0.1

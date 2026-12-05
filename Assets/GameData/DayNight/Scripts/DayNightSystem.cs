@@ -129,9 +129,10 @@ namespace MiningSimulator.Ores
         private void OnApplicationPause(bool paused) { if (paused) SaveClock(); }
         private void OnApplicationQuit() => SaveClock();
 
-        private void SaveClock()
+        internal void SaveClock(bool checkpoint = false)
         {
-            if (!Application.isPlaying || !initialized || data == null) return;
+            if (!Application.isPlaying || !initialized || data == null ||
+                (!checkpoint && MonsterSpawnZone.UsesCheckpointSaves)) return;
             GameSave.SetString(ClockSaveKey, JsonUtility.ToJson(new SavedClock
             {
                 day = DayNumber, period = currentPeriod, elapsed = periodElapsed
@@ -192,7 +193,7 @@ namespace MiningSimulator.Ores
             // so the sun keeps drifting across the sky and gently shimmering for the whole
             // ~1-2 minute period instead of freezing in place once the transition ends.
             ApplyLighting(daylight);
-            if (Time.unscaledTime >= nextClockSaveTime) SaveClock();
+            if (Time.unscaledTime >= nextClockSaveTime && !MonsterSpawnZone.UsesCheckpointSaves) SaveClock();
         }
 
         private void LateUpdate()

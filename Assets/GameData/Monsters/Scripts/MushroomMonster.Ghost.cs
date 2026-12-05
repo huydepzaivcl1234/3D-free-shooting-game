@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
-    public enum GhostTier { White, Black, Purple, Red }
+    public enum GhostTier { White, Black, Purple, Red, Gold }
 
     public sealed partial class MushroomMonster
     {
@@ -15,19 +15,14 @@ namespace MiningSimulator.Ores
         internal float GhostControlMultiplier => GhostTuning.controlCapSeconds > 0f
             ? Mathf.Clamp01(GhostControlCap / GhostTuning.controlCapSeconds) : 0f;
         internal float GhostFlightSpeedMultiplier => zone ? zone.GhostSurgeSpeed : 1f;
-        internal float GhostTierDamage => ghostTier switch
-        {
-            GhostTier.Black => GhostTuning.blackDamage,
-            GhostTier.Purple => GhostTuning.purpleDamage,
-            GhostTier.Red => GhostTuning.redDamage,
-            _ => 1f
-        };
+        internal float GhostTierDamage => GhostTuning.DamageFor(ghostTier);
 
         internal Color GhostCrowdTint => ghostTier switch
         {
             GhostTier.Black => GhostTuning.blackColor,
             GhostTier.Purple => GhostTuning.purpleColor,
             GhostTier.Red => GhostTuning.redColor,
+            GhostTier.Gold => GhostTuning.goldColor,
             _ => GhostTuning.whiteColor
         };
 

@@ -203,21 +203,8 @@ namespace MiningSimulator.Ores
 
         public bool TryGrantRandom(out SupportUpgradeId id) => TryGrant(null, out id);
 
-        internal bool HasEligibleUpgrade
-        {
-            get
-            {
-                foreach (var definition in Definitions)
-                    if (Level(definition.Id) < LevelCap) return true;
-                return false;
-            }
-        }
-
-        internal bool TryBuyRandom(PlayerWallet wallet, float price, float rarityMultiplier, out SupportUpgradeId id)
-        {
-            id = default;
-            return wallet && wallet.CurrentMoney >= price && TryGrant(null, out id, wallet, price, rarityMultiplier);
-        }
+        internal bool CanReceiveReward => !invalidSave && Application.isPlaying && !GameSave.SuppressWrites &&
+            GameSave.Store.Writable && !RunCheckpoint.IsRestoring && health && health.Health > 0;
 
         internal void MarkPillarClaimed(string key)
         {
@@ -230,36 +217,47 @@ namespace MiningSimulator.Ores
             return !string.IsNullOrWhiteSpace(key) && !HasClaimedPillar(key) && TryGrant(key, out id);
         }
 
-        private bool TryGrant(string pillar, out SupportUpgradeId id, PlayerWallet wallet = null,
-            float price = 0f, float rarityMultiplier = 1f)
+        private bool TryGrant(string pillar, out SupportUpgradeId id)
+        {
+            return TryRollReward(1f, 0, out id) && TryGrantReward(id, pillar);
+        }
+
+        internal bool HasChestReward(uint banned)
+        {
+            foreach (var definition in Definitions)
+                if (IsChestCandidate(definition.Id, banned)) return true;
+            return false;
+        }
+
+        private bool IsChestCandidate(SupportUpgradeId id, uint banned) =>
+            (banned & (1u << (int)id)) == 0 && Level(id) < LevelCap;
+
+        internal bool TryRollReward(float rarityMultiplier, uint banned, out SupportUpgradeId id)
         {
             id = default;
-            if (invalidSave || !Application.isPlaying || GameSave.SuppressWrites || !GameSave.Store.Writable ||
-                RunCheckpoint.IsRestoring || !health || health.Health <= 0) return false;
-
+            if (!CanReceiveReward) return false;
             eligible.Clear();
             foreach (var definition in Definitions)
-                if (Level(definition.Id) < LevelCap) eligible.Add(definition);
+                if (IsChestCandidate(definition.Id, banned)) eligible.Add(definition);
             if (eligible.Count == 0) return false;
 
             int pick;
-            var chances = rarityMultiplier <= 1f ? RarityChances : new SequentialRaritySettings
+            if (!SequentialRarity.TryRoll(eligible, RarityChances, RarityForRoll, _ => 1f, out pick,
+                rarityMultiplier: Mathf.Max(1f, rarityMultiplier), boostUncommon: false))
             {
-                legendaryPercent = RarityChances.legendaryPercent * rarityMultiplier,
-                epicPercent = RarityChances.epicPercent * rarityMultiplier,
-                rarePercent = RarityChances.rarePercent * rarityMultiplier
-            };
-            if (!SequentialRarity.TryRoll(eligible, chances, RarityForRoll, _ => 1f, out pick))
-            {
-                // A completed pillar still pays out after every Common upgrade has reached the cap.
                 var lowest = eligible[0].Rarity;
                 int fallbackCount = 1;
                 while (fallbackCount < eligible.Count && eligible[fallbackCount].Rarity == lowest) fallbackCount++;
                 pick = UnityEngine.Random.Range(0, fallbackCount);
             }
 
-            if (wallet && !wallet.TrySpend(price)) return false;
             id = eligible[pick].Id;
+            return true;
+        }
+
+        internal bool TryGrantReward(SupportUpgradeId id, string pillar = null)
+        {
+            if (!CanReceiveReward || (uint)id >= (uint)levels.Length || Level(id) >= LevelCap) return false;
             levels[(int)id]++;
             if (id == SupportUpgradeId.ShieldBurst && Level(id) == 1)
             {

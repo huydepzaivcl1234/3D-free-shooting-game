@@ -15,7 +15,7 @@ namespace MiningSimulator.Ores
         private const int GroundResolution = 384;
         private const int FogResolution = 192;
         private const float RevealRadius = 28f;
-        private const int MarkerCapacity = 80;
+        private const int MarkerCapacity = 80, MarkerSourceCapacity = 512;
         private const float TrackingInterval = 1f / 12f;
         private const float DiscoveryInterval = .75f;
         private const float MarkerSize = 17f;
@@ -41,8 +41,10 @@ namespace MiningSimulator.Ores
             new(249, 220, 132, 255), new(183, 123, 255, 255), new(220, 145, 255, 255)
         };
 
-        private readonly List<(Component source, Icon icon)> markers = new(MarkerCapacity);
-        private readonly List<Image> markerViews = new(MarkerCapacity);
+        private readonly (Component source, Icon icon)[] markers = new (Component, Icon)[MarkerSourceCapacity];
+        private readonly Image[] markerViews = new Image[MarkerCapacity];
+        private readonly List<GameObject> sceneRoots = new(128);
+        private int markerCount, visibleMarkerCount;
         private readonly List<SupportUpgradePillar> lanterns = new(16);
         private readonly List<StagePortalVisual> portals = new(4);
 
@@ -59,7 +61,8 @@ namespace MiningSimulator.Ores
         private Vector2 lastReveal;
         private Texture2D groundTexture, iconAtlas, diskTexture;
         private Sprite diskSprite;
-        private Sprite lootBoxSprite, chestSprite, lanternSprite;
+        private Sprite lootBoxSprite, chestSprite, lanternSprite, portalSprite;
+        private readonly Sprite[] forestIcons = new Sprite[5];
         private Sprite[] iconSprites;
         private Vector2 mapOrigin, mapExtent;
         private Vector3 projectedCenter;
@@ -134,11 +137,14 @@ namespace MiningSimulator.Ores
             lootBoxSprite = Resources.Load<Sprite>("SurvivorMinimapLootBox");
             chestSprite = Resources.Load<Sprite>("SurvivorMinimapChest");
             lanternSprite = Resources.Load<Sprite>("SurvivorMinimapLantern");
+            string[] forestNames = { "Charge","Greed","Challenge","Bloody","Succ" };
+            for (int i=0; i<forestNames.Length; i++) forestIcons[i] = Resources.Load<Sprite>("ShrineIcons/"+forestNames[i]);
+            portalSprite = Resources.Load<Sprite>("ShrineIcons/Portal");
             for (int i = 0; i < MarkerCapacity; i++)
             {
                 var marker = MakeImage("Map marker", disk, null, MarkerSize, MarkerSize);
                 marker.enabled = false;
-                markerViews.Add(marker);
+                markerViews[i] = marker;
             }
             playerArrow = MakeImage("Player", disk, iconSprites[(int)Icon.Player], 20f, 20f).rectTransform;
             AddDirection("N", Vector2.up);
@@ -169,7 +175,7 @@ namespace MiningSimulator.Ores
         {
             if (!player || !player.gameObject.activeInHierarchy)
             {
-                visibility.alpha = 0f;
+                if (visibility.alpha != 0f) visibility.alpha = 0f;
                 return;
             }
 
@@ -182,11 +188,11 @@ namespace MiningSimulator.Ores
 
             if (!generator || !generator.HasLayout)
             {
-                visibility.alpha = 0f;
+                if (visibility.alpha != 0f) visibility.alpha = 0f;
                 return;
             }
 
-            visibility.alpha = 1f;
+            if (visibility.alpha != 1f) visibility.alpha = 1f;
             if (terrainDirty || !groundTexture || cachedSeed != generator.Seed)
                 BakeTerrain();
 
@@ -221,10 +227,27 @@ namespace MiningSimulator.Ores
                 abilityLoot = loot ? loot.GetComponent<SurvivorAbilityLoot>() : null;
         }
 
-        private static T FindInScene<T>(Scene scene) where T : MonoBehaviour
+        private T FindInScene<T>(Scene scene) where T : MonoBehaviour
         {
-            foreach (var item in FindObjectsByType<T>())
-                if (item.isActiveAndEnabled && item.gameObject.scene == scene) return item;
+            if (sceneRoots.Capacity < scene.rootCount) sceneRoots.Capacity = scene.rootCount;
+            scene.GetRootGameObjects(sceneRoots);
+            for (int i = 0; i < sceneRoots.Count; i++)
+            {
+                var item = FindActiveInHierarchy<T>(sceneRoots[i].transform);
+                if (item) return item;
+            }
+            return null;
+        }
+
+        private static T FindActiveInHierarchy<T>(Transform root) where T : MonoBehaviour
+        {
+            if (!root.gameObject.activeInHierarchy) return null;
+            if (root.TryGetComponent<T>(out var item) && item.isActiveAndEnabled) return item;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                item = FindActiveInHierarchy<T>(root.GetChild(i));
+                if (item) return item;
+            }
             return null;
         }
 
@@ -296,28 +319,34 @@ namespace MiningSimulator.Ores
 
         private void DiscoverMarkers()
         {
-            markers.Clear();
+            int previousCount = markerCount;
+            markerCount = 0;
             generator.GetComponentsInChildren(false, lanterns);
-            foreach (var lantern in lanterns) markers.Add((lantern, Icon.Lantern));
+            for (int i = 0; i < lanterns.Count; i++) AddMarker(lanterns[i], Icon.Lantern);
             generator.GetComponentsInChildren(false, portals);
-            foreach (var portal in portals)
-                if (portal.IsOpeningOrOpen) markers.Add((portal, Icon.Portal));
+            for (int i = 0; i < portals.Count; i++) AddMarker(portals[i], Icon.Portal);
 
             if (stage)
             {
                 for (int i = 0; i < stage.TotalShrines; ++i)
-                    if (stage.ShrineMarker(i) is { } marker) markers.Add((marker, Icon.Shrine));
+                    if (stage.ShrineMarker(i) is { } marker) AddMarker(marker, Icon.Shrine);
             }
 
             if (loot) AddLootMarkers(loot.CurrentBoxes, Icon.Chest);
             if (abilityLoot && abilityLoot.isActiveAndEnabled)
                 AddLootMarkers(abilityLoot.CurrentBoxes, Icon.AbilityBox);
+            if (previousCount > markerCount) System.Array.Clear(markers, markerCount, previousCount - markerCount);
+        }
+
+        private void AddMarker(Component source, Icon icon)
+        {
+            if (markerCount < markers.Length) markers[markerCount++] = (source, icon);
         }
 
         private void AddLootMarkers(IReadOnlyList<SurvivorLootBox> boxes, Icon icon)
         {
             for (int i = 0; i < boxes.Count; i++)
-                if (boxes[i] is { } box && box && !box.ChestOpened && box.isActiveAndEnabled) markers.Add((box, icon));
+                if (boxes[i] is { } box && box && !box.ChestOpened && box.isActiveAndEnabled) AddMarker(box, icon);
         }
 
         private void DrawMarkers()
@@ -341,13 +370,14 @@ namespace MiningSimulator.Ores
 
             int used = 0;
             float pixelsPerMeter = disk.rect.width / ViewWidth;
-            foreach (var (source, icon) in markers)
+            for (int i = 0; i < markerCount && used < markerViews.Length; i++)
             {
+                var (source, icon) = markers[i];
                 if (!source || !source.gameObject.activeInHierarchy || source is SurvivorLootBox { ChestOpened: true }) continue;
                 if (!Explored(source.transform.position)) continue;
                 Vector3 delta = source.transform.position - center;
                 var offset = new Vector2(delta.x, delta.z) * pixelsPerMeter;
-                float size = icon is Icon.AbilityBox or Icon.Chest or Icon.Lantern ? ArtworkMarkerSize : MarkerSize;
+                float size = icon is Icon.AbilityBox or Icon.Chest or Icon.Lantern or Icon.Portal ? ArtworkMarkerSize : MarkerSize;
                 float radius = disk.rect.width * .5f - Mathf.Ceil(size * .5f);
                 if (offset.sqrMagnitude > radius * radius) continue;
                 Icon display = source is StagePortalVisual portal && portal.IsOpeningOrOpen ? Icon.OpenPortal : icon;
@@ -355,19 +385,20 @@ namespace MiningSimulator.Ores
                 {
                     Icon.AbilityBox when lootBoxSprite => lootBoxSprite,
                     Icon.Chest when chestSprite => chestSprite,
+                    Icon.Lantern when source is SupportUpgradePillar shrine && (uint)shrine.Kind < forestIcons.Length && forestIcons[(int)shrine.Kind] => forestIcons[(int)shrine.Kind],
                     Icon.Lantern when lanternSprite => lanternSprite,
+                    Icon.Portal or Icon.OpenPortal when portalSprite => portalSprite,
                     Icon.AbilityBox => iconSprites[(int)Icon.Chest],
                     _ => iconSprites[(int)display]
                 };
-                if (used == markerViews.Count) break;
-
                 var view = markerViews[used++];
-                view.sprite = sprite;
+                if (view.sprite != sprite) view.sprite = sprite;
                 if (view.rectTransform.sizeDelta.x != size) view.rectTransform.sizeDelta = Vector2.one * size;
-                view.rectTransform.anchoredPosition = offset;
-                view.enabled = true;
+                if (view.rectTransform.anchoredPosition != offset) view.rectTransform.anchoredPosition = offset;
+                if (!view.enabled) view.enabled = true;
             }
-            for (int i = used; i < markerViews.Count; ++i) markerViews[i].enabled = false;
+            for (int i = used; i < visibleMarkerCount; ++i) markerViews[i].enabled = false;
+            visibleMarkerCount = used;
 
         }
 

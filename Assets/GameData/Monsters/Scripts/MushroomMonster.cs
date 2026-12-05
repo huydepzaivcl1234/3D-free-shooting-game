@@ -444,10 +444,11 @@ namespace MiningSimulator.Ores
             if (zone != null && !IsSupportAlly)
             {
                 var creditedPlayer = zone.ResolveSupportKillPlayer(killer);
+                float encounterReward = zone.ForestBossRewardMultiplier(DirectorVariant);
                 zone.GrantRewards(rewards, transform.position + Vector3.up * 0.6f,
-                    IsBoss ? MonsterLootSettings.BossGold(bossSettings.goldMultiplier) : 1f,
-                    experienceMultiplier, Level, creditedPlayer);
-                zone.OnDirectorEnemyDefeated(DirectorVariant, transform.position);
+                    (IsBoss ? MonsterLootSettings.BossGold(bossSettings.goldMultiplier) : 1f) * encounterReward,
+                    experienceMultiplier * encounterReward, Level, creditedPlayer);
+                zone.OnDirectorEnemyDefeated(DirectorVariant, transform.position, challengeId: ChallengeId);
                 if (zone.TryReviveSupportAlly(this, creditedPlayer))
                 {
                     // Keep death listeners intact while removing the old model before it renders.
@@ -888,6 +889,8 @@ private Vector3 ChaseDirection(bool chasing,float? reach=null,bool spread=true)
                 directTerrainPursuit = direct;
             }
             if (direct) return direction;
+            if (MonsterTerrainController.UsesBlockTerrain)
+                return Vector3.ProjectOnPlane(destination - transform.position, Vector3.up).normalized;
 
             navigation ??= new MonsterPathFollower(this, motor);
             legacyNavigation.chaseRepathSeconds = chaseRepathSeconds;

@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Rocket
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.RocketWeaponData
   icon: {fileID: 21300000, guid: 6b6d03141cc8420c95c56deaaee62d50, type: 3}
+  damageType: 0
   damage: 1
   baseProjectileCount: 1
   bonusProjectileCount: 0

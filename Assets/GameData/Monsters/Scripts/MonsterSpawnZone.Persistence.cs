@@ -14,6 +14,8 @@ namespace MiningSimulator.Ores
             public int kind,level,clip,day,appearance;
             public StageEnemyVariant directorVariant;
             public GhostTier ghostTier;
+            public int challengeId;
+            public byte nativeGhostAppearance;
             public Vector3 position,scale;
             public Quaternion rotation;
             public bool hasNativeSpeedMultiplier, unifiedEliteStats;
@@ -30,6 +32,9 @@ namespace MiningSimulator.Ores
         {
             public int version=1;
             public float elapsed,credit,overtimeCredit;
+            public float skullRunSeconds, skullClearSeconds;
+            public bool skullDefeated;
+            public SkullFightState skullFight;
             public bool hasOvertimeMusicPosition;
             public float overtimeMusicPosition;
             public bool godShrinePlaced,godShrineUsed;
@@ -41,6 +46,10 @@ namespace MiningSimulator.Ores
             public int pendingStageSpawns;
             public int directorStage, directorMinibossMask;
             public float directorDifficultyBonus;
+            public int bossCurses, pendingPortalBosses, challengeSize, challengeDefeated, challengePending;
+            public bool cursedEncounter;
+            public Vector3 challengeAnchor;
+            public ChallengeWave[] challenges;
             public bool directorRunComplete, eliteChestDropped;
             public bool stageExitReady, hasBossShrinePosition;
             public Vector3 bossShrinePosition;
@@ -62,10 +71,21 @@ namespace MiningSimulator.Ores
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetWorldSaving(){worldStopping = worldSaveRequested = false; nextWorldSave = 15;}
         internal static void ClearResetSchedules(){skullNights.Clear();worldStopping=worldSaveRequested=false;nextWorldSave=Time.unscaledTime+15;foreach(var zone in activeZones)if(zone)zone.pendingWorldJson=null;}
-        public static void CaptureWorldsIfDue(bool stopping=false,bool force=false)
+        internal static bool UsesCheckpointSaves
+        {
+            get
+            {
+                foreach (var zone in activeZones)
+                    if (zone && zone.UsesStageDirector) return true;
+                return false;
+            }
+        }
+
+        public static void CaptureWorldsIfDue(bool stopping=false,bool force=false, bool checkpoint=false)
         {
             if (RunCheckpoint.IsRestoring || worldStopping || !Application.isPlaying) return;
-            worldSaveRequested |= force || Time.unscaledTime >= nextWorldSave;
+            if (!checkpoint && !stopping && UsesCheckpointSaves) return;
+            worldSaveRequested |= checkpoint || force || Time.unscaledTime >= nextWorldSave;
             bool busy = false;
             foreach (var zone in activeZones)
             {
@@ -73,7 +93,7 @@ namespace MiningSimulator.Ores
                 zone.PublishWorldJson();
                 busy |= zone.pendingWorldJson != null;
             }
-            if (!stopping && (!worldSaveRequested || busy)) return;
+            if (!stopping && !checkpoint && (!worldSaveRequested || busy)) return;
 
             worldSaveRequested = false;
             nextWorldSave = Time.unscaledTime + 15f;
@@ -81,7 +101,7 @@ namespace MiningSimulator.Ores
             foreach (var zone in activeZones)
             {
                 if (!zone || !zone.started || zone.restoringWorld || zone.worldLoadFailed) continue;
-                zone.SaveWorld(includeRuntime, background: !stopping);
+                zone.SaveWorld(includeRuntime, background: !stopping && !checkpoint);
                 includeRuntime = false;
             }
             if (stopping) worldStopping = true;
@@ -113,6 +133,10 @@ namespace MiningSimulator.Ores
             save.directorStage = CurrentStage;
             save.directorMinibossMask = minibossMask;
             save.directorDifficultyBonus = difficultyBonus;
+            save.bossCurses = bossCurses;
+            save.pendingPortalBosses = pendingPortalBosses;
+            save.cursedEncounter = cursedEncounter;
+            save.challenges = (ChallengeWave[])challenges.Clone();
             save.directorRunComplete = StageRunComplete;
             save.stageExitReady = StageExitReady;
             save.hasBossShrinePosition = bossShrinePosition.HasValue;
@@ -121,6 +145,14 @@ namespace MiningSimulator.Ores
             if(additionalRoster&&skullNights.TryGetValue(additionalRoster,out var roll)){save.skullRolled=roll.IsRolledFor(save.day);save.skullPending=roll.Pending;}
             save.monsters.AddRange(suspendedRoster);
             if (nativeHorde) nativeHorde.Capture(save.monsters);
+            if (skullBoss)
+            {
+                save.skullRunSeconds = skullRunSeconds;
+                save.skullClearSeconds = skullClearSeconds;
+                save.skullDefeated = skullDefeated;
+                save.skullFight = CaptureSkullFight();
+                save.monsters.RemoveAll(IsSkullRecord);
+            }
             foreach (var bridge in horde)
                 if (bridge && bridge.IsTargetable)
                 {
@@ -130,7 +162,12 @@ namespace MiningSimulator.Ores
                 }
             foreach(var m in alive)if(m&&m.Health&&m.Health.Health>0&&!m.IsDespawning&&liveSpecies.TryGetValue(m,out var entry))save.monsters.Add(m.CaptureWorld(entry.prefab.name));
             foreach(var god in GetComponentsInChildren<GodBossController>())if(god.Health&&god.Health.Health>0){var record=new SavedMonster{kind=2,day=god.EncounterDay,appearance=god.AppearanceNumber,godShrineStrength=god.ShrineStrength};record.CaptureHealth(god.Health);save.monsters.Add(record);}
-            if(includeRuntime)save.runtime=RunCheckpoint.Capture(player);
+            if (includeRuntime)
+            {
+                if (playerStats) playerStats.SaveProgress(checkpoint: true);
+                if (dayNight) dayNight.SaveClock(checkpoint: true);
+                save.runtime = RunCheckpoint.Capture(player);
+            }
             if (!background)
             {
                 GameSave.SetString(WorldSaveKey, JsonUtility.ToJson(save));
@@ -210,6 +247,11 @@ namespace MiningSimulator.Ores
                 }
                 if(player){var rb=player.GetComponent<Rigidbody>();if(rb){rb.position=saved.playerPosition;rb.linearVelocity=Vector3.zero;}player.transform.position=saved.playerPosition;}
                 spawnElapsedSeconds=Mathf.Max(0,saved.elapsed);
+                skullRunSeconds = Mathf.Max(saved.skullRunSeconds, spawnElapsedSeconds);
+                skullClearSeconds = Mathf.Max(0f, saved.skullClearSeconds);
+                skullDefeated = saved.skullDefeated;
+                skullFight = saved.skullFight;
+                skullHandle = default;
                 RestoreDirector(saved);
                 var track = FirstOvertimeTrack;
                 if (IsOvertime && track)

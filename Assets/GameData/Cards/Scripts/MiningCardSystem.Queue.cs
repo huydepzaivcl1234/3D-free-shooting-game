@@ -6,11 +6,15 @@ namespace MiningSimulator.Ores
 {
     public sealed partial class MiningCardSystem
     {
+        private const int AbilityDraftRerolls = 3;
+        private bool IsAbilityDraft => currentUpgrade != null && data && currentUpgrade.tier == data.abilityCard && data.survivorUpgrades;
+
         private sealed class QueuedUpgrade
         {
             public MiningCardData.Tier tier;
             public float rarityMultiplier;
             public bool lootDraft, chestReveal;
+            public int rerollsUsed;
             public List<SurvivorUpgradeData.Offer> rolled;
         }
         [System.Serializable]
@@ -19,6 +23,7 @@ namespace MiningSimulator.Ores
             public bool ability, chestReveal;
             public bool lootDraft;
             public float rarityMultiplier;
+            public int rerollsUsed;
             public List<SurvivorUpgradeData.Offer> rolled;
         }
 
@@ -31,6 +36,7 @@ namespace MiningSimulator.Ores
                 {
                     ability = entry.tier == data.abilityCard,
                     lootDraft = entry.lootDraft,
+                    rerollsUsed = entry.rerollsUsed,
                     chestReveal = entry.chestReveal,
                     rarityMultiplier = entry.rarityMultiplier,
                     rolled = entry.rolled == null ? null : new List<SurvivorUpgradeData.Offer>(entry.rolled)
@@ -42,7 +48,6 @@ namespace MiningSimulator.Ores
         {
             if (saved == null || !data || data.tiers == null || data.tiers.Length == 0) return;
             upgradeQueue.Clear();
-            chestAwaiting = false;
             foreach (var entry in saved)
             {
                 if (entry == null || (data.survivorUpgrades && !entry.ability)) continue;
@@ -52,6 +57,7 @@ namespace MiningSimulator.Ores
                 {
                     tier = tier,
                     lootDraft = entry.lootDraft,
+                    rerollsUsed = Mathf.Clamp(entry.rerollsUsed, 0, AbilityDraftRerolls),
                     chestReveal = entry.chestReveal,
                     rarityMultiplier = float.IsFinite(entry.rarityMultiplier) && entry.rarityMultiplier > 0
                         ? entry.rarityMultiplier : 1f,
@@ -78,6 +84,8 @@ namespace MiningSimulator.Ores
         private List<SurvivorUpgradeData.Offer> pendingAbilityReroll;
         public int PendingStatUpgrades=>PendingCount(false);
         public int PendingAbilityUpgrades=>PendingCount(true);
+        internal bool CanOpenStoredAbility => data && data.survivorUpgrades && !choiceOpen && CanCollect &&
+            PendingAbilityUpgrades > 0;
         private int PendingCount(bool ability){int count=0;foreach(var q in upgradeQueue)if((q.tier==data.abilityCard)==ability)count++;return count;}
         public bool Collect(MiningCardData.Tier tier,float rarityMultiplier=1f)
         {
@@ -99,7 +107,7 @@ namespace MiningSimulator.Ores
 
         internal bool OpenShrineDraft(bool golden)
         {
-            if (chestAwaiting || !CanCollect || choiceOpen || !data || !data.survivorUpgrades || data.tiers?.Length is not > 0)
+            if (!CanCollect || choiceOpen || !data || !data.survivorUpgrades || data.tiers?.Length is not > 0)
                 return false;
             var roll = data.survivorUpgrades.Roll(player, rarityMultiplier: golden ? 1000f : 1f);
             if (roll.Count == 0) return false;
@@ -109,22 +117,18 @@ namespace MiningSimulator.Ores
             return OpenQueuedRequest(request);
         }
 
-        internal bool QueueLootDraft(float rarityMultiplier, SurvivorDailyLoot owner)
-        {
-            if (chestAwaiting || !CanCollect || choiceOpen || !data || !data.survivorUpgrades ||
-                !Enqueue(data.abilityCard, rarityMultiplier, lootDraft: true)) return false;
-            lootDraftOwner = owner;
-            return true;
-        }
+        internal bool QueueLootDraft(float rarityMultiplier) =>
+            CanCollect && !choiceOpen && data && data.survivorUpgrades &&
+            Enqueue(data.abilityCard, rarityMultiplier, lootDraft: true);
 
         private void RefreshLootReroll()
         {
-            if (currentUpgrade?.lootDraft != true)
+            if (!IsAbilityDraft)
             {
                 if (lootRerollButton) lootRerollButton.gameObject.SetActive(false);
                 return;
             }
-            if (!lootDraftOwner) lootDraftOwner = FindAnyObjectByType<SurvivorDailyLoot>();
+            if (IsChestChoice && !lootDraftOwner) lootDraftOwner = FindAnyObjectByType<SurvivorDailyLoot>();
             if (!lootRerollButton && rustLayout)
             {
                 lootRerollButton = rustLayout.BuildReroll(out lootRerollLabel);
@@ -145,26 +149,28 @@ namespace MiningSimulator.Ores
                 lootRerollLabel = Label(rect, "Label", "", 0, 0, 186, 42, 17, Hex("F5E0AB"));
                 lootRerollLabel.alignment = TMPro.TextAlignmentOptions.Center;
             }
-            int remaining = lootDraftOwner ? lootDraftOwner.RerollsRemaining : 0;
+            int remaining = AbilityDraftRerolls - currentUpgrade.rerollsUsed;
             lootRerollButton.transform.SetAsLastSibling();
             lootRerollButton.gameObject.SetActive(true);
             lootRerollButton.interactable = remaining > 0;
-            lootRerollLabel.text = string.Format(CardText("LOOTBOX_REROLL", "REROLL ({0})"), remaining);
+            lootRerollLabel.SetText(CardText("LOOTBOX_REROLL", "REROLL ({0})"), remaining);
         }
 
         private void RerollLootDraft()
         {
-            if (!choiceOpen || pickFeedback != null || currentUpgrade?.lootDraft != true ||
-                !lootDraftOwner || lootDraftOwner.RerollsRemaining == 0 || (draftReveal && draftReveal.Busy)) return;
+            if (!choiceOpen || pickFeedback != null || !IsAbilityDraft ||
+                currentUpgrade.rerollsUsed >= AbilityDraftRerolls || (draftReveal && draftReveal.Busy)) return;
             List<SurvivorUpgradeData.Offer> roll;
             if (IsChestChoice)
             {
                 roll = offers == chestReroll ? chestOffers : chestReroll;
                 data.survivorUpgrades.RollInto(player, roll, 3, currentUpgrade.rarityMultiplier, offers,
-                    banned: lootDraftOwner.ChestBanishes);
+                    banned: lootDraftOwner ? lootDraftOwner.ChestBanishes : null);
             }
             else roll = data.survivorUpgrades.Roll(player, 3, currentUpgrade.rarityMultiplier, offers);
-            if (roll.Count == 0 || !lootDraftOwner.SpendReroll()) return;
+            if (roll.Count == 0) return;
+            currentUpgrade.rerollsUsed++;
+            lootRerollButton.interactable = false;
             pendingAbilityReroll = currentUpgrade.rolled = roll;
             if (draftReveal) draftReveal.Reroll();
             else CompleteAbilityReroll();
@@ -183,7 +189,7 @@ namespace MiningSimulator.Ores
 
         public bool OpenQueued(bool ability)
         {
-            if(chestAwaiting || (!choiceOpen&&!CanCollect))return false;
+            if (!data || (!choiceOpen && !CanCollect)) return false;
             foreach(var q in upgradeQueue)if((q.tier==data.abilityCard)==ability)return OpenQueuedRequest(q);
             return false;
         }
@@ -216,7 +222,7 @@ namespace MiningSimulator.Ores
             RefreshLootReroll();
             PanelAudio(true);
             SetChestActions(request.chestReveal);
-            RevealOffers(request.chestReveal);
+            RevealOffers();
             return true;
         }
         private void CompleteQueuedChoice()
@@ -284,6 +290,8 @@ namespace MiningSimulator.Ores
             var image=rect.GetComponent<Image>();image.sprite=ability?data.abilityQueueIcon:data.statQueueIcon;image.type=Image.Type.Simple;image.preserveAspect=true;image.raycastTarget=true;
             var button=rect.gameObject.AddComponent<Button>();button.targetGraphic=image;button.onClick.AddListener(()=>OpenQueued(ability));
             var badge=Box(rect,"CountBadge",Vector2.zero,Vector2.one,Hex("171B21"));Pixel(badge,40,0,26,26);
+            if (ability && data.survivorUpgrades)
+                Label(rect, "Keyboard shortcut", "[Q]", 0, 65, 66, 22, 16, Color.white).raycastTarget = false;
             return button;
         }
     }

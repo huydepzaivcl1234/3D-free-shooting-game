@@ -10,7 +10,11 @@ namespace MiningSimulator.Ores
     {
         internal const float CellSize = .5f;
         internal NativeArray<float> groundHeights;
+        internal NativeArray<float3> groundNormals;
+        internal const int MaximumCircleObstacles = 512;
         internal NativeArray<byte> wallFlags;
+        internal NativeArray<ushort> obstacleCells;
+        internal NativeArray<float4> circleObstacles;
         internal float2 origin;
         internal int width, depth;
 
@@ -24,7 +28,10 @@ namespace MiningSimulator.Ores
             };
             int count = checked(grid.width * grid.depth);
             grid.groundHeights = new NativeArray<float>(count, Allocator.Persistent);
+            grid.groundNormals = new NativeArray<float3>(count, Allocator.Persistent);
             grid.wallFlags = new NativeArray<byte>(count, Allocator.Persistent);
+            grid.obstacleCells = new NativeArray<ushort>(count, Allocator.Persistent);
+            grid.circleObstacles = new NativeArray<float4>(MaximumCircleObstacles, Allocator.Persistent);
             try
             {
                 using var allocatedCommands = new NativeArray<RaycastCommand>(count, Allocator.TempJob);
@@ -41,7 +48,12 @@ namespace MiningSimulator.Ores
                 Physics.SyncTransforms();
                 RaycastCommand.ScheduleBatch(commands, hits, 128, 1).Complete();
                 for (int i = 0; i < count; i++)
-                    grid.groundHeights[i] = hits[i].colliderEntityId == EntityId.None ? float.NaN : hits[i].point.y;
+                {
+                    var hit = hits[i];
+                    bool found = hit.colliderEntityId != EntityId.None;
+                    grid.groundHeights[i] = found ? hit.point.y : float.NaN;
+                    grid.groundNormals[i] = found ? (float3)hit.normal : math.up();
+                }
                 for (int z = 0; z < grid.depth; z++)
                     for (int x = 0; x < grid.width; x++)
                     {
@@ -63,16 +75,47 @@ namespace MiningSimulator.Ores
             return math.all(c >= 0) && c.x < width && c.y < depth ? c.y * width + c.x : -1;
         }
 
+        internal void SetCircleObstacles(Vector4[] points, int count, float largestBody)
+        {
+            for (int i=0; i<obstacleCells.Length; i++) obstacleCells[i] = 0;
+            for (int i=0; i<count; i++)
+            {
+                float4 point = points[i];
+                circleObstacles[i] = point;
+                float pad = point.w + largestBody + .5f;
+                int2 min = math.max(0,(int2)math.floor((point.xz-origin-pad)/CellSize));
+                int2 max = math.min(new int2(width-1,depth-1),(int2)math.floor((point.xz-origin+pad)/CellSize));
+                for (int z=min.y; z<=max.y; z++)
+                    for (int x=min.x; x<=max.x; x++)
+                    {
+                        int cell = z*width+x;
+                        int previous = obstacleCells[cell]-1;
+                        float2 center = origin + (new float2(x,z)+.5f)*CellSize;
+                        if (previous<0 || math.distancesq(center,point.xz)<math.distancesq(center,circleObstacles[previous].xz))
+                            obstacleCells[cell] = (ushort)(i+1);
+                    }
+            }
+        }
+
         internal float Ground(float3 p)
         {
             int i = Cell(p, origin, width, depth);
             return i < 0 ? float.NaN : groundHeights[i];
         }
 
+        internal float3 GroundNormal(float3 p)
+        {
+            int i = Cell(p, origin, width, depth);
+            return i < 0 || !groundNormals.IsCreated ? math.up() : groundNormals[i];
+        }
+
         public void Dispose()
         {
             if (groundHeights.IsCreated) groundHeights.Dispose();
+            if (groundNormals.IsCreated) groundNormals.Dispose();
             if (wallFlags.IsCreated) wallFlags.Dispose();
+            if (obstacleCells.IsCreated) obstacleCells.Dispose();
+            if (circleObstacles.IsCreated) circleObstacles.Dispose();
         }
     }
 

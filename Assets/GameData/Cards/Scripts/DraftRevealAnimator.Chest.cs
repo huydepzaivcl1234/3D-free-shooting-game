@@ -22,11 +22,14 @@ namespace MiningSimulator.Ores
             BuildChestIntro();
         }
 
+        internal Texture2D ChestSparkTexture => sparkTexture;
+        internal Texture2D ChestRayTexture => rayTexture;
+
         internal void PlaySingleChest(RarityTier rarity)
         {
             singleChest = true;
-            elapsed = 0f;
-            BeginChestIntro();
+            elapsed = ChestCharge - .07f;
+            BeginChestIntro(showChest: false);
             chestTier = (int)rarity;
             chestTint = DraftRarity.Color(chestTier);
         }
@@ -46,12 +49,20 @@ namespace MiningSimulator.Ores
                 TickChestIntro();
                 return;
             }
-            float settle = Mathf.Clamp01((elapsed - ChestPop) / .17f);
-            chestDim.color = WithAlpha(Color.black, .75f * (1f - settle));
-            chestIntro.anchoredPosition = Vector2.down * (122f * settle);
-            chestIntro.localScale = Vector3.one * Mathf.Lerp(1f, .88f, settle);
-            sunburst.rectTransform.localRotation = Quaternion.Euler(0, 0, elapsed * 36f);
+            SettleSingleChest(Mathf.Clamp01((elapsed - ChestPop) / .17f));
+        }
 
+        private void SettleSingleChest(float settle)
+        {
+            chestDim.color = Color.clear;
+            chestIntro.anchoredPosition = Vector2.down * (164f * settle);
+            chestIntro.localScale = Vector3.one * Mathf.Lerp(1f, 1.12f, settle);
+            chestIntro.localRotation = Quaternion.identity;
+            chestLid.rectTransform.localRotation = Quaternion.Euler(-115f, 0, 0);
+            leak.color = Color.clear;
+            halo.color = WithAlpha(chestTint, .58f);
+            sunburst.color = WithAlpha(chestTint, .74f);
+            sunburst.rectTransform.localRotation = Quaternion.Euler(0, 0, elapsed * 24f);
         }
         [Serializable] public sealed class ChestRarityEvent : UnityEvent<RarityTier> { }
         public event Action OnChestScreenShown, OnChestShakeTick, OnChestCardsFannedOut;
@@ -65,7 +76,7 @@ namespace MiningSimulator.Ores
         private RawImage halo, sunburst, leak, chestDim;
         private RectTransform chestIntro;
         private CanvasGroup chestGroup;
-        private RawImage chestLid;
+        private RawImage chestBody, chestLid;
         private ParticleSystem chestSparks, shockwave;
         private Texture2D chestBodyTexture, chestLidTexture;
 
@@ -95,7 +106,7 @@ namespace MiningSimulator.Ores
             sunburst.rectTransform.offsetMin = new Vector2(-125, -145);
             sunburst.rectTransform.offsetMax = new Vector2(125, 170);
             sunburst.color = Color.clear;
-            Graphic(chestIntro, "Chest body", chestBodyTexture);
+            chestBody = Graphic(chestIntro, "Chest body", chestBodyTexture);
             leak = Graphic(chestIntro, "Lid light leak", sheenTexture);
             leak.rectTransform.offsetMin = new Vector2(-15, 31);
             leak.rectTransform.offsetMax = new Vector2(15, -45);
@@ -125,7 +136,7 @@ namespace MiningSimulator.Ores
             HideChestIntro();
         }
 
-        private void BeginChestIntro()
+        private void BeginChestIntro(bool showChest = true)
         {
             emittedChest = fanFinished = false;
             shakeBeat = -1;
@@ -142,6 +153,7 @@ namespace MiningSimulator.Ores
             chestIntro.gameObject.SetActive(true);
             chestIntro.SetAsLastSibling();
             chestGroup.alpha = 1f;
+            chestBody.enabled = chestLid.enabled = leak.enabled = showChest;
             chestLid.rectTransform.localRotation = Quaternion.identity;
             if (chestSparks) chestSparks.Clear(false);
             if (shockwave) shockwave.Clear(false);
@@ -171,7 +183,7 @@ namespace MiningSimulator.Ores
             chestIntro.localRotation = Quaternion.Euler(0, 0, shake * 7f);
             chestIntro.localScale = new Vector3(1f + shake * .14f, 1f - shake * .12f, 1f);
             chestLid.rectTransform.localRotation = Quaternion.Euler(-115f * OutBack(pop), 0, 0);
-            chestDim.color = WithAlpha(Color.black, .75f * Mathf.Clamp01(elapsed * 9f));
+            if (!singleChest) chestDim.color = WithAlpha(Color.black, .75f * Mathf.Clamp01(elapsed * 9f));
             halo.color = WithAlpha(chestTint, .22f + .45f * charge);
             leak.color = WithAlpha(chestTint, .68f * charge * (1f - pop));
             sunburst.color = WithAlpha(chestTint, .75f * pop);

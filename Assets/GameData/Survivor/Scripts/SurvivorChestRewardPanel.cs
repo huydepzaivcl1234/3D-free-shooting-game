@@ -4,14 +4,19 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using UnityEngine.U2D;
+using Unity.VectorGraphics;
 
 namespace GameData.Player.Script
 {
-    public sealed class SurvivorChestRewardPanel : MonoBehaviour
+    public sealed partial class SurvivorChestRewardPanel : MonoBehaviour
     {
-        private const int RayCount = 16;
-        private const float RevealSeconds = 0.65f;
-        private static readonly Color Ink = new(0.025f, 0.12f, 0.17f);
+        private const float RevealSeconds = .65f;
+        private const float ReelEntranceSeconds = .18f, RollSeconds = 1.45f, ReelPitch = 104f;
+        private const int ReelSteps = 18, ReelSlots = 7;
+        private static readonly Color Ink = new Color32(12, 23, 32, 255);
+        private static readonly Color FrameEdge = new Color32(103, 115, 121, 255);
+        private static readonly Color SlotFill = new Color32(22, 35, 45, 255);
         private static readonly Color Cream = new(0.97f, 0.94f, 0.86f);
         private static SurvivorChestRewardPanel instance;
         private TMP_FontAsset font;
@@ -20,15 +25,36 @@ namespace GameData.Player.Script
         private SurvivorDailyLoot loot;
         private SurvivorLootBox box;
         private RectTransform panel;
-        private RectTransform raysRoot;
-        private RectTransform chest;
+        private RawImage rarityRays;
+        private RectTransform chest, reel;
+        private Button chestButton;
+        private readonly Image[] reelIcons = new Image[ReelSlots];
+        private readonly Image[] reelBorders = new Image[ReelSlots];
+        private readonly RectTransform[] reelSlots = new RectTransform[ReelSlots];
+        private int lastReelStep, rewardIndex;
+        private bool rolling;
         private DraftRevealAnimator openingFx;
         private RarityTier revealTier;
-        private bool hasBurstSequence;
-        private CanvasGroup reveal, presentation;
-        private Image backdrop;
-        private Color backdropColor;
-        private Image[] rays;
+        private RustUpgradeLayout statsView;
+        private RectTransform ownedContent;
+        private ScrollRect ownedScroll;
+        private TMP_Text inventoryTitle, weaponsTitle, abilitiesTitle, ownedEmpty;
+        private TMP_Text banishLabel, banishCount, rewardLevel;
+        private RawImage[] glints;
+        private Texture2D badgeTexture;
+        private InventorySlot[] weapons, abilities;
+        private Button banish;
+        private MiningCardSystem cards;
+
+        private struct InventorySlot
+        {
+            internal RectTransform root;
+            internal Image frame, inset, art;
+            internal SVGImage vectorArt;
+            internal TMP_Text level;
+            internal RectTransform locked;
+        }
+        private CanvasGroup reveal;
         private Image icon;
         private Button action;
         private Button back;
@@ -53,12 +79,22 @@ namespace GameData.Player.Script
                 return false;
 
             var coordinator = FindFirstObjectByType<UiPanelCoordinator>();
-            if (!coordinator || !coordinator.isActiveAndEnabled || coordinator.BlocksGameplay)
-                return false;
+            if (!coordinator || !coordinator.isActiveAndEnabled || coordinator.BlocksGameplay ||
+                loot.HasPendingSupportReward) return false;
 
             Warm();
             instance.Begin(coordinator, loot, box);
             return true;
+        }
+
+        internal static void ShowPending(SurvivorDailyLoot loot)
+        {
+            if (!loot || !loot.HasPendingSupportReward || !loot.RewardPlayer || !loot.RewardPlayer.Support ||
+                !loot.RewardPlayer.Support.CanReceiveReward) return;
+            var coordinator = FindAnyObjectByType<UiPanelCoordinator>();
+            if (!coordinator || !coordinator.isActiveAndEnabled || coordinator.BlocksGameplay) return;
+            Warm();
+            instance.Begin(coordinator, loot, null);
         }
 
         internal static void Warm()
@@ -72,7 +108,7 @@ namespace GameData.Player.Script
                 canvas.GetComponent<Canvas>().sortingOrder = 180;
                 var scaler = canvas.GetComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(1280, 800);
+                scaler.referenceResolution = new Vector2(1320, 760);
                 // Fit the full panel even on a narrow or short viewport.
                 scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
                 instance = canvas.AddComponent<SurvivorChestRewardPanel>();
@@ -87,22 +123,32 @@ namespace GameData.Player.Script
             this.loot = loot;
             this.box = box;
             reward = null;
-            committed = failed = closing = hasBurstSequence = false;
+            committed = failed = closing = rolling = false;
+            shrine = null;
+            shrinePlayer = null;
+            shrineContent.gameObject.SetActive(false);
+            chestContent.gameObject.SetActive(true);
+            SetShrineSkin(false);
+            panel.localScale = Vector3.one;
+            reel.gameObject.SetActive(false);
             elapsed = 0f;
-            presentation.alpha = 1f;
-            presentation.blocksRaycasts = true;
-            backdrop.color = backdropColor;
             chest.gameObject.SetActive(true);
             chest.localRotation = Quaternion.identity;
             chest.anchoredPosition = new Vector2(0f, -68f);
             chest.localScale = Vector3.one;
             reveal.gameObject.SetActive(false);
-            raysRoot.gameObject.SetActive(false);
-            back.gameObject.SetActive(true);
+            rarityRays.gameObject.SetActive(false);
+            back.gameObject.SetActive(box);
             back.interactable = true;
+            banish.gameObject.SetActive(false);
             price.gameObject.SetActive(true);
-            RefreshText();
 
+            Activate();
+            FocusAction();
+        }
+
+        private void Activate()
+        {
             previousLock = Cursor.lockState;
             previousCursor = Cursor.visible;
             gameObject.SetActive(true);
@@ -110,7 +156,8 @@ namespace GameData.Player.Script
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             MiningLocalization.LanguageChanged += RefreshText;
-            FocusAction();
+            ownedScroll.verticalNormalizedPosition = 1f;
+            RefreshText();
         }
 
         private void Update()
@@ -128,48 +175,49 @@ namespace GameData.Player.Script
                 return;
             }
 
-            if (Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
-                Gamepad.current?.buttonEast.wasPressedThisFrame == true || (!committed && (!box || !loot)))
+            if (shrineContent.gameObject.activeSelf)
+            {
+                TickShrineEntrance();
+                if (!shrine) Close();
+                else if (Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
+                    Gamepad.current?.buttonEast.wasPressedThisFrame == true)
+                    ResolveShrine(-1);
+                return;
+            }
+
+            if (!loot || (!committed && (box
+                ? Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
+                  Gamepad.current?.buttonEast.wasPressedThisFrame == true
+                : !loot.HasPendingSupportReward)))
             {
                 Close();
                 return;
             }
 
             if (!committed) return;
-            elapsed += Time.unscaledDeltaTime;
-            if (!hasBurstSequence && elapsed >= -DraftRevealAnimator.ChestLeadIn)
+            if (rolling)
             {
-                hasBurstSequence = true;
-                chest.gameObject.SetActive(false);
-                openingFx.PlaySingleChest(revealTier);
-            }
-            if (elapsed < 0f)
-            {
-                float blend = Mathf.InverseLerp(-.08f, 0f, elapsed);
-                presentation.alpha = blend;
-                backdrop.color = new Color(backdropColor.r, backdropColor.g, backdropColor.b, backdropColor.a * blend);
+                TickRoll();
                 return;
             }
-
-            if (!presentation.blocksRaycasts)
-            {
-                presentation.alpha = 1f;
-                presentation.blocksRaycasts = true;
-                backdrop.color = backdropColor;
-            }
+            elapsed += Time.unscaledDeltaTime;
             float t = Mathf.Clamp01(elapsed / RevealSeconds);
             float rise = Mathf.SmoothStep(0f, 1f, t);
-            chest.anchoredPosition = new Vector2(0f, -68f - 74f * rise + 21f * Mathf.Sin(t * Mathf.PI));
-            chest.localScale = Vector3.one * (1f - 0.24f * rise + 0.18f * Mathf.Sin(t * Mathf.PI));
-            chest.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * 24f) * 3f * (1f - t));
             reveal.alpha = rise;
-            icon.rectTransform.localScale = Vector3.one * (0.45f + 0.55f * rise + 0.2f * Mathf.Sin(t * Mathf.PI));
-            raysRoot.localRotation = Quaternion.Euler(0f, 0f, elapsed * 15f % 360f);
-            raysRoot.localScale = Vector3.one * Mathf.Lerp(0.48f, 1f, rise);
-
-            if (t >= 1f && !action.interactable)
+            icon.rectTransform.anchoredPosition = new Vector2(0f, -43f + 6f * Mathf.Sin(elapsed * 3.2f));
+            icon.rectTransform.localScale = Vector3.one * Mathf.Lerp(.55f, 1f, rise);
+            for (int i = 0; i < glints.Length; i++)
+            {
+                var color = glints[i].color;
+                color.a = rise * (.25f + .55f * Mathf.Pow(Mathf.Sin(elapsed * 2.6f + i * .9f), 2f));
+                glints[i].color = color;
+            }
+            rarityRays.rectTransform.localRotation = Quaternion.Euler(0f, 0f, elapsed * 15f % 360f);
+            rarityRays.rectTransform.localScale = Vector3.one * Mathf.Lerp(.48f, 1f, rise);
+            if (t >= 1f && !action.interactable && !failed)
             {
                 action.interactable = true;
+                banish.interactable = loot.SupportBanishesRemaining > 0;
                 FocusAction();
             }
         }
@@ -179,7 +227,13 @@ namespace GameData.Player.Script
             if (closing || !action.interactable) return;
             if (committed)
             {
-                Close();
+                Resolve(false);
+                return;
+            }
+
+            if (!box && loot && loot.HasPendingSupportReward)
+            {
+                RevealReward(loot.PendingSupportReward);
                 return;
             }
 
@@ -193,9 +247,21 @@ namespace GameData.Player.Script
             RevealReward(id);
         }
 
+        private void Resolve(bool discard)
+        {
+            if (!committed || rolling || closing || elapsed < RevealSeconds || !loot) return;
+            if (loot.TryResolveSupportReward(discard)) Close();
+            else
+            {
+                failed = true;
+                RefreshText();
+            }
+        }
+
         private void RevealReward(SupportUpgradeId id)
         {
             committed = true;
+            failed = false;
             var definitions = PlayerSupportUpgrades.Definitions;
             if ((uint)id < (uint)definitions.Length)
                 reward = definitions[(int)id];
@@ -204,11 +270,7 @@ namespace GameData.Player.Script
             icon.enabled = icon.sprite;
             Color tint = RewardTint(reward?.Rarity ?? SupportUpgradeRarity.Common);
             heading.color = tint;
-            for (int i = 0; i < rays.Length; i++)
-            {
-                tint.a = i % 2 == 0 ? 0.18f : 0.08f;
-                rays[i].color = tint;
-            }
+            rarityRays.color = new Color(tint.r, tint.g, tint.b, .78f);
 
             revealTier = reward?.Rarity switch
             {
@@ -217,41 +279,132 @@ namespace GameData.Player.Script
                 SupportUpgradeRarity.Legendary => RarityTier.Legendary,
                 _ => RarityTier.Common
             };
-            elapsed = -SurvivorChestVisual.OpenSeconds - DraftRevealAnimator.ChestLeadIn;
-            presentation.alpha = 0f;
-            presentation.blocksRaycasts = false;
-            backdrop.color = new Color(backdropColor.r, backdropColor.g, backdropColor.b, 0f);
+            tint.a = 1f;
+            foreach (var glint in glints) glint.color = tint;
+            rewardIndex = (int)id;
+            elapsed = 0f;
+            rolling = true;
+            lastReelStep = -1;
+            chestButton.interactable = false;
+            chest.gameObject.SetActive(false);
+            back.gameObject.SetActive(false);
+            banish.gameObject.SetActive(false);
+            price.gameObject.SetActive(false);
+            reel.localScale = Vector3.one * .38f;
+            PaintReel(0f);
+            reel.gameObject.SetActive(true);
+            openingFx.PlaySingleChest(revealTier);
+            RefreshText();
+        }
+
+        private void TickRoll()
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float entrance = Mathf.Clamp01(elapsed / ReelEntranceSeconds);
+            float settle = 1f - Mathf.Pow(1f - entrance, 3f);
+            reel.localScale = Vector3.one * Mathf.Lerp(.38f, 1f, settle);
+            if (entrance < 1f) return;
+
+            float t = Mathf.Clamp01((elapsed - ReelEntranceSeconds) / RollSeconds);
+            float remainder = 1f - t;
+            PaintReel(ReelSteps * (1f - remainder * remainder * remainder));
+            if (t < 1f) return;
+
+            rolling = false;
+            openingFx.StopSingleChest();
+            reel.gameObject.SetActive(false);
+            elapsed = 0f;
             reveal.alpha = 0f;
             reveal.gameObject.SetActive(true);
-            raysRoot.gameObject.SetActive(true);
-            back.gameObject.SetActive(false);
-            price.gameObject.SetActive(false);
+            rarityRays.gameObject.SetActive(true);
+            banish.gameObject.SetActive(true);
             RefreshText();
+        }
+
+        private void PaintReel(float position)
+        {
+            int step = Mathf.FloorToInt(position);
+            float fraction = position - step;
+            var definitions = PlayerSupportUpgrades.Definitions;
+            for (int i = 0; i < ReelSlots; i++)
+            {
+                int offset = i - ReelSlots / 2;
+                var slot = reelSlots[i];
+                slot.anchoredPosition = Vector2.right * ((offset - fraction) * ReelPitch);
+                if (step == lastReelStep) continue;
+                int item = step + offset;
+                var preview = definitions[item == ReelSteps ? rewardIndex :
+                    ((item + 4) * 7 + rewardIndex + 1) % definitions.Length];
+                reelIcons[i].sprite = preview.Icon;
+                reelIcons[i].enabled = preview.Icon;
+                reelBorders[i].color = RewardTint(preview.Rarity);
+            }
+            lastReelStep = step;
         }
 
         internal static Color RewardTint(SupportUpgradeRarity rarity) => rarity switch
         {
             SupportUpgradeRarity.Rare => new Color32(101, 199, 255, 255),
-            SupportUpgradeRarity.Epic => new Color32(215, 145, 255, 255),
-            SupportUpgradeRarity.Legendary => new Color32(255, 213, 108, 255),
-            _ => new Color32(255, 185, 80, 255)
+            SupportUpgradeRarity.Epic => new Color32(223, 132, 255, 255),
+            SupportUpgradeRarity.Legendary => new Color32(255, 192, 77, 255),
+            _ => new Color32(193, 203, 213, 255)
         };
 
         private void RefreshText()
         {
-            backLabel.text = MiningLocalization.Text("Back", "Quay lại");
+            backLabel.SetText(MiningLocalization.Text("Back", "Quay lại"));
+            inventoryTitle.SetText(L("SUPPORT_CHEST_INVENTORY", "INVENTORY"));
+            weaponsTitle.SetText(L("SUPPORT_CHEST_WEAPONS", "WEAPONS"));
+            abilitiesTitle.SetText(L("SUPPORT_CHEST_ABILITIES", "ABILITIES"));
+            ownedEmpty.SetText(L("SUPPORT_CHEST_EMPTY", "No abilities owned"));
+            banishLabel.SetText(L("SUPPORT_CHEST_BANISH", "BANISH"));
+            var player = shrinePlayer ? shrinePlayer : loot ? loot.RewardPlayer : null;
+            if (player)
+            {
+                RefreshInventory(player);
+                statsView.RefreshRunSummary(player, player.GetComponent<CharacterHealth>(), player.GetComponent<SurvivorAutoCombat>());
+            }
+            if (shrineContent.gameObject.activeSelf)
+            {
+                RefreshShrine();
+                return;
+            }
+            if (loot) banishCount.SetText("{0}", loot.SupportBanishesRemaining);
+            if (rolling)
+            {
+                heading.SetText(L("SUPPORT_CHEST_ROLLING", "ROLLING UPGRADE"));
+                heading.color = Cream;
+                actionLabel.SetText(L("SUPPORT_CHEST_ROLLING", "ROLLING UPGRADE"));
+                action.interactable = false;
+                banish.interactable = false;
+                return;
+            }
             if (committed)
             {
-                heading.text = reward?.RarityLabel ?? MiningLocalization.Text("Reward", "Phần thưởng");
+                heading.color = RewardTint(reward?.Rarity ?? SupportUpgradeRarity.Common);
+                heading.text = (reward?.RarityLabel ?? MiningLocalization.Text("Reward", "Phần thưởng")).ToUpperInvariant();
                 rewardName.text = reward?.Name ?? MiningLocalization.Text("Support upgrade received", "Đã nhận nâng cấp bổ trợ");
-                description.text = reward?.Description ?? string.Empty;
-                actionLabel.text = MiningLocalization.Text("Take", "Nhận").ToUpperInvariant();
+                description.text = failed ? L("SUPPORT_CHEST_RETRY", "Reward unavailable. Try again.") : reward?.Description ?? string.Empty;
+                if (reward != null && loot && loot.RewardPlayer && loot.RewardPlayer.Support)
+                {
+                    int level = loot.RewardPlayer.Support.Level(reward.Id);
+                    rewardLevel.SetText(L("SUPPORT_CHEST_RANK_UP", "LV. {0} TO {1}"), level, level + 1);
+                }
+                actionLabel.SetText(L("SUPPORT_CHEST_TAKE", "TAKE"));
                 action.interactable = elapsed >= RevealSeconds && !closing;
+                banish.interactable = action.interactable && loot && loot.SupportBanishesRemaining > 0;
                 return;
             }
 
             heading.color = Cream;
             heading.text = MiningLocalization.Text("Treasure Chest", "Rương Kho Báu");
+            if (!box && loot && loot.HasPendingSupportReward)
+            {
+                price.SetText(string.Empty);
+                actionLabel.SetText(L("SUPPORT_CHEST_OPEN", "OPEN"));
+                chestButton.interactable = action.interactable = !closing;
+                return;
+            }
             string cost = loot ? loot.PriceLabel + " " + MiningLocalization.Text("gold", "vàng") : string.Empty;
             bool affordable = loot && loot.CanAffordNext;
             price.color = affordable && !failed ? Cream : new Color32(255, 168, 133, 255);
@@ -259,7 +412,9 @@ namespace GameData.Player.Script
                 ? MiningLocalization.Text("Not enough gold", "Không đủ vàng") + "  ·  " + cost
                 : failed ? MiningLocalization.Text("Chest is unavailable", "Rương hiện không mở được") : string.Empty;
             actionLabel.text = MiningLocalization.Text("Open", "Mở").ToUpperInvariant() + "  ·  " + cost;
-            action.interactable = affordable && !closing;
+            if (loot && !loot.HasSupportChestReward)
+                price.SetText(L("SUPPORT_CHEST_UNAVAILABLE", "No support upgrades available"));
+            chestButton.interactable = action.interactable = affordable && loot.HasSupportChestReward && !closing;
         }
 
         private void Close()
@@ -267,6 +422,8 @@ namespace GameData.Player.Script
             closing = true;
             action.interactable = false;
             back.interactable = false;
+            chestButton.interactable = false;
+            banish.interactable = false;
             // Keep the modal registered through the Escape frame so gameplay does not open its pause menu.
             closeAt = Time.unscaledTime + 0.08f;
         }
@@ -274,6 +431,7 @@ namespace GameData.Player.Script
         private void OnDisable()
         {
             MiningLocalization.LanguageChanged -= RefreshText;
+            if (panel) panel.localScale = Vector3.one;
             if (openingFx) openingFx.StopSingleChest();
             var events = EventSystem.current;
             if (events && events.currentSelectedGameObject &&
@@ -292,6 +450,15 @@ namespace GameData.Player.Script
             coordinator = null;
             loot = null;
             box = null;
+            shrine = null;
+            shrinePlayer = null;
+        }
+
+        private void OnDestroy()
+        {
+            if (badgeTexture) Destroy(badgeTexture);
+            foreach (var material in shrineShadowMaterials.Values)
+                if (material) Destroy(material);
         }
 
         private void FocusAction()
@@ -302,57 +469,248 @@ namespace GameData.Player.Script
 
         private void Build()
         {
-            font = TMP_Settings.defaultFontAsset;
-            backdrop = MakeImage(transform, "Input Blocker", Vector2.zero, Vector2.zero,
+            var style = UIStyle.Shared;
+            font = style && style.bodyFont ? style.bodyFont : TMP_Settings.defaultFontAsset;
+            cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
+            var backdrop = MakeImage(transform, "Input Blocker", Vector2.zero, Vector2.zero,
                 new Color(0.005f, 0.025f, 0.05f, 0.58f), true);
-            backdropColor = backdrop.color;
             backdrop.rectTransform.anchorMin = Vector2.zero;
             backdrop.rectTransform.anchorMax = Vector2.one;
-            panel = MakeImage(transform, "Chest Reward", Vector2.zero, new Vector2(600, 638),
-                new Color32(181, 169, 148, 255)).rectTransform;
-            presentation = panel.gameObject.AddComponent<CanvasGroup>();
-            var body = MakeImage(panel, "Inset", Vector2.zero, new Vector2(590, 628), Ink).rectTransform;
-            var art = MakeImage(body, "Reward Stage", new Vector2(0, 39), new Vector2(590, 550), Ink);
+            panel = MakeRect(transform, "Support Chest Reward", Vector2.zero, new Vector2(1320, 638));
+            CacheShrineFrames();
+            BuildInventory(MakeRewardColumn(0, "Inventory", new Vector2(-456, 0), new Vector2(286, 638)));
+            var body = MakeRewardColumn(1, "Reward Stage Frame", Vector2.zero, new Vector2(600, 638));
+            var stats = MakeRewardColumn(2, "Stats", new Vector2(479, 0), new Vector2(332, 638));
+            statsView = stats.gameObject.AddComponent<RustUpgradeLayout>();
+            statsView.BuildChestStats(stats, font);
+            BuildShrine(body);
+            chestContent = MakeRect(body, "Chest Content", Vector2.zero, Vector2.zero);
+            var art = MakeImage(chestContent, "Reward Stage", new Vector2(0, 39), new Vector2(590, 550), Ink);
             art.gameObject.AddComponent<RectMask2D>();
 
-            raysRoot = MakeRect(art.transform, "Rarity Rays", new Vector2(0, -72), Vector2.zero);
-            rays = new Image[RayCount];
-            for (int i = 0; i < RayCount; i++)
-            {
-                var spoke = MakeRect(raysRoot, "Ray Pivot", Vector2.zero, Vector2.zero);
-                spoke.localRotation = Quaternion.Euler(0f, 0f, i * 360f / RayCount);
-                rays[i] = MakeImage(spoke, "Ray", new Vector2(0, 235), new Vector2(i % 2 == 0 ? 36 : 15, 430), Cream);
-            }
+            rarityRays = MakeArt(art.transform, "Rarity Rays", new Vector2(0, -55), new Vector2(470, 470));
 
             var preview = MakeRect(art.transform, "Chest Model Preview", new Vector2(0, -68), new Vector2(265, 218));
             var previewImage = preview.gameObject.AddComponent<RawImage>();
             previewImage.texture = Resources.Load<Texture2D>("SurvivorChestPreview");
-            previewImage.raycastTarget = false;
+            previewImage.raycastTarget = true;
+            chestButton = preview.gameObject.AddComponent<Button>();
+            chestButton.targetGraphic = previewImage;
+            chestButton.onClick.AddListener(PressAction);
             chest = preview;
-            heading = MakeLabel(art.transform, "Rarity or Title", new Vector2(0, 216), new Vector2(540, 42), 31);
+            BuildReel(art.transform);
+            heading = MakeLabel(art.transform, "Rarity or Title", new Vector2(0, 220), new Vector2(540, 38), 25);
+            if (style && style.Pixel) heading.font = style.Pixel;
             var rewardRect = MakeRect(art.transform, "Reward Reveal", Vector2.zero, Vector2.zero);
             reveal = rewardRect.gameObject.AddComponent<CanvasGroup>();
-            rewardName = MakeLabel(rewardRect, "Reward Name", new Vector2(0, 170), new Vector2(526, 44), 27);
-            description = MakeLabel(rewardRect, "Reward Description", new Vector2(0, 117), new Vector2(494, 78), 18);
+            rewardName = MakeLabel(rewardRect, "Reward Name", new Vector2(0, 171), new Vector2(526, 52), 36);
+            if (style && style.Pixel) rewardName.font = style.Pixel;
+            description = MakeLabel(rewardRect, "Reward Description", new Vector2(0, 103), new Vector2(500, 72), 18);
+            rewardLevel = MakeLabel(rewardRect, "Level Change", new Vector2(0, 51), new Vector2(250, 24), 14);
             description.textWrappingMode = TextWrappingModes.Normal;
             description.overflowMode = TextOverflowModes.Truncate;
             description.fontStyle = FontStyles.Normal;
-            icon = MakeImage(rewardRect, "Reward Icon", new Vector2(0, -13), new Vector2(153, 124), Color.white);
+            icon = MakeImage(rewardRect, "Reward Icon", new Vector2(0, -43), new Vector2(154, 144), Color.white);
             icon.preserveAspect = true;
             price = MakeLabel(art.transform, "Price or Status", new Vector2(0, -221), new Vector2(520, 40), 21);
 
-            MakeImage(body, "Footer Divider", new Vector2(0, -237), new Vector2(590, 2), new Color32(181, 169, 148, 255));
-            MakeImage(body, "Footer", new Vector2(0, -276), new Vector2(590, 75), new Color32(17, 26, 34, 255));
-            action = MakeButton(body, "Chest Action", new Vector2(0, -276), new Vector2(246, 49),
-                new Color32(21, 104, 154, 255), out actionLabel);
-            back = MakeButton(body, "Back", new Vector2(-225, -276), new Vector2(110, 40),
+            MakeImage(chestContent, "Footer Divider", new Vector2(0, -237), new Vector2(590, 2), new Color32(181, 169, 148, 255));
+            MakeImage(chestContent, "Footer", new Vector2(0, -276), new Vector2(590, 75), new Color32(17, 26, 34, 255));
+            action = MakeButton(chestContent, "Chest Action", new Vector2(125, -276), new Vector2(205, 46),
+                new Color32(27, 119, 188, 255), out actionLabel);
+            banish = MakeButton(chestContent, "Banish Reward", new Vector2(-125, -276), new Vector2(205, 46),
+                new Color32(101, 35, 52, 255), out banishLabel);
+            var badge = MakeRect(banish.transform, "Banish Count Badge", new Vector2(82, 21), new Vector2(31, 31))
+                .gameObject.AddComponent<RawImage>();
+            badge.texture = badgeTexture = BadgeTexture();
+            badge.raycastTarget = false;
+            banishCount = MakeLabel(badge.transform, "Remaining", Vector2.zero, new Vector2(30, 28), 16);
+            banish.onClick.AddListener(() => Resolve(true));
+            back = MakeButton(chestContent, "Back", new Vector2(-225, -276), new Vector2(110, 40),
                 new Color32(46, 58, 70, 255), out backLabel);
             action.onClick.AddListener(PressAction);
             back.onClick.AddListener(Close);
-            var fxRoot = MakeRect(transform, "Chest Opening Animation", Vector2.zero, Vector2.zero);
+            var fxRoot = MakeRect(art.transform, "Chest Opening Animation", new Vector2(0f, -39f), new Vector2(590, 550));
+            fxRoot.SetAsFirstSibling();
             openingFx = fxRoot.gameObject.AddComponent<DraftRevealAnimator>();
-            var cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
             openingFx.InitializeSingleChest(fxRoot, cards ? cards.GetComponent<DraftRevealAnimator>() : null);
+            rarityRays.texture = openingFx.ChestRayTexture;
+            glints = new RawImage[8];
+            for (int i = 0; i < glints.Length; i++)
+            {
+                float angle = i * 2.399963f;
+                float spread = 93f + 16f * (i % 3);
+                Vector2 point = new(Mathf.Cos(angle) * spread, -43f + Mathf.Sin(angle) * 96f);
+                glints[i] = MakeRect(rewardRect, "Rarity Sparkle", point, Vector2.one * (11 + i % 4 * 3))
+                    .gameObject.AddComponent<RawImage>();
+                glints[i].texture = openingFx.ChestSparkTexture;
+                glints[i].raycastTarget = false;
+            }
+            CacheShrineTextShadows();
+        }
+
+        private void BuildReel(Transform parent)
+        {
+            reel = MakeRect(parent, "Upgrade Reel", new Vector2(0f, -39f), new Vector2(520, 134));
+            MakeFrame(reel, "Roll Frame", Vector2.zero, reel.sizeDelta);
+            var strip = MakeRect(reel, "Reel Mask", Vector2.zero, new Vector2(492, 102));
+            strip.gameObject.AddComponent<RectMask2D>();
+            for (int i = 0; i < ReelSlots; i++)
+            {
+                reelBorders[i] = MakeImage(strip, "Reel Slot", Vector2.zero, new Vector2(96, 96), FrameEdge);
+                reelSlots[i] = reelBorders[i].rectTransform;
+                MakeImage(reelSlots[i], "Reel Slot Inset", Vector2.zero, new Vector2(90, 90), SlotFill);
+                reelIcons[i] = MakeImage(reelSlots[i], "Upgrade Sprite", Vector2.zero, new Vector2(68, 68), Color.white);
+                reelIcons[i].preserveAspect = true;
+            }
+            MakeImage(reel, "Upper Selection Tick", new Vector2(0, 51), new Vector2(5, 15), Cream);
+            MakeImage(reel, "Lower Selection Tick", new Vector2(0, -51), new Vector2(5, 15), Cream);
+            reel.gameObject.SetActive(false);
+        }
+
+        private void BuildInventory(RectTransform parent)
+        {
+            inventoryTitle = MakeLabel(parent, "Inventory title", new Vector2(0, 280), new Vector2(250, 41), 23);
+            weaponsTitle = MakeLabel(parent, "Weapons title", new Vector2(0, 232), new Vector2(250, 30), 16);
+            abilitiesTitle = MakeLabel(parent, "Abilities title", new Vector2(0, 107), new Vector2(250, 30), 16);
+            MakeImage(parent, "Inventory divider", new Vector2(0, 130), new Vector2(256, 1), FrameEdge);
+            weapons = new InventorySlot[PlayerStats.WeaponSlotLimit];
+            for (int i = 0; i < weapons.Length; i++)
+            {
+                weapons[i] = BuildInventorySlot(parent, new Vector2(-93 + i * 62, 173));
+                var locked = MakeRect(weapons[i].root, "Empty Weapon Lock", Vector2.zero, new Vector2(24, 32));
+                MakeImage(locked, "Shackle", new Vector2(0, 5), new Vector2(14, 14), FrameEdge);
+                MakeImage(locked, "Shackle inset", new Vector2(0, 5), new Vector2(8, 8), SlotFill);
+                MakeImage(locked, "Lock body", new Vector2(0, -5), new Vector2(20, 13), FrameEdge);
+                MakeImage(locked, "Keyhole", new Vector2(0, -5), new Vector2(3, 6), Ink);
+                weapons[i].locked = locked;
+            }
+
+            var scroller = MakeImage(parent, "Owned Abilities Scroll", new Vector2(0, -102), new Vector2(252, 380), SlotFill, true);
+            ownedScroll = scroller.gameObject.AddComponent<ScrollRect>();
+            ownedScroll.horizontal = false;
+            ownedScroll.movementType = ScrollRect.MovementType.Clamped;
+            var viewport = scroller.rectTransform;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            ownedScroll.viewport = viewport;
+            ownedContent = MakeRect(viewport, "Owned Abilities", Vector2.zero, new Vector2(248, 0));
+            ownedContent.anchorMin = ownedContent.anchorMax = ownedContent.pivot = new Vector2(.5f, 1f);
+            ownedScroll.content = ownedContent;
+            ownedEmpty = MakeLabel(viewport, "No abilities", new Vector2(0, 147), new Vector2(238, 48), 14);
+            int capacity = PlayerSupportUpgrades.Definitions.Length;
+            var runUpgrades = cards ? cards.RunUpgradeData : null;
+            if (runUpgrades && runUpgrades.definitions != null)
+                foreach (var definition in runUpgrades.definitions)
+                    if (definition != null && definition.Ability && !definition.Retired) capacity++;
+            abilities = new InventorySlot[capacity];
+            for (int i = 0; i < abilities.Length; i++)
+                abilities[i] = BuildInventorySlot(ownedContent, Vector2.zero);
+        }
+
+        private InventorySlot BuildInventorySlot(Transform parent, Vector2 position)
+        {
+            var frame = MakeImage(parent, "Inventory Slot", position, new Vector2(56, 67), FrameEdge);
+            var root = frame.rectTransform;
+            var inset = MakeImage(root, "Slot Inset", Vector2.zero, new Vector2(54, 65), SlotFill);
+            var art = MakeImage(root, "Sprite", new Vector2(0, 7), new Vector2(44, 44), Color.white);
+            art.preserveAspect = true;
+            var vector = MakeRect(root, "Vector", new Vector2(0, 7), new Vector2(44, 44)).gameObject.AddComponent<SVGImage>();
+            vector.raycastTarget = false;
+            var level = MakeLabel(root, "Level", new Vector2(0, -24), new Vector2(52, 15), 11);
+            root.gameObject.SetActive(false);
+            return new InventorySlot { root = root, frame = frame, inset = inset, art = art, vectorArt = vector, level = level };
+        }
+
+        private void RefreshInventory(PlayerStats player)
+        {
+            if (!player) return;
+            var core = player.CoreData;
+            string levelFormat = L("ENERGY_ORB_HUD_LEVEL", "LV. {0}");
+            int equipped = 0;
+            if (core)
+            {
+                if (core.energyOrb) ShowSlot(weapons[equipped++], core.energyOrb.icon, player.EnergyOrbLevel, levelFormat);
+                if (core.aura && player.AuraLevel > 0) ShowSlot(weapons[equipped++], core.aura.icon, player.AuraLevel, levelFormat);
+                if (core.magicRapier && player.RapierLevel > 0) ShowSlot(weapons[equipped++], core.magicRapier.icon, player.RapierLevel, levelFormat);
+                if (core.rocket && player.RocketLevel > 0) ShowSlot(weapons[equipped++], core.rocket.icon, player.RocketLevel, levelFormat);
+            }
+            for (int i = equipped; i < weapons.Length; i++) ShowSlot(weapons[i], null, 0, levelFormat);
+
+            int count = 0;
+            var definitions = cards ? cards.RunUpgradeData : null;
+            if (definitions && definitions.definitions != null)
+                foreach (var definition in definitions.definitions)
+                {
+                    if (definition == null || !definition.Ability || definition.Retired) continue;
+                    int level = player.UpgradeLevel(definition.id);
+                    if (level > 0) ShowOwned(definition.icon, level);
+                }
+            if (player.Support)
+                foreach (var definition in PlayerSupportUpgrades.Definitions)
+                {
+                    int level = player.Support.Level(definition.Id);
+                    if (level > 0) ShowOwned(definition.Icon, level);
+                }
+            for (int i = count; i < abilities.Length && abilities[i].root.gameObject.activeSelf; i++)
+                abilities[i].root.gameObject.SetActive(false);
+            ownedContent.sizeDelta = new Vector2(248, 7 + 74 * ((count + 3) / 4));
+            ownedEmpty.gameObject.SetActive(count == 0);
+
+            void ShowOwned(Sprite art, int level)
+            {
+                if (count >= abilities.Length) return;
+                var slot = abilities[count];
+                slot.root.anchorMin = slot.root.anchorMax = new Vector2(.5f, 1f);
+                slot.root.anchoredPosition = new Vector2(-93 + count % 4 * 62, -40 - count / 4 * 74);
+                ShowSlot(slot, art, level, levelFormat);
+                count++;
+            }
+        }
+
+        private static void ShowSlot(InventorySlot slot, Sprite sprite, int level, string levelFormat)
+        {
+            slot.root.gameObject.SetActive(true);
+            bool vector = sprite && sprite.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+            slot.art.sprite = vector ? null : sprite;
+            slot.art.enabled = sprite && !vector;
+            slot.vectorArt.sprite = vector ? sprite : null;
+            slot.vectorArt.enabled = vector;
+            slot.level.enabled = level > 0;
+            if (level > 0) slot.level.SetText(levelFormat, level);
+            if (slot.locked) slot.locked.gameObject.SetActive(level == 0);
+        }
+
+        private static RectTransform MakeFrame(Transform parent, string name, Vector2 position, Vector2 size)
+        {
+            var outer = MakeImage(parent, name, position, size, FrameEdge).rectTransform;
+            var recess = MakeImage(outer, "Recess", Vector2.zero, size - Vector2.one * 4,
+                new Color32(4, 10, 16, 255)).rectTransform;
+            var rim = MakeImage(recess, "Inner Border", Vector2.zero, size - Vector2.one * 10,
+                new Color32(57, 72, 82, 255)).rectTransform;
+            return MakeImage(rim, "Inset", Vector2.zero, size - Vector2.one * 14, Ink).rectTransform;
+        }
+
+        private static Texture2D BadgeTexture()
+        {
+            const int size = 24;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float d = new Vector2(x - 11.5f, y - 11.5f).sqrMagnitude;
+                    texture.SetPixel(x, y, d > 140 ? Color.clear : d > 94 ? FrameEdge : Ink);
+                }
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        private static string L(string key, string fallback) => MiningLocalization.TextKey(key, fallback);
+
+        private static RawImage MakeArt(Transform parent, string name, Vector2 position, Vector2 size)
+        {
+            var image = MakeRect(parent, name, position, size).gameObject.AddComponent<RawImage>();
+            image.raycastTarget = false;
+            return image;
         }
 
         private static RectTransform MakeRect(Transform parent, string name, Vector2 position, Vector2 size)

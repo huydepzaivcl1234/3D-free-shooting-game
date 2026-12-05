@@ -15,7 +15,7 @@ namespace MiningSimulator.Ores
         }
 
         public static float Scale(float damage, float criticalMultiplier, int tier) =>
-            damage * (1f + tier * (criticalMultiplier - 1f));
+            tier <= 0 ? damage : damage * criticalMultiplier * math.max(1, tier);
 
         public static int RollAbility(GameObject source)
         {

@@ -4,7 +4,7 @@ using UnityEngine;
 using MiningSimulator.Ores;
 namespace GameData.Player.Script
 {
-    public enum SurvivorUpgradeId { PhysicalDamage,AttackSpeed,ReloadSpeed,AttackRange,ProjectileSpeed,Armor,MagicResistance,MoveSpeed,Magazine,LifeSteal,Regeneration,MaxHealth,SplitShot,FleetForce,ArmorStrike,LifeSpring,PowerSurge,Burn,ProjectileSize,Shield,Airborne,Aura,Ricochet,Invulnerability,Quickening,FlatPower,TwinMagic,ReactiveArmor,Weaken,EmergencyHeal,Retaliate,BossVitality,DoubleBasics,OrbBarrage,TripleBasics,Frostbite,CardFortune,TrueBarrage,TitanBlessing,MissingHealthArmor,ChargedCube,CardMagnet,FlyingSword,LegendaryBomb,OrbDamage,OrbCount,OrbBounces,OrbSpeed,OrbSize,OrbRank,AuraRank,AuraDamage,AuraSize,BlessStrength,BlessAttackSpeed,BlessSpeed,BlessProjectileSpeed,BlessPrecision,BlessCrit,BlessQuantity,BlessLuck,BlessCurse,BlessLifeSteal,BlessChaos,ChaosArmor,ChaosResistance,RapierRank,RapierDamage,RapierCount,RapierSize,RapierCritChance,RapierCritDamage,RapierAttackSpeed,RocketRank,RocketDamage,RocketCount,RocketSpeed,RocketSize,RocketCritChance,RocketCritDamage,ChaosSize,ChaosRegen,ChaosEvasion,ChaosJumps,ChaosPickupRange,ChaosXpGain,ChaosGoldGain,OrbitalRobot,Count }
+    public enum SurvivorUpgradeId { PhysicalDamage,AttackSpeed,ReloadSpeed,AttackRange,ProjectileSpeed,Armor,MagicResistance,MoveSpeed,Magazine,LifeSteal,Regeneration,MaxHealth,SplitShot,FleetForce,ArmorStrike,LifeSpring,PowerSurge,Burn,ProjectileSize,Shield,Airborne,Aura,Ricochet,Invulnerability,Quickening,FlatPower,TwinMagic,ReactiveArmor,Weaken,EmergencyHeal,Retaliate,BossVitality,DoubleBasics,OrbBarrage,TripleBasics,Frostbite,CardFortune,TrueBarrage,TitanBlessing,MissingHealthArmor,ChargedCube,CardMagnet,FlyingSword,LegendaryBomb,OrbDamage,OrbCount,OrbBounces,OrbSpeed,OrbSize,OrbRank,AuraRank,AuraDamage,AuraSize,BlessStrength,BlessAttackSpeed,BlessSpeed,BlessProjectileSpeed,BlessPrecision,BlessCrit,BlessQuantity,BlessLuck,BlessCurse,BlessLifeSteal,BlessChaos,ChaosArmor,ChaosResistance,RapierRank,RapierDamage,RapierCount,RapierSize,RapierCritChance,RapierCritDamage,RapierAttackSpeed,RocketRank,RocketDamage,RocketCount,RocketSpeed,RocketSize,RocketCritChance,RocketCritDamage,ChaosSize,ChaosRegen,ChaosEvasion,ChaosJumps,ChaosPickupRange,ChaosXpGain,ChaosGoldGain,OrbitalRobot,EndlessStamina,Appetite,Count }
     [CreateAssetMenu(menuName="Survivor/Upgrade Cards")]
     public sealed class SurvivorUpgradeData : ScriptableObject
     {
@@ -17,15 +17,18 @@ namespace GameData.Player.Script
             public string unit="%";
             public Sprite icon;
             public bool Ability=>id>=SurvivorUpgradeId.SplitShot&&id!=SurvivorUpgradeId.ProjectileSize;
-            public bool Retired=>id is SurvivorUpgradeId.Magazine or SurvivorUpgradeId.ReloadSpeed or SurvivorUpgradeId.Aura or SurvivorUpgradeId.DoubleBasics or SurvivorUpgradeId.TripleBasics or SurvivorUpgradeId.CardFortune or SurvivorUpgradeId.CardMagnet;
+            public bool Retired=>id is SurvivorUpgradeId.Magazine or SurvivorUpgradeId.ReloadSpeed or SurvivorUpgradeId.Aura or SurvivorUpgradeId.DoubleBasics or SurvivorUpgradeId.TripleBasics or SurvivorUpgradeId.CardFortune or SurvivorUpgradeId.CardMagnet or SurvivorUpgradeId.FlyingSword;
         }
         [Serializable] public struct Offer { public SurvivorUpgradeId id; public int rarity; public float amount; public bool shiny; public SurvivorUpgradeId secondStat; public float secondAmount; public SurvivorUpgradeId thirdStat; public float thirdAmount; public SurvivorUpgradeId item; }
         public SurvivorAbilityData abilityData;
-        public string Title(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.OrbitalRobot
+        public string Title(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.EndlessStamina
+            ? MiningLocalization.TextKey("ABILITY_STAMINA_TITLE", "Endless Stamina") : id==SurvivorUpgradeId.Appetite
+            ? MiningLocalization.TextKey("ABILITY_APPETITE_TITLE", "Appetite") : id==SurvivorUpgradeId.OrbitalRobot
             ? MiningLocalization.TextKey("ORBITAL_ROBOT_TITLE", "Orbital Robot Summon") : id==SurvivorUpgradeId.LegendaryBomb&&abilityData&&abilityData.legendary.giantBomb.title=="Giant Bomb"?MiningLocalization.TextKey("SURVIVOR_GIANT_BOMB", "Giant Bomb"):abilityData&&abilityData.Find(id)!=null?abilityData.Find(id).title:Find(id)?.title??"";
         public string Description(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.OrbitalRobot
             ? MiningLocalization.TextKey("ORBITAL_ROBOT_DESC", "Weapon hits charge a robot drop. The landing stuns enemies. Every fifth shot sets up a burst.") : abilityData&&abilityData.Find(id)!=null?abilityData.Description(id):Find(id)?.description??"";
         public const int LevelCap=99;
+        internal static int MaxLevel(SurvivorUpgradeId id) => id == SurvivorUpgradeId.Appetite ? 1 : LevelCap;
         [HideInInspector]
         [Min(0)] public float commonWeight=80,uncommonWeight=17,rareWeight=3;
         public Color commonColor=new(.65f,.70f,.66f),uncommonColor=new(.45f,.83f,.69f),rareColor=new(.70f,.60f,.93f);
@@ -123,7 +126,7 @@ namespace GameData.Player.Script
                     if (banned != null && IsBanned(card.id, banned)) continue;
                     if (SequentialRarity.Weight(card.weight) <= 0) continue;
                     var def = Find(card.id);
-                    if (def == null || def.Retired || !def.Ability || (player && player.UpgradeLevel(card.id) >= LevelCap) ||
+                    if (def == null || def.Retired || !def.Ability || (player && player.UpgradeLevel(card.id) >= MaxLevel(card.id)) ||
                         !(card.amountMultiplier > 0f) || !float.IsFinite(card.amountMultiplier)) continue;
                     available.Add(new Candidate { card = card, rarity = rarity });
                 }
@@ -139,7 +142,7 @@ namespace GameData.Player.Script
                 foreach (var card in entries)
                 {
                     if (card == null || SequentialRarity.Weight(card.weight) <= 0 || !(card.amountMultiplier > 0f) ||
-                        float.IsInfinity(card.amountMultiplier) || (player && player.UpgradeLevel(card.id) >= LevelCap)) continue;
+                        float.IsInfinity(card.amountMultiplier) || (player && player.UpgradeLevel(card.id) >= MaxLevel(card.id))) continue;
                     var def = Find(card.id);
                     if (def != null && !def.Retired && def.Ability) return true;
                 }
@@ -176,6 +179,7 @@ namespace GameData.Player.Script
             }
 
             if (!(rarityMultiplier > 1f) || !float.IsFinite(rarityMultiplier)) rarityMultiplier = 1f;
+            rarityMultiplier += player ? Mathf.Max(0f, player.LuckBonus) : 0f;
             while (output.Count < count && SequentialRarity.TryRoll(available, abilityCards.rarityChances, Tier, Weight,
                 out int index, rarityMultiplier: rarityMultiplier, boostUncommon: boostUncommon))
             {

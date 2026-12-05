@@ -19,6 +19,7 @@ namespace MiningSimulator.Ores
         private readonly List<Action> refreshers = new();
         private readonly List<Action> localizers = new();
         private TextMeshProUGUI hint;
+        private UnityEngine.UI.Button keepDisplay;
         private int resolutionIndex;
         private Coroutine opening;
         private bool previewWasPending;
@@ -54,7 +55,7 @@ namespace MiningSimulator.Ores
             scroll.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 32;
             hint = Text(page, "", "", new Vector2(0,-204), new Vector2(700,27), 14);
             Button(page, "RESET GRAPHICS", "MẶC ĐỊNH", new Vector2(-238,-242),new Vector2(210,36),()=> {options.ResetGraphics();Refresh();});
-            Button(page, "KEEP DISPLAY", "GIỮ HIỂN THỊ", new Vector2(0,-242),new Vector2(210,36),()=> {options.ConfirmDisplay();Refresh();});
+            keepDisplay = Button(page, "KEEP DISPLAY", "GIỮ HIỂN THỊ", new Vector2(0,-242),new Vector2(210,36),()=> {options.ConfirmDisplay();Refresh();});
             Button(page, "BACK & SAVE", "LƯU & QUAY LẠI", new Vector2(238,-242),new Vector2(210,36),Close);
             page.gameObject.SetActive(false);
 
@@ -140,13 +141,9 @@ namespace MiningSimulator.Ores
                 1 => "FXAA",
                 _ => "SMAA"
             }, () => options.Values.aaMode = (options.Values.aaMode + 1) % 3);
-            Choice("AA quality", "Chất lượng AA", () => options.Values.aaQuality switch
-            {
-                0 => MiningLocalization.TextKey("SETTINGS_GRAPHICS_LOW", "Low"),
-                1 => MiningLocalization.TextKey("SETTINGS_GRAPHICS_MEDIUM", "Medium"),
-                _ => MiningLocalization.TextKey("SETTINGS_GRAPHICS_HIGH", "High")
-            }, () => options.Values.aaQuality = (options.Values.aaQuality + 1) % 3);
-            Choice("MSAA", "MSAA",()=>options.SupportsMsaa?options.Values.msaa+"x":"Deferred: unavailable",()=>options.Values.msaa=options.Values.msaa==8?1:options.Values.msaa*2,()=>options.SupportsMsaa);
+            if (options.SupportsMsaa)
+                Choice("MSAA", "MSAA",()=>options.Values.msaa+"x",
+                    ()=>options.Values.msaa=options.Values.msaa==8?1:options.Values.msaa*2);
             Choice("Shadow cascades", "Phân tầng bóng",
                 ()=>Mathf.Min(options.Values.cascades,options.ShadowCascadeLimit).ToString(),
                 ()=>options.Values.cascades=Mathf.Min(options.Values.cascades,options.ShadowCascadeLimit)%options.ShadowCascadeLimit+1);
@@ -157,9 +154,12 @@ namespace MiningSimulator.Ores
             Choice("Bloom", "Ánh sáng Bloom",()=>OnOff(options.Values.bloom),()=>options.Values.bloom=!options.Values.bloom);
             Slider("Bloom strength", "Cường độ Bloom",0,3,()=>options.Values.bloomMultiplier,v=>options.Values.bloomMultiplier=v,"0.00x");
             Choice("Vignette", "Tối viền",()=>OnOff(options.Values.vignette),()=>options.Values.vignette=!options.Values.vignette);
-            Choice("Motion blur", "Nhòe chuyển động",()=>OnOff(options.Values.motionBlur),()=>options.Values.motionBlur=!options.Values.motionBlur,()=>options.SupportsMotionBlur);
-            Choice("Depth of field", "Độ sâu trường ảnh",()=>OnOff(options.Values.depthOfField),()=>options.Values.depthOfField=!options.Values.depthOfField,()=>options.SupportsDepthOfField);
-            Choice("Ambient occlusion", "Bóng tiếp xúc SSAO",()=>OnOff(options.Values.ambientOcclusion),()=>options.Values.ambientOcclusion=!options.Values.ambientOcclusion,()=>options.SupportsAo);
+            if (options.SupportsMotionBlur)
+                Choice("Motion blur", "Nhòe chuyển động",()=>OnOff(options.Values.motionBlur),()=>options.Values.motionBlur=!options.Values.motionBlur);
+            if (options.SupportsDepthOfField)
+                Choice("Depth of field", "Độ sâu trường ảnh",()=>OnOff(options.Values.depthOfField),()=>options.Values.depthOfField=!options.Values.depthOfField);
+            if (options.SupportsAo)
+                Choice("Ambient occlusion", "Bóng tiếp xúc SSAO",()=>OnOff(options.Values.ambientOcclusion),()=>options.Values.ambientOcclusion=!options.Values.ambientOcclusion);
             Slider("Brightness (offset)", "Độ sáng (bù)",-2,2,()=>options.Values.exposureOffset,v=>options.Values.exposureOffset=v,"+0.00;-0.00;0.00");
             Slider("Gamma (offset)", "Gamma (bù)",-.5f,.5f,()=>options.Values.gammaOffset,v=>options.Values.gammaOffset=v,"+0.00;-0.00;0.00");
         }
@@ -176,6 +176,7 @@ namespace MiningSimulator.Ores
             resolutionIndex=PlayerGraphicsPreferences.MatchResolution(options.Resolutions,options.Values.width,options.Values.height,
                 options.Values.refreshNumerator,options.Values.refreshDenominator);
             foreach(var refresher in refreshers) refresher();
+            if (keepDisplay) keepDisplay.interactable = options.DisplayPending;
         }
         private void RefreshLanguage() { lastCountdown=-1; foreach(var localizer in localizers) localizer(); if(options.Values!=null) Refresh(); }
         private void Update()
@@ -213,12 +214,12 @@ namespace MiningSimulator.Ores
             return row;
         }
         private void Label(string en,string vi) => Text(Row(en),en,vi,new Vector2(-165,0),new Vector2(370,38),21);
-        private void Choice(string en,string vi,Func<string> read,Action change,Func<bool> available=null)
+        private void Choice(string en,string vi,Func<string> read,Action change)
         {
             var row=Row(en);Text(row,en,vi,new Vector2(-165,0),new Vector2(370,38),18);
             var button=Button(row,"","",new Vector2(195,0),new Vector2(298,36),()=>{change();options.Apply();Refresh();});
             var value=button.GetComponentInChildren<TextMeshProUGUI>();
-            refreshers.Add(()=>{button.interactable=available==null || available();value.text=button.interactable?read():MiningLocalization.Text("Unavailable","Không hỗ trợ");});
+            refreshers.Add(()=>value.text=read());
         }
         private void Slider(string en,string vi,float min,float max,Func<float> read,Action<float> write,string format)
         {

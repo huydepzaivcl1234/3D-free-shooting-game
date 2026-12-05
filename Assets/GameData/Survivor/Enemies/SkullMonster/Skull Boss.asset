@@ -1,0 +1,49 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e39bb0b300614d388a58a1ce68662e68, type: 3}
+  m_Name: Skull Boss
+  m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.SkullBossData
+  species: {fileID: 11400000, guid: 87955aa4a90ed764cbce85a463317969, type: 2}
+  triggerSeconds: 1800
+  clearDelay: 5
+  health: 1000000
+  armor: 1000
+  magicResistance: 1000
+  initialSpeed: 0.12
+  speedPerSecond: 0.055
+  chaseSpeedOverPlayer: 1.15
+  initialAttackSpeed: 0.1
+  maximumAttackSpeed: 5
+  rampSeconds: 600
+  attackRange: 2
+  lifeStealPercent: 20
+  initialPhysicalDamage: 1
+  initialMagicDamage: 1
+  damagePerStep: 1
+  maximumDamage: 10000
+  damageStepSeconds: 10
+  healInterval: 2
+  meteorInterval: 10
+  meteorTravel: 3
+  meteorRadius: 5
+  healMaxHealthPercent: 1
+  meteorPhysicalPercent: 20
+  meteorMagicPercent: 20
+  reduceTruePercent: 50
+  reducePhysicalMagicPercent: 25
+  bitesPerWeaken: 5
+  weakenSeconds: 5
+  weakenSpeedPercent: 30
+  weakenDamageTakenPercent: 10
+  meteorMaterial: {fileID: 2100000, guid: dfb8bb6a870b1354ab0d61e9e5181b60, type: 2}
+  warningMaterial: {fileID: 2100000, guid: 53d21cd44d48d8a42b0e15d5caac5db6, type: 2}
+  jawPivot: {x: 0, y: 0.889, z: -0.174}

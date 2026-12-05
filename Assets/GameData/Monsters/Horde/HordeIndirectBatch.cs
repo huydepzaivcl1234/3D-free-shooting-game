@@ -19,13 +19,15 @@ namespace MiningSimulator.Ores
         private readonly Mesh mesh;
         private readonly GraphicsBuffer instances, args;
         private GraphicsBuffer visible;
+        private bool boundToVisible;
         private readonly MaterialPropertyBlock properties = new();
         private readonly GraphicsBuffer.IndirectDrawIndexedArgs[] command;
         private readonly bool ownMesh;
         private readonly int capacity;
 
         public HordeIndirectBatch(Mesh mesh, int capacity, Texture albedo, Color tint,
-            HordeVatData vat = null, bool ownMesh = false, float cutoff = 0f, Shader shaderOverride = null)
+            HordeVatData vat = null, bool ownMesh = false, float cutoff = 0f, Shader shaderOverride = null,
+            MonsterSpawnSettings.GhostSettings ghostSettings = null, SkullBossData skull = null)
         {
             var shader = shaderOverride ? shaderOverride : vat && vat.shader ? vat.shader : Shader.Find("Survivor/Horde/Indirect");
             if (!shader || !shader.isSupported || !SystemInfo.supportsIndirectArgumentsBuffer)
@@ -39,9 +41,18 @@ namespace MiningSimulator.Ores
             command = new GraphicsBuffer.IndirectDrawIndexedArgs[count];
             for (int sub = 0; sub < count; sub++)
             {
-                var source = originals?[sub];
+                var source = originals != null && sub < originals.Length ? originals[sub] : null;
                 var material = materials[sub] = new Material(shader) { enableInstancing = true };
                 Configure(material, source, albedo, tint, cutoff, vat);
+                if (skull) material.SetVector("_JawPivot", skull.jawPivot);
+                if (ghostSettings != null)
+                {
+                    material.SetColor("_GhostWhite", ghostSettings.whiteColor);
+                    material.SetColor("_GhostBlack", ghostSettings.blackColor);
+                    material.SetColor("_GhostPurple", ghostSettings.purpleColor);
+                    material.SetColor("_GhostRed", ghostSettings.redColor);
+                    material.SetColor("_GhostGold", ghostSettings.goldColor);
+                }
                 // Keep the horde out of the opaque depth used as Hi-Z history.
                 if (vat && material.renderQueue <= (int)RenderQueue.GeometryLast)
                     material.renderQueue = (int)RenderQueue.GeometryLast + 1;
@@ -80,7 +91,7 @@ namespace MiningSimulator.Ores
             material.SetColor("_Tint", tint);
             material.SetFloat("_Cutoff", cutoff);
             if (albedo) material.SetTexture("_BaseMap", albedo);
-            if (vat)
+            if (vat && vat.positions && vat.normals)
             {
                 material.SetFloat("_UseVat", 1f);
                 material.SetFloat("_VatWidth", vat.packedVertexWidth);
@@ -94,7 +105,11 @@ namespace MiningSimulator.Ores
         {
             if (count == 0 || !camera) return;
             instances.SetData(source, offset, 0, count);
-            properties.SetBuffer(Instances, instances);
+            if (boundToVisible)
+            {
+                properties.SetBuffer(Instances, instances);
+                boundToVisible = false;
+            }
             if (command[0].instanceCount != (uint)count)
             {
                 for (int sub = 0; sub < command.Length; sub++) command[sub].instanceCount = (uint)count;
@@ -114,7 +129,11 @@ namespace MiningSimulator.Ores
                 GraphicsBuffer.CopyCount(visible, args, sub * GraphicsBuffer.IndirectDrawIndexedArgs.size + sizeof(uint));
             // Force the CPU path to reinitialize the args after a switch back.
             command[0].instanceCount = 0;
-            properties.SetBuffer(Instances, visible);
+            if (!boundToVisible)
+            {
+                properties.SetBuffer(Instances, visible);
+                boundToVisible = true;
+            }
             Submit(camera, bounds);
         }
 

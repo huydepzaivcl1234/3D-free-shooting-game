@@ -130,6 +130,11 @@ namespace MiningSimulator.Ores
                 if (target < 0) remainingLifetimes[i] = 0f;
                 else directions[i] = math.normalizesafe(enemies.HitCenter(target) - positions[i], directions[i]);
             }
+            var pots = ForestPots.Active;
+            if (pots)
+                for (int i = 0; i < Count; i++)
+                    if (meshTypeIds[i] == -1 && remainingLifetimes[i] > 0f)
+                        pots.Strike(positions[i], positions[i] + directions[i] * (speeds[i] * math.min(dt, remainingLifetimes[i])), radii[i] + .35f);
             using (Marker.Auto())
                 new MoveProjectiles
                 {

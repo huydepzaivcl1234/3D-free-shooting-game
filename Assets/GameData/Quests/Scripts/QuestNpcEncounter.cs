@@ -211,7 +211,8 @@ namespace MiningSimulator.Ores
                     var candidate = questEncounter.origin + new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle)) * radius;
                     if (!tryFindGround(candidate, out var ground) ||
                         !grid.IsCapsulePlacementClear(ground.point, .42f, 2.2f) ||
-                        !grid.TryFindPath(questEncounter.origin, ground.point, questPath)) continue;
+                        !(grid.ProceduralIsland ? grid.ProceduralIsland.IsOnConnectedGround(ground.point) :
+                            grid.TryFindPath(questEncounter.origin, ground.point, questPath))) continue;
                     questEncounter.location = ground.point;
                     questEncounter.placed = true;
                     break;

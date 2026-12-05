@@ -104,6 +104,8 @@ namespace MiningSimulator.Ores
             goalFrame = -1;
         }
 
+        internal static bool UsesBlockTerrain => BlockArena();
+
         private static TerrainGenerator BlockArena()
         {
             if ((!activeArena || !activeArena.isActiveAndEnabled) && Time.frameCount >= nextLookupFrame)

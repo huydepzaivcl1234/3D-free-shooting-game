@@ -58,13 +58,13 @@ namespace GameData.Player.Script
             combat = GetComponent<SurvivorAutoCombat>();
             if (stats && stats.CoreData && stats.CoreData.aura) InitializeAuraRing();
         }
-        private void OnEnable(){CharacterHealth.AnyDamaged+=OnDamage;HordeDataWorld.HostileDamaged+=OnNativeDamage;CharacterHealth.AnyDied+=OnDeath;}
+        private void OnEnable(){CharacterHealth.AnyDamaged+=OnDamage;HordeDataWorld.HostileDamaged+=OnNativeDamage;CharacterHealth.AnyDied+=OnDeath;MonsterKillCredit.Defeated+=OnAppetiteKill;}
         private void Start(){ResetLife();if(health&&health.HealthBar&&!GetComponent<PlayerShieldBar>())gameObject.AddComponent<PlayerShieldBar>();}
-        public void ResetLife(){ResetSword();ResetCube();ResetBomb();shieldLevel=Level(SurvivorUpgradeId.Shield);shield=MaxShield;shieldDelay=lifeTimer=auraTimer=invulnTimer=invulnerable=recoveryCooldown=recoveryRemaining=0;incomingHits=orbHits=orbBurstsPending=0;attackers.Clear();}
-        private void OnDisable(){ResetSword();ResetCube();ResetBomb();CharacterHealth.AnyDamaged-=OnDamage;HordeDataWorld.HostileDamaged-=OnNativeDamage;CharacterHealth.AnyDied-=OnDeath;attackers.Clear();if(auraEffect)auraEffect.SetActive(false);if(shieldEffect)shieldEffect.SetActive(false);}
+        public void ResetLife(){ResetStamina();ResetCube();ResetBomb();shieldLevel=Level(SurvivorUpgradeId.Shield);shield=MaxShield;shieldDelay=lifeTimer=auraTimer=invulnTimer=invulnerable=recoveryCooldown=recoveryRemaining=0;incomingHits=orbHits=orbBurstsPending=0;attackers.Clear();}
+        private void OnDisable(){ResetCube();ResetBomb();CharacterHealth.AnyDamaged-=OnDamage;HordeDataWorld.HostileDamaged-=OnNativeDamage;CharacterHealth.AnyDied-=OnDeath;MonsterKillCredit.Defeated-=OnAppetiteKill;attackers.Clear();if(auraEffect)auraEffect.SetActive(false);if(shieldEffect)shieldEffect.SetActive(false);}
         private void Update()
         {
-            if(!health||health.Health<=0){ResetSword();ResetCube();ResetBomb();if(auraEffect)auraEffect.SetActive(false);if(shieldEffect)shieldEffect.SetActive(false);return;}
+            if(!health||health.Health<=0){ResetStamina();ResetCube();ResetBomb();if(auraEffect)auraEffect.SetActive(false);if(shieldEffect)shieldEffect.SetActive(false);return;}
             TickBombEffects(Time.deltaTime);
             if(!combat||!combat.CanAttack)return;
             Tick(Time.deltaTime);
@@ -88,8 +88,9 @@ namespace GameData.Player.Script
             FireOrbBarrage();
             TickAura(dt);
             SurvivorLoopVfx.Set(ref shieldEffect,Settings.uncommon.shield.visual,transform,ShieldVisible);
+            TickStamina(dt);
+            stats?.CheckAppetiteThreshold();
             TickCube(dt);
-            TickSword(dt);
             TickBomb(dt);
         }
         private void TickAura(float dt)
@@ -108,12 +109,14 @@ namespace GameData.Player.Script
                     auraTimer -= interval;
                     float damage = weapon ? weapon.damage + stats.UpgradeBonus(SurvivorUpgradeId.AuraDamage)
                         : Settings.uncommon.aura.damage.At(level);
+                    var damageType = weapon ? weapon.damageType : CombatDamageType.Magic;
                     var point = transform.position;
+                    if (weapon) ForestPots.Active?.Strike(point, point, radius);
                     Targets(scratch, point, radius, true);
                     foreach (var target in scratch)
-                        if (target && target.IsTargetable) target.DealPeriodicDamage(damage, CombatDamageType.Magic, gameObject, weaponHit: weapon);
+                        if (target && target.IsTargetable) target.DealPeriodicDamage(damage, damageType, gameObject, weaponHit: weapon);
                     var native = NativeHordeRuntime.ActiveRun;
-                    if (native) native.DamageArea(point, radius, damage, CombatDamageType.Magic, gameObject,
+                    if (native) native.DamageArea(point, radius, damage, damageType, gameObject,
                         planar: true, rollCrit: true, weaponHit: weapon);
                 }
             }
@@ -125,6 +128,7 @@ namespace GameData.Player.Script
         public float ReceiveHit(float amount,GameObject source)
         {
             if(amount<=0||!health||health.Health<=0||Invulnerable)return 0;
+            amount *= IncomingStaminaMultiplier();
             var attacker=source?source.GetComponentInParent<CharacterHealth>():null;
             if(attacker&&attacker.IsMonster){lastIncoming=Time.time;defenseDecay=0;if(Level(SurvivorUpgradeId.ReactiveArmor)>0)attackers[attacker]=Time.time;incomingHits++;}
             var retaliation = Settings.rare.retaliate;
@@ -155,6 +159,7 @@ namespace GameData.Player.Script
         }
         private void OnDamage(CharacterHealth victim,float dealt,GameObject source,bool basic,CombatDamageType type)
         {
+            if (victim == health && dealt > 0f) RecordStaminaLoss(dealt);
             if(!isActiveAndEnabled||!victim||!victim.IsMonster||source!=gameObject||dealt<=0)return;
             RecordBombHit(victim.transform.position);
             if(processing)return;
@@ -164,7 +169,7 @@ namespace GameData.Player.Script
                 if(victim.IsTargetable&&(weaken>0||air>0)){
                     var status=victim.GetComponent<SurvivorEnemyStatus>();if(!status)status=victim.gameObject.AddComponent<SurvivorEnemyStatus>();
                     if(weaken>0)status.Weaken(Settings.rare.weaken.damageReduction.At(weaken),Settings.rare.weaken.duration);
-                    if(air>0)status.RecordHit(this,air);
+                    if(air>0 && !victim.IsBurnDamage && !victim.IsAbilityProcDamage)status.RecordHit(this,air);
                 }
                 if(basic){
                     int armor=Level(SurvivorUpgradeId.ArmorStrike);
@@ -265,6 +270,6 @@ namespace GameData.Player.Script
 
         private static void Targets(List<CharacterHealth> list, Vector3 point, float range, bool planar = false) =>
             SurvivorTargetQuery.Collect(list, point, range, planar);
-        private void OnDestroy(){DisposeAuraRing();DestroySword();DestroyCube();DestroyBomb();if(auraEffect)Destroy(auraEffect);if(shieldEffect)Destroy(shieldEffect);}
+        private void OnDestroy(){DisposeAuraRing();DestroyCube();DestroyBomb();if(auraEffect)Destroy(auraEffect);if(shieldEffect)Destroy(shieldEffect);}
     }
 }

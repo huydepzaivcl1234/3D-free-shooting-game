@@ -16,6 +16,7 @@ namespace GameData.Player.Script
         [Min(1)] public float farMinimumDistance = 29, farMaximumDistance = 60;
         [Range(0, 1)] public float farEdgeFraction = .85f;
         [Min(0)] public int rerollsPerRun = 3;
+        [Min(0)] public int supportBanishesPerRun = 3;
         [Header("Sparkling box — Anime Star VFX")]
         public GameObject shinyVfx;
         [Min(.01f)] public float shinyVfxScale=.65f;

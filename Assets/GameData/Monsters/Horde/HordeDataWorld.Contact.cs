@@ -60,7 +60,7 @@ namespace MiningSimulator.Ores
             int index = Resolve(target);
             if (index < 0) return;
             var value = statuses[index];
-            value.stunTime = math.max(value.stunTime, duration);
+            value.stunTime = math.max(value.stunTime, duration * SkullControlMultiplier(index));
             statuses[index] = value;
         }
 
@@ -81,7 +81,7 @@ namespace MiningSimulator.Ores
                         if (cells.TryGetFirstValue(new int2(x, z), out int i, out var iterator))
                             do
                             {
-                                if (affiliations[i] != 0 || statuses[i].stunTime > 0f) continue;
+                                if (affiliations[i] != 0 || (statuses[i].stunTime > 0f || statuses[i].airDuration > 0f)) continue;
                                 var point = positions[i];
                                 var stats = tuning[speciesIds[i]];
                                 float combined = radius + stats.radius * scales[i];

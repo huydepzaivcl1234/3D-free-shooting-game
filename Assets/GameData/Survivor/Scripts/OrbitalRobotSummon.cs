@@ -49,6 +49,7 @@ namespace MiningSimulator.Ores
         private HordeDataWorld boundWorld;
         private GameObject model;
         private Transform motionRoot;
+        private SlopeVisualLean slopeLean;
         private float singleClipLength = .6f, burstClipLength = .6f;
         private float shotDelay;
         private Target pendingShot;
@@ -146,6 +147,7 @@ namespace MiningSimulator.Ores
             UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(pool, gameObject.scene);
             motionRoot.position = ParkPosition;
             pool.SetActive(true);
+            slopeLean = new SlopeVisualLean(motionRoot);
 
             effect = new NativeArray<HordeGpuInstance>(1, Allocator.Persistent);
             warning = MakeRing("Robot landing warning", "HordeContactWarning");
@@ -177,6 +179,7 @@ namespace MiningSimulator.Ores
         {
             if (!model) return;
             SetPresentation(false);
+            slopeLean?.Reset();
             motionRoot.position = ParkPosition;
         }
 
@@ -254,6 +257,7 @@ namespace MiningSimulator.Ores
                     break;
                 case Phase.Fighting:
                     TickCombat(world, dt);
+                    slopeLean?.Update(runtime.GroundNormal(Position));
                     break;
                 case Phase.Dying:
                     if (timer <= 0f)

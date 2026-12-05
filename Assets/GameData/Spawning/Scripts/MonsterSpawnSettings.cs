@@ -29,11 +29,12 @@ namespace MiningSimulator.Ores
             Mathf.Max(0, world == MonsterSpawnWorld.World2 ? world2BossShrineCount : world1BossShrineCount);
 
         [Header("Survivor stage and overtime")]
-        [Min(1)] public float stageSeconds = 600, stageTwoSeconds = 540, stageThreeSeconds = 480;
+        [Min(1)] public float stageSeconds = 600, stageTwoSeconds = 600, stageThreeSeconds = 600;
         [Min(0)] public float difficultyPerStage = .35f;
         [Range(0, 1)] public float baseEliteSpawnChance = .03f;
         [Min(0)] public float eliteChancePerMinute = .004f;
         [UnityEngine.Serialization.FormerlySerializedAs("eliteHealth"), Min(1)] public float eliteStats = 1.35f;
+        [Min(1)] public float eliteHealthMultiplier = 4.5f;
         [Min(1)] public float eliteSize = 1.35f;
         [UnityEngine.Serialization.FormerlySerializedAs("eliteExperience"), Min(1)] public float eliteXpMultiplier = 3.5f;
         [Min(1)] public float eliteGoldMultiplier = 4f;
@@ -98,12 +99,26 @@ namespace MiningSimulator.Ores
         {
             [Min(0)] public float hoverHeight = .55f, contactPadding = .08f;
             [Min(0)] public float turnDegreesPerSecond = 540;
-            [Min(0)] public float blackAtMinute = 1, purpleAtMinute = 6, redAtMinute = 12;
-            [Min(0)] public float blackDamage = 1.2f, purpleDamage = 1.8f, redDamage = 2.25f;
+            [Tooltip("Times are minutes on the stage clock, including normal combat.")]
+            [Min(0)] public float startAtMinute = 12, blackAtMinute = 14, redAtMinute = 20, goldAtMinute = 30;
+            [Min(0)] public float blackDamage = 1.2f, purpleDamage = 1.8f, redDamage = 2.25f, goldDamage = 3f;
             public Color whiteColor = new Color32(239, 245, 255, 255);
             public Color blackColor = new Color32(54, 49, 68, 255);
             public Color purpleColor = new Color32(159, 90, 240, 255);
             public Color redColor = new Color32(245, 68, 67, 255);
+            public Color goldColor = new Color32(255, 205, 65, 255);
+
+            internal GhostTier TierAt(float minute) => minute >= goldAtMinute ? GhostTier.Gold :
+                minute >= redAtMinute ? GhostTier.Red : minute >= blackAtMinute ? GhostTier.Black : GhostTier.White;
+
+            internal float DamageFor(GhostTier tier) => tier switch
+            {
+                GhostTier.Black => blackDamage,
+                GhostTier.Purple => purpleDamage,
+                GhostTier.Red => redDamage,
+                GhostTier.Gold => goldDamage,
+                _ => 1f
+            };
             [Min(0)] public float surgeAtMinute = 20, surgeSpeedMultiplier = 1.35f;
             [Min(0)] public float controlCapSeconds = 15, controlDecayMinutes = 15;
         }

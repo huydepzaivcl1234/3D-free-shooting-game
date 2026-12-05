@@ -15,7 +15,7 @@ namespace GameData.Player.Script
         internal void MarkChestOpened()
         {
             ChestOpened = true;
-            if (shinyEffects) shinyEffects.SetActive(false);
+            gameObject.SetActive(false);
         }
 
         internal bool ReadyToOpen => isActiveAndEnabled && !ChestOpened && Time.time >= readyAt;

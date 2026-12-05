@@ -71,7 +71,7 @@ namespace GameData.Player.Script
             float y=airStartY+4*airHeight*t*(1-t);Vector3 delta=Vector3.up*(y-transform.position.y);
             if(motor&&motor.enabled)motor.Move(delta);else transform.position+=delta;
             if(t<1)return;
-            airDuration=0;airCooldownRemaining=airCooldownOnLanding;health.DealPeriodicDamage(landingDamage,CombatDamageType.Physical,source);
+            airDuration=0;airCooldownRemaining=airCooldownOnLanding;health.DealPeriodicDamage(landingDamage, CombatDamageType.Physical, source, abilityProc: true);
         }
         private void RestoreHeight(){if(Airborne){var p=transform.position;p.y=airStartY;transform.position=p;}airDuration=airTime=0;}
         private void OnDisable(){ClearFrost();RestoreHeight();weakRemaining=damageReduction=airCooldownRemaining=airCooldownOnLanding=0;combos.Clear();source=null;}

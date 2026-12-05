@@ -165,6 +165,7 @@ namespace GameData.Player.Script
 
         private void HitRapierLine(NativeHordeRuntime native, RapierLine line)
         {
+            ForestPots.Active?.Strike(line.origin, line.origin + line.direction * line.reach, line.radius + .35f);
             var world = native ? native.Enemies : null;
             Vector3 center = line.origin + line.direction * (.5f * line.reach);
             if (world != null)
@@ -220,7 +221,7 @@ namespace GameData.Player.Script
                 if (!enemy || !enemy.IsTargetable) continue;
                 int tier = CombatCritical.RollTier(line.critChance, UnityEngine.Random.value);
                 float damage = CombatCritical.Scale(line.damage, line.critMult, tier);
-                if (enemy.DealDamageWithTrueBonus(damage, line.damageType, gameObject, 0f, critTier: tier, weaponHit: true) > 0f)
+                if (enemy.DealDamageWithTrueBonus(damage, line.damageType, gameObject, 0f, critTier: tier, weaponHit: true) > 0f && !enemy.TryGetBossContact(out _, out _, out _))
                     PlayerSupportUpgrades.Knockback(enemy, line.origin, line.knockback);
             }
             rapierLegacyTargets.Clear();

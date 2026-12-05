@@ -73,6 +73,16 @@ namespace Microlight.MicroBar
         [SerializeField] List<MicroBarAnimation> animations;   // Stores all animations for the bar
         public List<MicroBarAnimation> Animations => animations;
 
+        public bool TryGetManualImageFills(out UnityEngine.UI.Image primary, out UnityEngine.UI.Image ghost)
+        {
+            primary = ghost = null;
+            if (editorMode != MicroBarEditorMode.Simple || simpleBar == null ||
+                simpleBar.RenderType != RenderType.Image) return false;
+            primary = simpleBar.UIPrimaryBar;
+            if (simpleBar.UseGhostBar) ghost = simpleBar.UIGhostBar;
+            return primary != null;
+        }
+
         private void OnDestroy()
         {
             BarDestroyed?.Invoke();

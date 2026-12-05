@@ -11,6 +11,7 @@ namespace GameData.Player.Script
         public SurvivorLootData data;
         private DayNightSystem clock;
         private MiningCardSystem cards;
+        private SurvivorAbilityLoot abilityLoot;
         private PlayerWallet wallet;
         private bool opening;
         private int interactionFrame = -1;
@@ -20,7 +21,7 @@ namespace GameData.Player.Script
         private bool saveBlocked;
         private const string Key="Survivor.DailyLoot.v1";
         [Serializable] private sealed class BoxProgress {public bool shiny,collected,bonus;public SurvivorLootBox.SavedBox runtime;}
-        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
+        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount,pendingSupportReward;public uint supportBanishMask;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
         private Progress progress=new();
         internal IReadOnlyList<SurvivorUpgradeId> ChestBanishes => progress.chestBanishes;
         internal void BanishChestAbility(SurvivorUpgradeId id)
@@ -65,20 +66,39 @@ namespace GameData.Player.Script
             wallet = cards && cards.Player ? cards.Player.GetComponent<PlayerWallet>() : null;
             if (!wallet) wallet = FindAnyObjectByType<PlayerWallet>();
             SurvivorChestRewardPanel.Warm();
-            SurvivorAbilityLoot.Attach(this);
+            abilityLoot = SurvivorAbilityLoot.Attach(this);
             if (Time.timeScale > 0f) RefreshMorning();
         }
         private SurvivorLootBox approachedChest;
+        private bool freeRewardNeedsSave;
         private void Update()
         {
             if (!saveBlocked && Time.timeScale > 0f && Time.time >= retryAt &&
                 (progress.version < 4 || !CollectedToday || !progress.exhaustionRolled)) RefreshMorning();
 
             if (Time.timeScale <= 0f) return;
+            if (HasPendingSupportReward)
+            {
+                if (freeRewardNeedsSave)
+                {
+                    freeRewardNeedsSave = false;
+                    Save();
+                    MonsterSpawnZone.CaptureWorldsIfDue(force: true);
+                }
+                SurvivorChestRewardPanel.ShowPending(this);
+                return;
+            }
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (abilityLoot) abilityLoot.CollectNearby();
+            if (keyboard?.qKey.wasPressedThisFrame == true && cards && cards.CanOpenStoredAbility &&
+                cards.OpenQueued(true)) return;
+
+            bool interact = keyboard?.eKey.wasPressedThisFrame == true;
+
             var target = NearbyChest();
             bool approached = target != approachedChest;
             approachedChest = target;
-            if (!target || (!approached && UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame != true)) return;
+            if (!target || (!approached && !interact)) return;
             interactionFrame = Time.frameCount;
             SurvivorChestRewardPanel.Show(this, target);
         }
@@ -88,6 +108,32 @@ namespace GameData.Player.Script
 
         internal string PriceLabel => NextGoldPrice.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         internal bool CanAffordNext => wallet && wallet.CurrentMoney >= NextGoldPrice;
+        internal PlayerStats RewardPlayer => cards ? cards.Player : null;
+        internal bool HasSupportChestReward => RewardPlayer && RewardPlayer.Support &&
+            RewardPlayer.Support.HasChestReward(progress.supportBanishMask);
+        internal bool TryGrantLanternReward(PlayerSupportUpgrades upgrades, string pillarKey)
+        {
+            return !saveBlocked && !HasPendingSupportReward && cards && cards.CanCollect &&
+                RewardPlayer && upgrades && !upgrades.HasClaimedPillar(pillarKey) &&
+                upgrades.TryRollReward(1.5f + Mathf.Max(0f, RewardPlayer.LuckBonus), progress.supportBanishMask, out var reward) &&
+                upgrades.TryGrantReward(reward, pillarKey);
+        }
+
+        internal bool TryPrepareFreeSupportReward()
+        {
+            if (HasPendingSupportReward || saveBlocked || RunCheckpoint.IsRestoring || !cards || !cards.CanCollect ||
+                !RewardPlayer || !RewardPlayer.Support ||
+                !RewardPlayer.Support.TryRollReward(1.5f + Mathf.Max(0f, RewardPlayer.LuckBonus), progress.supportBanishMask, out var reward))
+                return false;
+            progress.pendingSupportReward = (int)reward + 1;
+            freeRewardNeedsSave = true;
+            return true;
+        }
+
+        internal bool HasPendingSupportReward => progress.pendingSupportReward > 0;
+        internal SupportUpgradeId PendingSupportReward => (SupportUpgradeId)(progress.pendingSupportReward - 1);
+        internal int SupportBanishesRemaining => data ? Mathf.Max(0, data.supportBanishesPerRun -
+            Unity.Mathematics.math.countbits(progress.supportBanishMask)) : 0;
         internal bool ClaimsInteract => interactionFrame == Time.frameCount || NearbyChest();
 
         internal SurvivorLootBox NearbyChest()
@@ -109,8 +155,7 @@ namespace GameData.Player.Script
 
         internal string WorldPriceText()
         {
-            var upgrades = PlayerSupportUpgrades.For(cards.Player);
-            if (!upgrades || !upgrades.HasEligibleUpgrade)
+            if (!HasSupportChestReward)
                 return MiningLocalization.Text("Maxed", "Đã tối đa");
             return PriceLabel + " " + MiningLocalization.Text("gold", "vàng");
         }
@@ -118,7 +163,8 @@ namespace GameData.Player.Script
         {
             string json=GameSave.GetString(Key,"");if(string.IsNullOrEmpty(json))return;
             try{var p=JsonUtility.FromJson<Progress>(json);if(p==null||p.version<1||p.version>5||p.day < -1 || (p.version==1 && p.day<0)){saveBlocked=true;return;}if(p.version==1){p.boxes=new List<BoxProgress>{new(){shiny=p.shiny,collected=p.collected}};p.version=2;}
-                if(p.boxes==null||p.boxes.Count>51||p.boxes.Exists(b=>b==null)||
+                if(p.pendingSupportReward<0||p.pendingSupportReward>PlayerSupportUpgrades.Definitions.Length||
+                    p.boxes==null||p.boxes.Count>51||p.boxes.Exists(b=>b==null)||
                     (p.boxes.Count==51&&(!p.exhaustionRolled||!p.boxes[50].bonus))){saveBlocked=true;return;}progress=p;}
             catch(ArgumentException){saveBlocked=true;}
         }
@@ -147,12 +193,13 @@ namespace GameData.Player.Script
 
             var rule = mapFeatures ? mapFeatures.LootRule : null;
             if (rule && !mapFeatures.PopulationReady) return false;
+            int desiredCount = Mathf.Clamp(mapFeatures?.InteractableSettings?.woodenChests ??
+                (rule ? rule.spawnCount : data.startingBoxCount), 0, 50);
             bool initializing = progress.day < 0 || progress.version < 3;
             if (initializing)
             {
                 if (progress.day < 0) progress.day = clock.DayNumber;
-                int count = Mathf.Clamp(rule ? rule.spawnCount : data.startingBoxCount, 0, 50);
-                while (progress.boxes.Count < count)
+                while (progress.boxes.Count < desiredCount)
                     progress.boxes.Add(new BoxProgress { shiny = UnityEngine.Random.value < data.shinyChancePercent * .01f });
                 progress.version = 3;
             }
@@ -165,7 +212,6 @@ namespace GameData.Player.Script
                 progress.version = 4;
             }
 
-            int desiredCount = Mathf.Clamp(rule ? rule.spawnCount : data.startingBoxCount, 0, 50);
             bool hasBonusBox = progress.boxes.Count > 0 && progress.boxes[^1].bonus;
             int baseCount = progress.boxes.Count - (hasBonusBox ? 1 : 0);
             bool countUpdated = false;
@@ -187,7 +233,7 @@ namespace GameData.Player.Script
             bool spawned = false;
             var terrain = rule ? mapFeatures.Arena : null;
             Vector3 densityOrigin = terrain?.Center ?? progress.origin;
-            int densityCount = -1;
+            bool capturedPositions = false;
             int first = preparingStartup ? startupSlot : 0;
             int end = preparingStartup ? Mathf.Min(first + 1, progress.boxes.Count) : progress.boxes.Count;
             for (int i = first; i < end; i++)
@@ -195,21 +241,13 @@ namespace GameData.Player.Script
                 if (preparingStartup) startupSlot = i + 1;
                 var record = progress.boxes[i];
                 if (boxes[i]) continue;
-                if (record.collected)
-                {
-                    if (record.runtime == null) continue;
-                    SpawnBox(i, record.runtime.position);
-                    var opened = boxes[i];
-                    opened.MarkChestOpened();
-                    if (opened.TryGetComponent<SurvivorChestVisual>(out var openedVisual)) openedVisual.RestoreOpened();
-                    continue;
-                }
-                if (densityCount < 0)
+                if (record.collected) continue;
+                if (!capturedPositions)
                 {
                     lootPositions.Clear();
                     if (mapFeatures) mapFeatures.CaptureLootPositions(lootPositions);
                     else foreach (var box in boxes) if (box) lootPositions.Add(box.transform.position);
-                    densityCount = MapFeaturePopulator.CountSpawnDensityItems(lootPositions, densityOrigin);
+                    capturedPositions = true;
                 }
                 Vector3 point;
                 bool correctSavedPosition = false;
@@ -223,20 +261,19 @@ namespace GameData.Player.Script
                         bool validGround = terrain.TryGetFlatSupport(point, rule.clearance, out point, out _) &&
                             (terrain is not TerrainGenerator island || (island.IsOnConnectedGround(point) &&
                                 (!grid || grid.IsCapsulePlacementClear(point, rule.clearance, 1.25f))));
-                        if (!validGround || !HasPlacementClearance(point, densityOrigin, densityCount, rule.spacing))
+                        if (!validGround || !HasPlacementClearance(point, densityOrigin, rule.spacing))
                         {
-                            if (TryFindPosition(i, densityOrigin, densityCount, out var replacement)) point = replacement;
-                            else if (!validGround) continue;
+                            if (TryFindPosition(i, densityOrigin, out var replacement)) point = replacement;
+                            else continue;
                         }
                     }
                     correctSavedPosition = record.runtime.falling || (savedPosition - point).sqrMagnitude > .000001f;
                 }
-                else if (!TryFindPosition(i, densityOrigin, densityCount, out point))
+                else if (!TryFindPosition(i, densityOrigin, out point))
                     continue;
 
                 SpawnBox(i, point);
                 lootPositions.Add(point);
-                if (MapFeaturePopulator.IsInsideSpawnDensityBand(point, densityOrigin)) densityCount++;
                 if (terrain != null)
                     boxes[i].transform.position = point;
                 if (record.runtime == null || correctSavedPosition)
@@ -265,11 +302,12 @@ namespace GameData.Player.Script
             BoxesSpawned++;
         }
 
-        private bool HasPlacementClearance(Vector3 point, Vector3 densityOrigin, int densityCount, float spacing) =>
-            !MapFeaturePopulator.SpawnDensityLimitReached(point, densityOrigin, densityCount) &&
-            MapFeaturePopulator.HasLootClearance(lootPositions, point, Mathf.Max(spacing, MapFeaturePopulator.LootSpacing));
+        private bool HasPlacementClearance(Vector3 point, Vector3 densityOrigin, float spacing) =>
+            mapFeatures
+                ? mapFeatures.FitsInteractablePlacement(lootPositions, point, densityOrigin, spacing)
+                : MapFeaturePopulator.HasLootClearance(lootPositions, point, spacing);
 
-        private bool TryFindPosition(int index, Vector3 densityOrigin, int densityCount, out Vector3 position)
+        private bool TryFindPosition(int index, Vector3 densityOrigin, out Vector3 position)
         {
             position = default;
             bool bonus = progress.boxes[index].bonus;
@@ -293,7 +331,7 @@ namespace GameData.Player.Script
                 int tier = rule.minTier + (rule.maxTier - rule.minTier + 1) * index / boxCount;
                 Vector3 reachableFrom = bonus ? cards.Player.transform.position : origin;
                 int pathAttempts = 0;
-                bool Fits(Vector3 p) => HasPlacementClearance(p, densityOrigin, densityCount, rule.spacing) &&
+                bool Fits(Vector3 p) => HasPlacementClearance(p, densityOrigin, rule.spacing) &&
                     (!grid || (!grid.IsPortalSpawnExcluded(p, rule.clearance) &&
                         grid.IsCapsulePlacementClear(p, rule.clearance, 1.25f))) &&
                     (terrain is TerrainGenerator island ? island.IsOnConnectedGround(p) :
@@ -348,7 +386,7 @@ namespace GameData.Player.Script
                 if (grid && !grid.TryGetGroundPoint(candidate, out candidate)) continue;
                 bool nav=NavMesh.SamplePosition(candidate,out var walkable,1.25f,NavMesh.AllAreas);if(nav)candidate=walkable.position;
                 float distance=Vector3.ProjectOnPlane(candidate-origin,Vector3.up).magnitude;if(distance<min||distance>max)continue;
-                if (!HasPlacementClearance(candidate, densityOrigin, densityCount, 0f)) continue;
+                if (!HasPlacementClearance(candidate, densityOrigin, 0f)) continue;
                 int count=Physics.RaycastNonAlloc(candidate+Vector3.up*8,Vector3.down,groundHits,40,data.groundLayers,QueryTriggerInteraction.Ignore);
                 bool found=false;float top=float.NegativeInfinity;
                 for(int i=0;i<count;i++){var hit=groundHits[i];if(hit.normal.y<.7f||hit.collider.GetComponentInParent<CharacterHealth>()||hit.collider.GetComponentInParent<SurvivorLootBox>())continue;if(nav&&Mathf.Abs(hit.point.y-candidate.y)>1.5f)continue;if(hit.point.y>top){top=hit.point.y;position=hit.point;found=true;}}
@@ -359,7 +397,8 @@ namespace GameData.Player.Script
                 foreach(var box in boxes)if(box&&(box.transform.position-position).sqrMagnitude<2.25f)blocked=true;
                 if (blocked) continue;
                 if (grid && (Mathf.Abs(position.y - candidate.y) > .6f ||
-                    !grid.TryFindPath(origin, position, placementPath))) continue;
+                    !(grid.ProceduralIsland ? grid.ProceduralIsland.IsOnConnectedGround(position) :
+                        grid.TryFindPath(origin, position, placementPath)))) continue;
                 position += Vector3.up * .04f;
                 return true;
             }
@@ -368,7 +407,7 @@ namespace GameData.Player.Script
 
         private bool RollExhaustionBonus()
         {
-            if (progress.exhaustionRolled || !CollectedToday) return false;
+            if (HasPendingSupportReward || progress.exhaustionRolled || !CollectedToday) return false;
             progress.exhaustionRolled = true;
             if (progress.boxes.Count == 0) return true;
             int level = PlayerSupportUpgrades.For(cards.Player)?.Level(SupportUpgradeId.ExtraLootBox) ?? 0;
@@ -378,21 +417,44 @@ namespace GameData.Player.Script
         }
 
         public bool TryOpen(SurvivorLootBox box) =>
-            Time.timeScale > 0f && cards && cards.CanCollect && TryPurchase(box, out _);
+            Time.timeScale > 0f && cards && cards.CanCollect && TryPurchase(box, false, out _);
 
         internal bool TryOpenFromPanel(SurvivorLootBox box, RectTransform panel, out SupportUpgradeId reward)
         {
             reward = default;
             var coordinator = FindFirstObjectByType<UiPanelCoordinator>();
             return coordinator && coordinator.isActiveAndEnabled && !coordinator.IsMainMenuOpen &&
-                coordinator.IsOpenPanel(panel) && TryPurchase(box, out reward);
+                coordinator.IsOpenPanel(panel) && TryPurchase(box, true, out reward);
         }
 
-        private bool TryPurchase(SurvivorLootBox box, out SupportUpgradeId reward)
+        internal bool TryResolveSupportReward(bool banish)
+        {
+            if (!HasPendingSupportReward || saveBlocked || !RewardPlayer || !RewardPlayer.Support ||
+                !RewardPlayer.Support.CanReceiveReward) return false;
+            var id = PendingSupportReward;
+            if (banish && SupportBanishesRemaining == 0) return false;
+
+            // Consume the pending offer before notifying listeners that could re-enter this method.
+            progress.pendingSupportReward = 0;
+            if (banish)
+                progress.supportBanishMask |= 1u << (int)id;
+            else if (!RewardPlayer.Support.TryGrantReward(id))
+            {
+                progress.pendingSupportReward = (int)id + 1;
+                return false;
+            }
+
+            RollExhaustionBonus();
+            Save();
+            MonsterSpawnZone.CaptureWorldsIfDue(force: true);
+            return true;
+        }
+
+        private bool TryPurchase(SurvivorLootBox box, bool deferReward, out SupportUpgradeId reward)
         {
             reward = default;
             int index = boxes.IndexOf(box);
-            if (opening || !box || !box.ReadyToOpen || index < 0 || index >= progress.boxes.Count ||
+            if (opening || HasPendingSupportReward || !box || !box.ReadyToOpen || index < 0 || index >= progress.boxes.Count ||
                 progress.boxes[index].collected || !cards || !cards.Player || !data ||
                 !cards.Player.TryGetComponent<CharacterHealth>(out var health) || health.Health <= 0 ||
                 !wallet || saveBlocked || GameSave.SuppressWrites || !GameSave.Store.Writable || RunCheckpoint.IsRestoring)
@@ -405,15 +467,15 @@ namespace GameData.Player.Script
             {
                 float boost = box.Shiny ? 1f + Mathf.Max(0, data.shinyRarityBonusPercent) * .01f : 1f;
                 var upgrades = PlayerSupportUpgrades.For(cards.Player);
-                if (!upgrades || !upgrades.TryBuyRandom(wallet, NextGoldPrice, boost, out reward)) return false;
+                if (!upgrades || !CanAffordNext ||
+                    !upgrades.TryRollReward(boost + Mathf.Max(0f, cards.Player.LuckBonus), progress.supportBanishMask, out reward) ||
+                    !wallet.TrySpend(NextGoldPrice)) return false;
+
+                progress.pendingSupportReward = (int)reward + 1;
                 progress.boxes[index].collected = true;
                 progress.paidOpenCount++;
                 box.MarkChestOpened();
-                if (box.TryGetComponent<SurvivorChestVisual>(out var visual))
-                {
-                    visual.PlayOpening(SurvivorChestRewardPanel.RewardTint(PlayerSupportUpgrades.Definitions[(int)reward].Rarity));
-                }
-                RollExhaustionBonus();
+                if (!deferReward) return TryResolveSupportReward(false);
                 Save();
                 MonsterSpawnZone.CaptureWorldsIfDue(force: true);
                 return true;

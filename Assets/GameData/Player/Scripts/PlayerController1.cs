@@ -61,6 +61,7 @@ namespace GameData.Player.Script
         private Animator _animator;
         private PlayerRagdoll _ragdoll;
         private MiningSimulator.Ores.SlopeVisualLean _slopeLean;
+        internal Quaternion VisualSlopeRotation => _slopeLean?.Rotation ?? Quaternion.identity;
         private MiningSimulator.Ores.PlayerStats _playerStats;
         private AnimationRunMana _runMana;
         private PistolShooting _shooting;
@@ -355,6 +356,8 @@ namespace GameData.Player.Script
                 _animator.ApplyBuiltinRootMotion();
         }
 
+        private float downhillRemaining;
+
         private void Move()
         {
             if (!_hasAnimator) return;
@@ -369,6 +372,16 @@ namespace GameData.Player.Script
 
             // Camera-relative world input is independent of which enemy the actor faces.
             Vector3 worldMove=_topDown&&_topDown.enabled?_topDown.MovementDirection(movementInput):transform.TransformDirection(new Vector3(movementInput.x,0,movementInput.y));
+            if (_playerStats)
+            {
+                Vector3 normal = _groundNormal;
+                if (_grounded && island && island.TrySample(transform.position, out _, out var surface)) normal = surface;
+                bool downhill = _grounded && normal.y > 0f && normal.y < .9781476f &&
+                    worldMove.x * normal.x + worldMove.z * normal.z > .001f;
+                downhillRemaining = downhill ? .8f : Mathf.Max(0f, downhillRemaining - Time.fixedDeltaTime);
+                _playerStats.DownhillSpeedMultiplier = 1f + .3f * downhillRemaining / .8f;
+                targetSpeed = (running ? _playerStats.RunSpeed : _playerStats.WalkSpeed) * (_alune ? _alune.MovementMultiplier : 1f);
+            }
             if (_slide)
                 _slide.UpdatePosture(_inputManager.Slide && !JumpInputBlocked && !(_alune && _alune.IsStunned),
                     _grounded, worldMove, targetSpeed);

@@ -4,7 +4,7 @@ namespace MiningSimulator.Ores
     public sealed partial class MonsterSpawnZone
     {
         private float spawnElapsedSeconds,spawnCredit,nextTimedRetry;
-        private int pendingStageSpawns;
+        private int pendingStageSpawns, surgeRemaining;
         private const int StageSpawnsPerFrame = 3;
         private bool initialMonsterSpawned;
         private MonsterSpawnSettings.StagePhase StagePhase =>
@@ -73,6 +73,19 @@ namespace MiningSimulator.Ores
 
         private void TickStagePhase(float seconds, MonsterSpawnSettings.StagePhase phase)
         {
+            if (surgeRemaining > 0 && player)
+            {
+                int availableSurge = StageRosterLimit(phase) - LivingCountOnField();
+                surgeRemaining = Mathf.Min(surgeRemaining, Mathf.Max(0, availableSurge));
+                for (int i = 0; i < StageSpawnsPerFrame && surgeRemaining > 0; i++)
+                {
+                    float angle = surgeRemaining-- * 2.399963f;
+                    Vector3 anchor = player.transform.position + 18f * new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                    var entry = RollMonsterEntry(false);
+                    if (entry != null) SpawnOne(entry, regular: true, anchor: anchor);
+                }
+                return;
+            }
             spawnCredit += seconds;
             if (pendingStageSpawns <= 0)
             {

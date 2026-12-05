@@ -118,16 +118,17 @@ MonoBehaviour:
   world1BossShrineCount: 4
   world2BossShrineCount: 4
   stageSeconds: 600
-  stageTwoSeconds: 540
-  stageThreeSeconds: 480
+  stageTwoSeconds: 600
+  stageThreeSeconds: 600
   difficultyPerStage: 0.35
   baseEliteSpawnChance: 0.03
   eliteChancePerMinute: 0.004
   eliteStats: 1.35
+  eliteHealthMultiplier: 4.5
   eliteSize: 1.35
   eliteXpMultiplier: 3.5
   eliteGoldMultiplier: 4
-  eliteFreeChestDropChance: 0.35
+  eliteFreeChestDropChance: 1
   firstEliteFreeChestGuaranteed: 1
   rewardChestChance: 0.02
   firstMinibossSecond: 180
@@ -174,16 +175,19 @@ MonoBehaviour:
     hoverHeight: 0.55
     contactPadding: 0.08
     turnDegreesPerSecond: 540
-    blackAtMinute: 1
-    purpleAtMinute: 6
-    redAtMinute: 12
+    startAtMinute: 12
+    blackAtMinute: 14
+    redAtMinute: 20
+    goldAtMinute: 30
     blackDamage: 1.2
     purpleDamage: 1.8
     redDamage: 2.25
+    goldDamage: 3
     whiteColor: {r: 0.9372549, g: 0.9607843, b: 1, a: 1}
     blackColor: {r: 0.2117647, g: 0.1921569, b: 0.2666667, a: 1}
     purpleColor: {r: 0.6235294, g: 0.3529412, b: 0.9411765, a: 1}
     redColor: {r: 0.9607843, g: 0.2666667, b: 0.2627451, a: 1}
+    goldColor: {r: 1, g: 0.8039216, b: 0.254902, a: 1}
     surgeAtMinute: 20
     surgeSpeedMultiplier: 1.35
     controlCapSeconds: 15

@@ -144,26 +144,6 @@ MonoBehaviour:
         baseValue: 1
         perLevel: 1
   rare:
-    flyingSword:
-      title: Spectral Sword
-      prefab: {fileID: 9179060454844374053, guid: f49ec5dfe189d9c45833364535197b18, type: 3}
-      slashPrefab: {fileID: 6772009323167988225, guid: 6c4fa846cde99c641a486aa855913c6a, type: 3}
-      slashReferenceRadius: 0.17
-      slashYawOffset: 0
-      bladeThickness: 0.12
-      flatDamage:
-        baseValue: 1
-        perLevel: 1
-      attackDamagePercent: 10
-      attackSpeedPercent: 35
-      cleaveRadius: 2
-      orbitRadius: 1.5
-      orbitHeight: 1.2
-      cleaveDegrees: 240
-      approachSeconds: 0.23
-      swingSeconds: 0.4
-      returnSeconds: 0.28
-      slashColor: {r: 0.4, g: 0.75, b: 1, a: 0.9}
     twinMagic:
       title: Twin Magic
       flatDamage: 1
@@ -309,3 +289,20 @@ MonoBehaviour:
     scale: 0.45
     seconds: 0.9
     footOffset: 0.03
+  endlessStamina:
+    title: Endless Stamina
+    initialReduction: 5
+    maximumReduction: 15
+    rampSeconds: 5
+    holdSeconds: 5
+    recoverySeconds: 7
+    healthLossThreshold: 25
+    healingPercent: 5
+    healingPerLevel: 1
+  appetite:
+    title: Appetite
+    killsPerHealth: 15
+    healthPerReward: 1
+    thresholdHealth: 500
+    healingBonus: 25
+    defenseBonus: 15

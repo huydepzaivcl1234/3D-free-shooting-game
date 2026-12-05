@@ -18,7 +18,7 @@ namespace GameData.Player.Script
         private float OrbLifetime => data.energyOrb.lifetime * Mathf.Max(.1f,
             1f + (ProjectileSpeed / data.energyOrb.projectileSpeed - 1f) * .15f + (OrbSizeMultiplier - 1f) * .25f);
         internal float OrbAcquireRange => Mathf.Min(ProjectileSpeed * OrbLifetime, AttackRangeMultiplier *
-            Mathf.Min(20f, data.energyOrb.baseAcquireRange * Mathf.Sqrt(ProjectileSpeed / data.energyOrb.projectileSpeed * OrbSizeMultiplier)));
+            Mathf.Min(data.energyOrb.maximumAcquireRange, data.energyOrb.baseAcquireRange * Mathf.Sqrt(ProjectileSpeed / data.energyOrb.projectileSpeed * OrbSizeMultiplier)));
 
         private bool FireEnergyOrbVolley(NativeHordeRuntime native, EnergyOrbWeaponData weapon, float range, float best)
         {
@@ -28,8 +28,8 @@ namespace GameData.Player.Script
             int bounces = weapon.projectileBounces + Mathf.FloorToInt(Stats ? Stats.UpgradeBonus(SurvivorUpgradeId.OrbBounces) : 0f);
             var support = Stats ? Stats.Support : null;
             float crit = ProjectileCriticalChance(support);
-            float impulse = support ? MonsterTerrainRules.StandardImpactSpeed *
-                support.Scaled(SupportUpgradeId.ProjectileKnockback, 1f, .25f) * .01f : 0f;
+            float impulse = weapon.knockback + (support ? MonsterTerrainRules.StandardImpactSpeed *
+                support.Scaled(SupportUpgradeId.ProjectileKnockback, 1f, .25f) * .01f : 0f);
             Vector3 center = transform.position + Vector3.up * weapon.muzzleHeight;
             bool hasExtras = Stats && (Stats.UpgradeLevel(SurvivorUpgradeId.TwinMagic) > 0 || TrueProjectileCount > 0 || ElementalProjectileCount > 0);
             float lifetime = OrbLifetime;

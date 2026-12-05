@@ -16,7 +16,6 @@ namespace MiningSimulator.Ores
         internal void GrantFallRecoveryGrace() => fallRecoveryGraceUntil = Time.timeAsDouble + .5;
         private float contactFlashRemaining;
         private TopDownSurvivor contactCamera;
-        private MaterialPropertyBlock contactBlock;
         private ContactTintSlot[] contactTintSlots;
 
         private static readonly int ContactBaseColor = Shader.PropertyToID("_BaseColor");
@@ -30,10 +29,10 @@ namespace MiningSimulator.Ores
         private sealed class ContactTintSlot
         {
             public Renderer renderer;
-            public Material material;
             public int index, property;
             public Color baseline;
             public readonly MaterialPropertyBlock original = new();
+            public readonly MaterialPropertyBlock flash = new();
         }
 
         internal float TakeContactDamage(float amount, CombatDamageType type, GameObject source, float elapsedSeconds)
@@ -73,7 +72,6 @@ namespace MiningSimulator.Ores
         private void InitializeContactFeedback()
         {
             contactCamera = GetComponent<TopDownSurvivor>();
-            contactBlock = new MaterialPropertyBlock();
             var slots = new List<ContactTintSlot>();
             var materials = new List<Material>();
             foreach (var renderer in GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -84,8 +82,13 @@ namespace MiningSimulator.Ores
                     var material = materials[i];
                     if (!material) continue;
                     int property = material.HasProperty(ContactBaseColor) ? ContactBaseColor : ContactColor;
-                    if (material.HasProperty(property))
-                        slots.Add(new ContactTintSlot { renderer = renderer, material = material, index = i, property = property });
+                    if (!material.HasProperty(property)) continue;
+                    var slot = new ContactTintSlot { renderer = renderer, index = i, property = property };
+                    renderer.GetPropertyBlock(slot.original, i);
+                    if (slot.original.isEmpty) renderer.GetPropertyBlock(slot.flash);
+                    else renderer.GetPropertyBlock(slot.flash, i);
+                    slot.baseline = slot.flash.HasColor(property) ? slot.flash.GetColor(property) : material.GetColor(property);
+                    slots.Add(slot);
                 }
             }
             contactTintSlots = slots.ToArray();
@@ -94,15 +97,6 @@ namespace MiningSimulator.Ores
         private void StartContactFlash()
         {
             if (contactTintSlots == null) return;
-            RestoreContactTint();
-            foreach (var slot in contactTintSlots)
-            {
-                if (!slot.renderer) continue;
-                slot.renderer.GetPropertyBlock(slot.original, slot.index);
-                slot.renderer.GetPropertyBlock(contactBlock);
-                slot.baseline = slot.original.HasColor(slot.property) ? slot.original.GetColor(slot.property) :
-                    contactBlock.HasColor(slot.property) ? contactBlock.GetColor(slot.property) : slot.material.GetColor(slot.property);
-            }
             contactFlashRemaining = Mathf.Min(.26f, contactInvulnerabilitySeconds);
             TintContact(.64f);
         }
@@ -125,9 +119,8 @@ namespace MiningSimulator.Ores
             foreach (var slot in contactTintSlots)
             {
                 if (!slot.renderer) continue;
-                slot.renderer.GetPropertyBlock(contactBlock, slot.index);
-                contactBlock.SetColor(slot.property, Color.Lerp(slot.baseline, ContactFlashColor, strength));
-                slot.renderer.SetPropertyBlock(contactBlock, slot.index);
+                slot.flash.SetColor(slot.property, Color.Lerp(slot.baseline, ContactFlashColor, strength));
+                slot.renderer.SetPropertyBlock(slot.flash, slot.index);
             }
         }
 

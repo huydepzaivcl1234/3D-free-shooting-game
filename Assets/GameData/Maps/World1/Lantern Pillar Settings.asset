@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.LanternPillarSettings
   spawnCount: 9
   minimumSpacing: 8.1
-  activationRadius: 4
+  activationRadius: 3.5
   chargeSeconds: 3.5
   widthMultiplier: 1.5
   heightMultiplier: 2.05

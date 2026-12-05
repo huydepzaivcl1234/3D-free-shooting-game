@@ -279,7 +279,7 @@ namespace MiningSimulator.Ores
                 if (movedOnTerrain) return;
             }
             var navigation = WorldNavigationGrid.Instance;
-            if (navigation && navigation.HasBaked && !pathPending && Time.time >= nextPath)
+            if (!MonsterTerrainController.UsesBlockTerrain && navigation && navigation.HasBaked && !pathPending && Time.time >= nextPath)
             {
                 pathPending = true; nextPath = Time.time + .75f;
                 navigation.RequestPath(this, transform.position, player.transform.position, OnPath, motor.radius, motor.height);

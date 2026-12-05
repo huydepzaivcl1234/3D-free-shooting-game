@@ -11,7 +11,9 @@ namespace GameData.Player.Script
         private const string SaveKey = "Survivor.AbilityLoot.v1";
         private const int MaxBoxes = 50;
         private const float Clearance = .75f;
-        private const float Spacing = MapFeaturePopulator.LootSpacing;
+        private float Spacing => features.LootSpacing;
+        private int DesiredBoxCount => Mathf.Clamp(features.InteractableSettings?.abilityLootBoxes ??
+            woodLoot.data.startingAbilityBoxCount, 0, MaxBoxes);
         private const int PathChecksPerSearch = 16;
 
         [Serializable]
@@ -45,15 +47,15 @@ namespace GameData.Player.Script
         private int nextIndex, failedPlacements, rewardBoxCount;
         private bool loadBlocked;
 
-        public static void Attach(SurvivorDailyLoot owner)
+        internal static SurvivorAbilityLoot Attach(SurvivorDailyLoot owner)
         {
-            if (!owner || !owner.data || !owner.data.abilityBoxPrefab ||
-                owner.TryGetComponent<SurvivorAbilityLoot>(out _)) return;
-
-            var loot = owner.gameObject.AddComponent<SurvivorAbilityLoot>();
+            if (!owner || !owner.data || !owner.data.abilityBoxPrefab) return null;
+            if (!owner.TryGetComponent<SurvivorAbilityLoot>(out var loot))
+                loot = owner.gameObject.AddComponent<SurvivorAbilityLoot>();
             loot.woodLoot = owner;
             loot.cards = FindAnyObjectByType<MiningCardSystem>();
             loot.features = FindAnyObjectByType<MapFeaturePopulator>();
+            return loot;
         }
 
         internal bool PrepareStartupStep()
@@ -66,7 +68,7 @@ namespace GameData.Player.Script
         private void LateUpdate()
         {
             if (Time.timeScale <= 0f) return;
-            if (PrepareLayoutStep()) CollectNearby();
+            PrepareLayoutStep();
         }
 
         private bool PrepareLayoutStep()
@@ -88,10 +90,14 @@ namespace GameData.Player.Script
                 if (!record.collected)
                 {
                     features.CaptureLootPositions(lootPositions);
-                    int densityCount = MapFeaturePopulator.CountSpawnDensityItems(lootPositions, arena.Center);
-                    if (!record.reward && !FitsDensity(record.position, arena.Center, densityCount) &&
-                        TryPlace(arena, grid, nextIndex, densityCount, out var replacement))
+                    if (!record.reward && !FitsDensity(record.position, arena.Center))
                     {
+                        if (!TryPlace(arena, grid, nextIndex, out var replacement))
+                        {
+                            live.Add(null);
+                            nextIndex++;
+                            return true;
+                        }
                         record.position = replacement;
                         Save();
                     }
@@ -101,8 +107,7 @@ namespace GameData.Player.Script
             else if (MapBoxCount < progress.count && failedPlacements < 3)
             {
                 features.CaptureLootPositions(lootPositions);
-                int densityCount = MapFeaturePopulator.CountSpawnDensityItems(lootPositions, arena.Center);
-                if (TryPlace(arena, grid, MapBoxCount, densityCount, out var position))
+                if (TryPlace(arena, grid, MapBoxCount, out var position))
                 {
                     var random = new System.Random(unchecked(arena.Seed * 397 ^ nextIndex ^ 0x2B10E));
                     progress.boxes.Add(new Record
@@ -122,35 +127,50 @@ namespace GameData.Player.Script
             return true;
         }
 
-        private void CollectNearby()
+        private int FindNearbyBoxIndex()
         {
-            if (!woodLoot || !cards || !cards.Player || RunCheckpoint.IsRestoring || !cards.CanCollect) return;
-            float radiusSquared = woodLoot.data.pickupRadius * woodLoot.data.pickupRadius;
+            if (!isActiveAndEnabled || Time.timeScale <= 0f || !woodLoot || !woodLoot.data ||
+                !woodLoot.isActiveAndEnabled || progress == null || !cards || !cards.CanCollect ||
+                RunCheckpoint.IsRestoring) return -1;
+
+            float bestDistance = woodLoot.data.pickupRadius * woodLoot.data.pickupRadius;
             Vector3 player = cards.Player.transform.position;
+            int nearest = -1;
             for (int i = 0; i < live.Count; i++)
             {
                 var box = live[i];
-                if (!box || !box.ReadyToOpen || (box.transform.position - player).sqrMagnitude > radiusSquared)
-                    continue;
-
-                float rarity = box.Shiny ? 1f + Mathf.Max(0, woodLoot.data.shinyRarityBonusPercent) * .01f : 1f;
-                var record = progress.boxes[i];
-                bool granted = record.reward
-                    ? cards.PrepareChestDraft(woodLoot, rarity, out _)
-                    : cards.QueueLootDraft(rarity, woodLoot);
-                if (!granted) return;
-                record.collected = true;
-                if (record.reward) box.MarkChestOpened();
-                else
-                {
-                    live[i] = null;
-                    box.gameObject.SetActive(false);
-                    Destroy(box.gameObject);
-                }
-                Save();
-                MonsterSpawnZone.CaptureWorldsIfDue(force: true);
-                return;
+                if (!box || !box.ReadyToOpen) continue;
+                float distance = (box.transform.position - player).sqrMagnitude;
+                if (distance > bestDistance) continue;
+                nearest = i;
+                bestDistance = distance;
             }
+            return nearest;
+        }
+
+        internal void CollectNearby()
+        {
+            int slot = FindNearbyBoxIndex();
+            if (slot < 0) return;
+
+            var box = live[slot];
+            float rarity = box.Shiny ? 1f + Mathf.Max(0, woodLoot.data.shinyRarityBonusPercent) * .01f : 1f;
+            var record = progress.boxes[slot];
+            bool granted = record.reward
+                ? cards.QueueRewardLootDraft(woodLoot, rarity + .5f)
+                : cards.QueueLootDraft(rarity);
+            if (!granted) return;
+
+            record.collected = true;
+            if (record.reward) box.MarkChestOpened();
+            else
+            {
+                live[slot] = null;
+                box.gameObject.SetActive(false);
+                Destroy(box.gameObject);
+            }
+            Save();
+            MonsterSpawnZone.CaptureWorldsIfDue(force: true);
         }
 
         private void LoadLayout(int seed)
@@ -184,7 +204,7 @@ namespace GameData.Player.Script
                     foreach (var box in progress.boxes) if (box.reward) rewardBoxCount++;
                     if (MapBoxCount <= progress.count)
                     {
-                        int desiredCount = Mathf.Clamp(woodLoot.data.startingAbilityBoxCount, 0, MaxBoxes);
+                        int desiredCount = DesiredBoxCount;
                         if (desiredCount > progress.count)
                         {
                             progress.count = desiredCount;
@@ -202,7 +222,7 @@ namespace GameData.Player.Script
             progress = new Progress
             {
                 seed = seed,
-                count = Mathf.Clamp(woodLoot.data.startingAbilityBoxCount, 0, MaxBoxes)
+                count = DesiredBoxCount
             };
             Save();
         }
@@ -235,7 +255,7 @@ namespace GameData.Player.Script
         {
             live.Add(null);
             var record = progress.boxes[index];
-            if (record.collected && !record.reward) return;
+            if (record.collected) return;
 
             var go = Instantiate(woodLoot.data.abilityBoxPrefab, record.position,
                 Quaternion.Euler(0f, record.yaw, 0f), transform);
@@ -243,14 +263,12 @@ namespace GameData.Player.Script
             box.Configure(woodLoot, record.shiny);
             WorldActorVisibility.Attach(go);
             live[index] = box;
-            if (record.collected) box.MarkChestOpened();
         }
 
-        private bool FitsDensity(Vector3 point, Vector3 origin, int densityCount) =>
-            !MapFeaturePopulator.SpawnDensityLimitReached(point, origin, densityCount) &&
-            MapFeaturePopulator.HasLootClearance(lootPositions, point, Spacing);
+        private bool FitsDensity(Vector3 point, Vector3 origin) =>
+            features.FitsInteractablePlacement(lootPositions, point, origin);
 
-        private bool TryPlace(IProceduralArena arena, WorldNavigationGrid grid, int index, int densityCount, out Vector3 point)
+        private bool TryPlace(IProceduralArena arena, WorldNavigationGrid grid, int index, out Vector3 point)
         {
             var data = woodLoot.data;
             Vector3 origin = arena.Center;
@@ -263,7 +281,7 @@ namespace GameData.Player.Script
             {
                 if (pathAttempts.Count >= PathChecksPerSearch ||
                     (cards.Player.transform.position - p).sqrMagnitude < 9f ||
-                    !FitsDensity(p, origin, densityCount) || grid.IsPortalSpawnExcluded(p, Clearance) ||
+                    !FitsDensity(p, origin) || grid.IsPortalSpawnExcluded(p, Clearance) ||
                     !grid.IsCapsulePlacementClear(p, Clearance, 1.25f)) return false;
                 if (arena is TerrainGenerator island) return island.IsOnConnectedGround(p);
                 // Adjacent samples usually fail on the same wall. Spend the search budget across distinct areas.

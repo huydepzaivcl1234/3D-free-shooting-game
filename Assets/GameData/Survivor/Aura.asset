@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.AuraWeaponData
   icon: {fileID: 21300000, guid: 8574d055ad78d8c438f9a50e5811e48f, type: 3}
   tickSeconds: 0.5
+  damageType: 1
   damage: 1
   radius: 1
   damagePerUpgrade: 1

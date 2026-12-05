@@ -7,11 +7,11 @@ namespace MiningSimulator.Ores
     {
         public MonsterRewardData rewards;
         public HordeVatData vat;
+        public SkullBossData skullBoss;
         public string prefabName;
         public float modelScale = 1f;
         public bool flies;
         public Vector3 projectileMuzzle;
-        [Min(0f)] public float moveSpeed = 3f;
         [Min(0f)] public float climbSpeed = 4f;
         [Min(.05f)] public float radius = .41f;
         [Min(.1f)] public float height = 1.18f;

@@ -1,3 +1,4 @@
+using MiningSimulator.Ores;
 using UnityEngine;
 
 namespace GameData.Player.Script
@@ -7,6 +8,7 @@ namespace GameData.Player.Script
     {
         [Min(.01f)] public float tickSeconds = .5f;
         [Min(0)] public float damage = 1f;
+        public CombatDamageType damageType = CombatDamageType.Magic;
         [Min(.01f)] public float radius = 1f;
         [Header("Common upgrade gains (zero removes the stat from the draft)")]
         [Min(0)] public float damagePerUpgrade = 1f;

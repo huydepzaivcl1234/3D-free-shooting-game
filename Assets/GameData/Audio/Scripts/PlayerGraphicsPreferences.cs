@@ -12,7 +12,7 @@ namespace MiningSimulator.Ores
         public bool fullscreen, vsync, postProcessing = true;
         public int width, height;
         public uint refreshNumerator, refreshDenominator = 1;
-        public int aaMode, aaQuality = 2, msaa = 1, cascades = 4;
+        public int aaMode, msaa = 1, cascades = 4;
         public float renderScale = 1f, shadowDistance = 50f;
         public float renderDistance = 300f;
         public bool bloom = true, vignette = true, motionBlur, depthOfField, ambientOcclusion = true;
@@ -21,7 +21,6 @@ namespace MiningSimulator.Ores
         public void Sanitize()
         {
             aaMode = Mathf.Clamp(aaMode, 0, 2); // None, FXAA, SMAA; no unsupported TAA/MSAA combination.
-            aaQuality = Mathf.Clamp(aaQuality, 0, 2);
             msaa = msaa <= 1 ? 1 : msaa <= 2 ? 2 : msaa <= 4 ? 4 : 8;
             cascades = Mathf.Clamp(cascades, 1, 4);
             renderScale = FiniteRange(renderScale, .5f, 1.5f, 1f);

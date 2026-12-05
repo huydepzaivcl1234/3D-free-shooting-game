@@ -50,6 +50,8 @@ namespace GameData.Player.Script
             internal readonly float Amount;
             internal SurvivorUpgradeId Stat => Pool[Index].Stat;
 
+            internal Roll(int index, float amount) { Index = index; Amount = amount; }
+
             internal Roll(int index, int rarity)
             {
                 Index = index;

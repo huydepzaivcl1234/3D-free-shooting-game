@@ -20,6 +20,8 @@ namespace MiningSimulator.Ores
         private struct Status
         {
             public float burnTime, burnDamage, burnInterval, nextBurn, slowTime, slowMultiplier, damageTaken, shockTime, hitFlash, stunTime;
+            public float airDuration, airElapsed, airHeight, airBaseY, airCooldown, airCooldownOnLanding, airDamage;
+            public int airComboCount, airComboHead;
         }
 
         private NativeArray<Status> statuses;
@@ -54,7 +56,8 @@ namespace MiningSimulator.Ores
         private NativeArray<int> levels;
         private NativeArray<byte> summons;
         private NativeArray<StageEnemyVariant> variants;
-        private NativeArray<byte> isEliteFlags;
+        private NativeArray<byte> isEliteFlags, ghostAppearances;
+        private NativeArray<int> challengeIds;
         public int SummonCount { get; private set; }
         internal NativeArray<float> scales;
         private NativeArray<HordeGpuInstance> renderScratch;
@@ -64,6 +67,7 @@ namespace MiningSimulator.Ores
         private int nextUnused;
         private static int spawnGeneration;
         internal float MaximumRadius { get; private set; }
+        internal float EliteHealth { get; set; } = 4.5f;
         internal float EliteStats { get; set; } = 1.35f;
         internal float EliteSize { get; set; } = 1.35f;
 
@@ -74,7 +78,7 @@ namespace MiningSimulator.Ores
             public int moveFrames, attackFrames;
             public float3 cullCenter;
             public float cullRadius;
-            public bool flies, golem, ranged;
+            public bool flies, golem, ranged, skull;
             public float barHeight;
         }
         private float2 playableMin = new(float.NegativeInfinity), playableMax = new(float.PositiveInfinity);
@@ -93,13 +97,13 @@ namespace MiningSimulator.Ores
         public int HostileCount { get; private set; }
         public int Capacity => positions.Length;
         internal GameData.Player.Script.SurvivorAutoCombat ImpactAudio { get; set; }
-        public event Action<EnemyHandle, Vector3, float, GameObject, HordeSpeciesData, int, StageEnemyVariant> Defeated;
+        public event Action<EnemyHandle, Vector3, float, GameObject, HordeSpeciesData, int, StageEnemyVariant, int> Defeated;
         internal static event Action<Vector3, float, GameObject, bool> HostileDamaged;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetDamageObservers() => HostileDamaged = null;
 
-        public HordeDataWorld(HordeSpeciesData defaultSpecies, int capacity, HordeSpeciesData[] roster = null)
+        public HordeDataWorld(HordeSpeciesData defaultSpecies, int capacity, HordeSpeciesData[] roster, MonsterSpawnSettings.GhostSettings ghostSettings)
         {
             Species = defaultSpecies;
             var lineup = new List<HordeSpeciesData> { defaultSpecies };
@@ -123,22 +127,26 @@ namespace MiningSimulator.Ores
             summons = new NativeArray<byte>(capacity, Allocator.Persistent);
             variants = new NativeArray<StageEnemyVariant>(capacity, Allocator.Persistent);
             isEliteFlags = new NativeArray<byte>(capacity, Allocator.Persistent);
+            ghostAppearances = new NativeArray<byte>(capacity, Allocator.Persistent);
+            challengeIds = new NativeArray<int>(capacity, Allocator.Persistent);
             renderScratch = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+            skullDeathPose = new NativeArray<HordeGpuInstance>(1, Allocator.Persistent);
             for (int id = 0; id < species.Length; id++)
             {
                 var data = species[id];
                 var combat = data.rewards.combat;
                 var vat = data.vat;
                 bool ranged = combat.projectile || data.rewards is PotionMonsterData or BreadMonsterData;
-                renderers[id] = new HordeIndirectBatch(vat.mesh, capacity, vat.albedo, Color.white, vat, cutoff: data.flies ? .15f : 0f);
+                renderers[id] = new HordeIndirectBatch(vat.mesh, capacity, vat.albedo, Color.white, vat, cutoff: data.flies ? .15f : 0f,
+                    ghostSettings: data.flies && !data.skullBoss ? ghostSettings : null, skull: data.skullBoss);
                 tuning[id] = new SpeciesParams
                 {
-                    speed = data.moveSpeed, climb = data.climbSpeed, height = data.height, radius = data.radius,
+                    speed = data.skullBoss ? 1f : combat.moveSpeed, climb = data.climbSpeed, height = data.height, radius = data.radius,
                     maxStackHeight = data.maxStackHeight, separationStrength = data.separationStrength, modelScale = data.modelScale, flies = data.flies,
-                    golem = data.rewards is GolemData or ForestGolemData,
+                    golem = data.rewards is GolemData or ForestGolemData, skull = data.skullBoss,
                     ranged = ranged,
                     barHeight = math.max(data.height, vat.mesh.bounds.max.y * data.modelScale),
-                    range = ranged ? combat.rangedRange : combat.attackRange,
+                    range = data.skullBoss ? data.skullBoss.attackRange : ranged ? combat.rangedRange : combat.attackRange,
                     hitHeight = ranged ? combat.rangedRange : combat.hitHeight,
                     hitMoment = data.flies ? 0f : math.saturate(ranged ? combat.releaseMoment : combat.hitMoment),
                     attackDuration = data.flies ? .05f : math.max(.05f, vat.attackDuration / combat.SafeAttackSpeed),
@@ -151,6 +159,9 @@ namespace MiningSimulator.Ores
             statuses = new NativeArray<Status>(capacity, Allocator.Persistent);
             burnTicks = new NativeList<EnemyHandle>(capacity, Allocator.Persistent);
             burnSources = new GameObject[capacity];
+            airborneSources = new GameObject[capacity];
+            airborneHits = new float[capacity * airborneStride];
+            airborneLandings = new NativeList<EnemyHandle>(capacity, Allocator.Persistent);
             positions = new NativeArray<float3>(capacity, Allocator.Persistent);
             nextPositions = new NativeArray<float3>(capacity, Allocator.Persistent);
             knockback = new NativeArray<float3>(capacity, Allocator.Persistent);
@@ -178,7 +189,7 @@ namespace MiningSimulator.Ores
         }
 
         public EnemyHandle Spawn(Vector3 point, bool ally = false, float inherit = 1f, float bonus = 0f,
-            HordeSpeciesData data = null, float size = 1f, int level = 1, float healthFactor = 1f, float damageFactor = 1f, bool summon = false, float yRotation = 0f, float speedMultiplier = 1f, StageEnemyVariant variant = StageEnemyVariant.Normal)
+            HordeSpeciesData data = null, float size = 1f, int level = 1, float healthFactor = 1f, float damageFactor = 1f, bool summon = false, float yRotation = 0f, float speedMultiplier = 1f, StageEnemyVariant variant = StageEnemyVariant.Normal, byte ghostAppearance = 0, int challengeId = 0)
         {
             int speciesId = 0;
             if (data && !speciesIndices.TryGetValue(data.rewards, out speciesId)) return default;
@@ -192,6 +203,8 @@ namespace MiningSimulator.Ores
             if (!ally) HostileCount++;
             summons[i] = summon ? (byte)1 : (byte)0;
             variants[i] = variant;
+            challengeIds[i] = challengeId;
+            ghostAppearances[i] = ghostAppearance;
             isEliteFlags[i] = variant != StageEnemyVariant.Normal && !ally ? (byte)1 : (byte)0;
             if (summon) SummonCount++;
             var rewards = species[speciesId].rewards;
@@ -218,12 +231,19 @@ namespace MiningSimulator.Ores
                     point.y = ground + (tuning[speciesId].flies ? .45f : .035f);
             }
             positions[i] = point;
-            float elite = isEliteFlags[i] != 0 ? EliteStats : 1f;
-            currentHPs[i] = maxHPs[i] = math.max(1f, rewards.combat.maxHealth * healthFactor * inherit * elite + bonus);
+            float elite = isEliteFlags[i] != 0 && !species[speciesId].skullBoss ? EliteStats : 1f;
+            currentHPs[i] = maxHPs[i] = math.max(1f, rewards.combat.maxHealth * healthFactor * inherit * (variant is StageEnemyVariant.Elite or StageEnemyVariant.EliteBoss or StageEnemyVariant.Challenge ? EliteHealth : elite) + bonus);
             float baseDamage = rewards is BreadMonsterData bread ? bread.AttackDamageAtLevel(level) : rewards.combat.damage;
             damages[i] = baseDamage * damageFactor * inherit * elite + bonus;
             armor[i] = CombatDamage.NonNegative(species[speciesId].startingArmor) * inherit * elite + bonus;
             resistance[i] = CombatDamage.NonNegative(species[speciesId].startingMagicResistance) * inherit * elite + bonus;
+            if (species[speciesId].skullBoss is { } skull && skull)
+            {
+                currentHPs[i] = maxHPs[i] = skull.health;
+                armor[i] = skull.armor;
+                resistance[i] = skull.magicResistance;
+                damages[i] = 0f;
+            }
             barSlots[id] = -1;
             if (isEliteFlags[i] != 0) TrackBarDamage(id, 1f);
             verticalVelocities[i] = attackCooldowns[i] = movementDebt[i] = 0f;
@@ -235,7 +255,9 @@ namespace MiningSimulator.Ores
             knockback[i] = float3.zero;
             animStates[i] = 0;
             affiliations[i] = ally ? (byte)1 : (byte)0;
-            gpu[i] = Pose(point, yRotation, (int)(animTimers[i] * tuning[speciesId].moveFrames), ally, size * tuning[speciesId].modelScale, isEliteFlags[i] != 0);
+            gpu[i] = Pose(point, yRotation, (int)(animTimers[i] * tuning[speciesId].moveFrames), ally,
+                size * tuning[speciesId].modelScale, isEliteFlags[i] != 0,
+                tuning[speciesId].flies ? math.up() : spawnEnvironment.GroundNormal(point), ghostAppearance);
             dirty = true;
             return handle;
         }
@@ -266,7 +288,7 @@ namespace MiningSimulator.Ores
             for (int i = Count - 1; i >= 0; i--)
             {
                 if (affiliations[i] != 0 || summons[i] != 0 ||
-                    variants[i] is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss ||
+                    variants[i] is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss or StageEnemyVariant.Challenge ||
                     math.distancesq(playerPosition.xz, positions[i].xz) <= radiusSq) continue;
                 Remove(i, handles[i]);
                 removed++;
@@ -280,12 +302,15 @@ namespace MiningSimulator.Ores
             for (int i = 0; i < speciesActiveCounts.Length; i++) speciesActiveCounts[i] = 0;
             attackEvents.Clear();
             burnTicks.Clear();
+            airborneLandings.Clear();
+            skullDeathSpecies = skullRecycleSlot = -1;
+            Array.Clear(airborneSources, 0, airborneSources.Length);
             damagedBars.Clear();
             VisibleCount = 0;
             dirty = true;
         }
 
-        public float Damage(EnemyHandle target, float amount, CombatDamageType type, GameObject source, float3 impulse, int critTier = 0, bool abilityProc = false, bool weaponHit = false)
+        public float Damage(EnemyHandle target, float amount, CombatDamageType type, GameObject source, float3 impulse, int critTier = 0, bool abilityProc = false, bool weaponHit = false, bool countAirborne = true)
         {
             int dense = Resolve(target);
             if (dense < 0) return 0f;
@@ -293,6 +318,9 @@ namespace MiningSimulator.Ores
             int level = levels[dense];
             var attackerStats = affiliations[dense] == 0 ? CombatDamage.AttackerStats(source) : null;
             amount *= CombatDamage.OutgoingMultiplier(attackerStats, isEliteFlags[dense] != 0);
+            var skull = species[speciesIds[dense]].skullBoss;
+            if (skull && attackerStats) amount *= 1f - .01f * (type == CombatDamageType.True
+                ? skull.reduceTruePercent : skull.reducePhysicalMagicPercent);
             float dealt = math.min(currentHPs[dense],
                 CombatDamage.Resolve(amount * (1f + (statuses[dense].slowTime > 0f ? statuses[dense].damageTaken : 0f)),
                     type, armor[dense], resistance[dense], 100f));
@@ -304,22 +332,29 @@ namespace MiningSimulator.Ores
                     dealt, type, critTier);
             if (source && affiliations[dense] == 0 && ImpactAudio)
                 ImpactAudio.PlayHordeImpact(HitCenter(dense));
-            knockback[dense] += impulse;
+            float impulseMultiplier = variants[dense] is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss ? 0f : IsElite(dense) ? .25f : 1f;
+            knockback[dense] += new float3(impulse.x, 0f, impulse.z) * impulseMultiplier;
             var hitStatus = statuses[dense];
-            hitStatus.hitFlash = .1f;
+            hitStatus.hitFlash = skull ? .09f : .1f;
             statuses[dense] = hitStatus;
             float previous = currentHPs[dense];
             currentHPs[dense] = previous - dealt;
             Vector3 point = positions[dense];
             bool hostile = affiliations[dense] == 0;
             if (currentHPs[dense] > 0f)
+            {
                 TrackBarDamage(target.index, previous / maxHPs[dense]);
+                if (hostile && countAirborne && !abilityProc && attackerStats)
+                    RecordAirborneHit(dense, target.index, attackerStats, source);
+            }
             else
             {
                 float facing = yaw[dense];
                 var variant = variants[dense];
+                int challengeId = challengeIds[dense];
+                if (skull) RecordSkullDeath(dense, target.index);
                 Remove(dense, target);
-                if (hostile) Defeated?.Invoke(target, point, facing, source, def, level, variant);
+                if (hostile) Defeated?.Invoke(target, point, facing, source, def, level, variant, challengeId);
             }
             if (hostile && source)
             {
@@ -332,6 +367,7 @@ namespace MiningSimulator.Ores
         private void Remove(int dense, EnemyHandle target)
         {
             RemoveHealthBar(target.index);
+            airborneSources[target.index] = null;
             if (affiliations[dense] == 0) HostileCount--;
             if (summons[dense] != 0) SummonCount--;
             speciesActiveCounts[speciesIds[dense]]--;
@@ -361,7 +397,9 @@ namespace MiningSimulator.Ores
                 levels[dense] = levels[last];
                 summons[dense] = summons[last];
                 variants[dense] = variants[last];
+                challengeIds[dense] = challengeIds[last];
                 isEliteFlags[dense] = isEliteFlags[last];
+                ghostAppearances[dense] = ghostAppearances[last];
                 scales[dense] = scales[last];
                 speedMultipliers[dense] = speedMultipliers[last];
                 climbing[dense] = climbing[last];
@@ -371,9 +409,10 @@ namespace MiningSimulator.Ores
             }
             burnSources[last] = null;
             isEliteFlags[last] = 0;
+            ghostAppearances[last] = 0;
             denseByHandle[target.index] = -1;
             generations[target.index] = unchecked(generations[target.index] + 1);
-            freeHandles[freeCount++] = target.index;
+            if (target.index != skullRecycleSlot) freeHandles[freeCount++] = target.index;
             dirty = true;
         }
 
@@ -382,6 +421,7 @@ namespace MiningSimulator.Ores
             int i = Resolve(target);
             if (i < 0) return;
             var status = statuses[i];
+            float control = SkullControlMultiplier(i);
             if (effect.burnDuration > 0f)
             {
                 status.burnTime = effect.burnDuration;
@@ -390,9 +430,9 @@ namespace MiningSimulator.Ores
                 if (status.nextBurn <= 0f) status.nextBurn = status.burnInterval;
                 burnSources[i] = source;
             }
-            if (effect.slowDuration > 0f)
+            if (effect.slowDuration > 0f && control > 0f)
             {
-                status.slowTime = effect.slowDuration;
+                status.slowTime = effect.slowDuration * control;
                 status.slowMultiplier = math.saturate(effect.slowMultiplier);
                 status.damageTaken = effect.damageTaken;
             }
@@ -503,6 +543,7 @@ namespace MiningSimulator.Ores
             if (Count == 0 || dt <= 0f) return;
             EnsureGrid();
             bool playerAlive = player && player.IsTargetable;
+            airborneLandings.Clear();
             burnTicks.Clear();
             attackEvents.Clear();
             using (MotionMarker.Auto())
@@ -510,20 +551,22 @@ namespace MiningSimulator.Ores
                 new HordeSimulationJob
                 {
                     positions = positions, nextPositions = nextPositions, handles = handles, cells = cells, allies = allies.AsArray(),
-                    height = environment.groundHeights, walls = environment.wallFlags, terrainOrigin = environment.origin,
+                    height = environment.groundHeights, terrainNormals = environment.groundNormals, walls = environment.wallFlags, terrainOrigin = environment.origin,
+                    obstacleCells = environment.obstacleCells, circleObstacles = environment.circleObstacles,
                     width = environment.width, depth = environment.depth, affiliations = affiliations, count = Count,
                     vertical = verticalVelocities, yaw = yaw, knockback = knockback, states = animStates,
                     timers = animTimers, cooldowns = attackCooldowns, attackTargets = attackTargets,
                     gpu = gpu, attackEvents = attackEvents.AsParallelWriter(),
                     statuses = statuses, burnTicks = burnTicks.AsParallelWriter(),
+                    airborneLandings = airborneLandings.AsParallelWriter(),
                     goal = goal, playerAlive = playerAlive, doAttack = attack, dt = dt, maxRadius = MaximumRadius,
                     robotPosition = robotPosition, robotRadius = robotRadius, robotAggro = robotAggro,
                     playerHurtRadius = playerAlive ? player.ContactHurtRadius : 0f, playableMin = playableMin, playableMax = playableMax,
-                    tuning = tuning, speciesIds = speciesIds, scales = scales, isEliteFlags = isEliteFlags, eliteStats = EliteStats,
+                    tuning = tuning, speciesIds = speciesIds, scales = scales, isEliteFlags = isEliteFlags, ghostAppearances = ghostAppearances, eliteStats = EliteStats,
                     allyRange = allyRange, aggroRange = aggroRange, speedMultipliers = speedMultipliers,
                     climbing = climbing, visibility = isVisible, movementDebt = movementDebt,
                     holdsRangedPosition = holdsRangedPosition,
-                    canThrottle = visibilityReady && throttleOffscreen, simTick = simTick++
+                    clock = Time.time, canThrottle = visibilityReady && throttleOffscreen, simTick = simTick++
                 }.Schedule(Count, 64).Complete();
             }
             (positions, nextPositions) = (nextPositions, positions);
@@ -538,9 +581,10 @@ namespace MiningSimulator.Ores
                     var source = burnSources[index];
                     int tier = CombatCritical.RollAbility(source);
                     Damage(burned, CombatCritical.Scale(statuses[index].burnDamage, CombatCritical.AbilityMultiplier(source), tier),
-                        CombatDamageType.Magic, source, float3.zero, tier);
+                        CombatDamageType.Magic, source, float3.zero, tier, countAirborne: false);
                 }
             }
+            ResolveAirborneLandings();
             for (int eventIndex = 0; eventIndex < attackEvents.Length; eventIndex++)
             {
                 var strike = attackEvents[eventIndex];
@@ -613,6 +657,28 @@ namespace MiningSimulator.Ores
 
         internal float HitRadius(int index) => tuning[speciesIds[index]].radius * scales[index];
 
+        internal int CopyChallengeMarkerTargets(MonsterSpawnZone.ChallengeMarker[] output)
+        {
+            int count = 0;
+            for (int i = 0; i < Count && count < output.Length; i++)
+                if (variants[i] == StageEnemyVariant.Challenge)
+                    output[count++] = new MonsterSpawnZone.ChallengeMarker { native = handles[i] };
+            return count;
+        }
+
+        internal bool TryGetChallengeMarkerPosition(EnemyHandle target, out Vector3 point)
+        {
+            int i = Resolve(target);
+            if (i >= 0 && variants[i] == StageEnemyVariant.Challenge)
+            {
+                float height = tuning[speciesIds[i]].height * scales[i];
+                point = positions[i] + math.normalizesafe(gpu[i].matrix.c1.xyz, math.up()) * height + new float3(0f, .42f, 0f);
+                return true;
+            }
+            point = default;
+            return false;
+        }
+
         internal bool IsElite(int index) => isEliteFlags[index] != 0;
 
         internal MonsterRewardData RewardAt(int speciesId) => species[speciesId].rewards;
@@ -624,7 +690,7 @@ namespace MiningSimulator.Ores
                 {
                     prefab = species[speciesIds[i]].prefabName, level = levels[i], summon = summons[i] != 0, kind = affiliations[i] == 0 ? 3 : 4, position = positions[i],
                     rotation = Quaternion.Euler(0, math.degrees(yaw[i]), 0), scale = Vector3.one * (scales[i] * tuning[speciesIds[i]].modelScale),
-                    directorVariant = variants[i], isElite = isEliteFlags[i] != 0, unifiedEliteStats = true, health = currentHPs[i], maxHealth = maxHPs[i], hasNativeSpeedMultiplier = true, nativeSpeedMultiplier = speedMultipliers[i],
+                    directorVariant = variants[i], challengeId = challengeIds[i], nativeGhostAppearance = ghostAppearances[i], isElite = isEliteFlags[i] != 0, unifiedEliteStats = true, health = currentHPs[i], maxHealth = maxHPs[i], hasNativeSpeedMultiplier = true, nativeSpeedMultiplier = speedMultipliers[i],
                     armor = armor[i], resistance = resistance[i], damage = damages[i], cooldown = attackCooldowns[i],
                     clip = animStates[i], phase = animTimers[i]
                 });
@@ -664,7 +730,8 @@ namespace MiningSimulator.Ores
                 damageFactor = EliteStats / math.max(.01f, oldDamage);
             }
             var handle = Spawn(record.position, record.kind == 4, data: data, size: size, level: math.max(1, record.level), summon: record.summon,
-                speedMultiplier: record.hasNativeSpeedMultiplier ? record.nativeSpeedMultiplier : 1f, variant: variant);
+                speedMultiplier: record.hasNativeSpeedMultiplier ? record.nativeSpeedMultiplier : 1f, variant: variant,
+                ghostAppearance: record.nativeGhostAppearance, challengeId: record.challengeId);
             int i = Resolve(handle);
             if (i < 0) return false;
             yaw[i] = math.radians(record.rotation.eulerAngles.y);
@@ -685,7 +752,7 @@ namespace MiningSimulator.Ores
         {
             DisposeHealthBars();
             attackEvents.Dispose(); allies.Dispose(); cells.Dispose();
-            statuses.Dispose(); burnTicks.Dispose();
+            statuses.Dispose(); burnTicks.Dispose(); airborneLandings.Dispose();
             generations.Dispose(); denseByHandle.Dispose(); freeHandles.Dispose();
             positions.Dispose();
             nextPositions.Dispose();
@@ -704,9 +771,10 @@ namespace MiningSimulator.Ores
             handles.Dispose();
             attackTargets.Dispose();
             gpu.Dispose();
+            skullDeathPose.Dispose();
             contactWarnings?.Dispose();
             foreach (var batch in renderers) batch.Dispose();
-            tuning.Dispose(); speciesIds.Dispose(); scales.Dispose(); levels.Dispose(); summons.Dispose(); variants.Dispose(); isEliteFlags.Dispose();
+            tuning.Dispose(); speciesIds.Dispose(); scales.Dispose(); levels.Dispose(); summons.Dispose(); variants.Dispose(); isEliteFlags.Dispose(); ghostAppearances.Dispose(); challengeIds.Dispose();
             speciesActiveCounts.Dispose(); speedMultipliers.Dispose(); climbing.Dispose(); holdsRangedPosition.Dispose(); DisposeVisibility();
         }
 
@@ -856,11 +924,22 @@ namespace MiningSimulator.Ores
         private static bool InRange(float3 offset, float range, float height) =>
             math.abs(offset.y) <= height && math.lengthsq(offset.xz) <= range * range;
 
-        internal static HordeGpuInstance Pose(float3 p, float angle, float frame, bool ally, float scale = 1f, bool elite = false) => new()
+        internal static HordeGpuInstance Pose(float3 p, float angle, float frame, bool ally, float scale = 1f,
+            bool elite = false, float3 normal = default, byte ghostAppearance = 0)
         {
-            matrix = float4x4.TRS(p, quaternion.RotateY(angle), new float3(scale)),
-            pose = new float4(frame, ally ? 1f : 0f, 0f, elite ? 1f : 0f)
-        };
+            quaternion rotation = quaternion.RotateY(angle);
+            if (normal.y is >= .5f and < .9999f)
+            {
+                var tilt = math.normalize(new quaternion(normal.z, 0f, -normal.x, 1f + normal.y));
+                rotation = math.mul(tilt, rotation);
+            }
+            return new HordeGpuInstance
+            {
+                matrix = float4x4.TRS(p, rotation, new float3(scale)),
+                // The last lane stores 0 for normal, 1 for Elite, and 2–6 for ghost colors.
+                pose = new float4(frame, ally ? 1f : 0f, 0f, ghostAppearance > 0 ? ghostAppearance + 1 : elite ? 1f : 0f)
+            };
+        }
 
         [BurstCompile]
         private struct HordeSimulationJob : IJobParallelFor
@@ -868,6 +947,7 @@ namespace MiningSimulator.Ores
             [ReadOnly] public NativeArray<float3> positions;
             [ReadOnly] public NativeArray<EnemyHandle> handles;
             [ReadOnly] public NativeArray<float> height;
+            [ReadOnly] public NativeArray<float3> terrainNormals;
             [ReadOnly] public NativeArray<byte> affiliations, walls;
             [ReadOnly] public NativeArray<int> allies;
             [ReadOnly] public NativeParallelMultiHashMap<int2,int> cells;
@@ -878,18 +958,19 @@ namespace MiningSimulator.Ores
             public NativeArray<byte> states;
             public NativeArray<EnemyHandle> attackTargets;
             public NativeList<AttackEvent>.ParallelWriter attackEvents;
-            public NativeList<EnemyHandle>.ParallelWriter burnTicks;
+            public NativeList<EnemyHandle>.ParallelWriter burnTicks, airborneLandings;
             public NativeArray<Status> statuses;
             [ReadOnly] public NativeArray<SpeciesParams> tuning;
             [ReadOnly] public NativeArray<int> speciesIds;
             [ReadOnly] public NativeArray<float> scales;
             [ReadOnly] public NativeArray<float> speedMultipliers;
-            [ReadOnly] public NativeArray<byte> isEliteFlags;
+            [ReadOnly] public NativeArray<byte> isEliteFlags, ghostAppearances;
             [ReadOnly] public NativeArray<byte> visibility, holdsRangedPosition;
             public NativeArray<float> movementDebt;
             public NativeArray<byte> climbing;
             public int count, width, depth, simTick;
             public bool canThrottle;
+            public float clock;
             public float2 terrainOrigin, playableMin, playableMax;
             public float3 goal, robotPosition;
             public float robotRadius, robotAggro;
@@ -897,9 +978,9 @@ namespace MiningSimulator.Ores
             public float dt, allyRange, aggroRange, maxRadius, eliteStats, playerHurtRadius;
 
             private static void KeepOutsideTarget(ref float3 next, float3 previous, float bodyHeight, float radius, int id,
-                float3 goal, float targetRadius, float targetHeight)
+                float3 goal, float targetRadius, float targetHeight, float stopScale = .85f)
             {
-                float stop = .85f * (targetRadius + radius);
+                float stop = stopScale * (targetRadius + radius);
                 float2 relative = next.xz - goal.xz;
                 float distanceSq = math.lengthsq(relative);
                 if (distanceSq >= stop * stop || next.y >= goal.y + targetHeight ||
@@ -915,13 +996,23 @@ namespace MiningSimulator.Ores
                 next.xz = goal.xz + away * stop;
             }
 
+            [ReadOnly] public NativeArray<ushort> obstacleCells;
+            [ReadOnly] public NativeArray<float4> circleObstacles;
+
+            private float3 ModelNormal(float3 point, bool flies)
+            {
+                if (flies) return math.up();
+                int cell = HordeEnvironmentGrid.Cell(point, terrainOrigin, width, depth);
+                return cell >= 0 && math.abs(point.y - height[cell]) <= .45f ? terrainNormals[cell] : math.up();
+            }
+
             public void Execute(int i)
             {
                 float3 point = positions[i];
                 var stats = tuning[speciesIds[i]];
                 stats.speed *= speedMultipliers[i];
                 bool elite = isEliteFlags[i] != 0;
-                if (elite)
+                if (elite && !stats.skull)
                 {
                     stats.speed *= eliteStats;
                     stats.climb *= eliteStats;
@@ -938,7 +1029,7 @@ namespace MiningSimulator.Ores
                 {
                     status.nextBurn -= math.min(dt, status.burnTime);
                     status.burnTime -= dt;
-                    if (status.nextBurn <= 0f)
+                    if (status.nextBurn <= 0.00001f)
                     {
                         status.nextBurn += status.burnInterval;
                         burnTicks.AddNoResize(handles[i]);
@@ -949,15 +1040,55 @@ namespace MiningSimulator.Ores
                 status.hitFlash = math.max(0f, status.hitFlash - dt);
                 bool stunned = status.stunTime > 0f;
                 status.stunTime = math.max(0f, status.stunTime - dt);
-                statuses[i] = status;
                 float size = scales[i];
+                if (status.airDuration > 0f)
+                {
+                    status.airElapsed = math.min(status.airDuration, status.airElapsed + dt);
+                    float t = status.airElapsed / status.airDuration;
+                    point.y = status.airBaseY + 4f * status.airHeight * t * (1f - t);
+                    if (t >= 1f)
+                    {
+                        status.airDuration = 0f;
+                        status.airCooldown = status.airCooldownOnLanding;
+                        airborneLandings.AddNoResize(handles[i]);
+                    }
+                    statuses[i] = status;
+                    states[i] = climbing[i] = 0;
+                    movementDebt[i] = vertical[i] = 0f;
+                    knockback[i] = float3.zero;
+                    nextPositions[i] = point;
+                    gpu[i] = Pose(point, yaw[i], 0f, affiliations[i] != 0, size * stats.modelScale, elite,
+                        math.up(), ghostAppearances[i]);
+                    return;
+                }
+                status.airCooldown = math.max(0f, status.airCooldown - dt);
+                statuses[i] = status;
+                if (stats.skull)
+                {
+                    float2 skullOffset = goal.xz - point.xz;
+                    float distance = math.length(skullOffset);
+                    if (playerAlive && !stunned && distance > .1f)
+                    {
+                        yaw[i] = math.atan2(skullOffset.x, skullOffset.y);
+                        point.xz = math.clamp(point.xz + math.normalizesafe(skullOffset) *
+                            math.min(stats.speed * dt, math.max(0f, distance - stats.range * .85f)), playableMin, playableMax);
+                        int cell = HordeEnvironmentGrid.Cell(point, terrainOrigin, width, depth);
+                        if (cell >= 0 && math.isfinite(height[cell]))
+                            point.y = point.y + math.clamp(height[cell] + .45f - point.y, -dt * math.max(6f, stats.speed), dt * math.max(6f, stats.speed));
+                    }
+                    nextPositions[i] = point;
+                    gpu[i] = SkullPose(point, yaw[i], clock, handles[i].index, stats.modelScale * size, status.hitFlash,
+                        !stunned && playerAlive && distance > stats.range);
+                    return;
+                }
                 if (stunned)
                 {
                     states[i] = climbing[i] = 0;
                     knockback[i] = float3.zero;
                     movementDebt[i] = 0f;
                     nextPositions[i] = point;
-                    var frozen = Pose(point, yaw[i], 0f, affiliations[i] != 0, size * stats.modelScale, elite);
+                    var frozen = Pose(point, yaw[i], 0f, affiliations[i] != 0, size * stats.modelScale, elite,
+                        ModelNormal(point, stats.flies), ghostAppearances[i]);
                     frozen.pose.z = 1f;
                     gpu[i] = frozen;
                     return;
@@ -1153,6 +1284,14 @@ namespace MiningSimulator.Ores
                     next.xz = math.clamp(next.xz, playableMin, playableMax);
 
                     int prospective = HordeEnvironmentGrid.Cell(next, terrainOrigin, width, depth);
+                    if (prospective >= 0 && obstacleCells[prospective] != 0)
+                    {
+                        float4 obstacle = circleObstacles[obstacleCells[prospective] - 1];
+                        KeepOutsideTarget(ref next, point, bodyHeight, radius, actorId,
+                            obstacle.xyz, obstacle.w, 1.6f, 1f);
+                        next.xz = math.clamp(next.xz, playableMin, playableMax);
+                        prospective = HordeEnvironmentGrid.Cell(next, terrainOrigin, width, depth);
+                    }
                     float floor = prospective >= 0 ? height[prospective] : float.NaN;
                     bool wallClimb = math.isfinite(floor) && floor > point.y + .35f &&
                         (original < 0 || wall != 0 || prospective != original);
@@ -1208,7 +1347,7 @@ namespace MiningSimulator.Ores
                 int frame = state == 1 && stats.attackFrames > 0
                     ? stats.moveFrames + math.min(stats.attackFrames - 1, (int)(timer / stats.attackDuration * stats.attackFrames))
                     : (int)(math.frac(timer / math.max(.01f, stats.moveDuration) + handles[i].index * .6180339f) * stats.moveFrames);
-                gpu[i] = Pose(next, yaw[i], frame, ally, size * stats.modelScale, elite);
+                gpu[i] = Pose(next, yaw[i], frame, ally, size * stats.modelScale, elite, ModelNormal(next, stats.flies), ghostAppearances[i]);
             }
         }
     }

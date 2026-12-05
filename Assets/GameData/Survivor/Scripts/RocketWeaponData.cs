@@ -7,6 +7,7 @@ namespace GameData.Player.Script
     public sealed class RocketWeaponData : WeaponData
     {
         [Min(0f)] public float damage = 1f;
+        public CombatDamageType damageType = CombatDamageType.Physical;
         [Min(1)] public int baseProjectileCount = 1;
         [Min(0)] public int bonusProjectileCount;
         [Min(.1f)] public float interval = 2.2f;

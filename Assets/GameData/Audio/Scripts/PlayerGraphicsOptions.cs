@@ -81,7 +81,6 @@ namespace MiningSimulator.Ores
                     {
                         Defaults.postProcessing = data.renderPostProcessing;
                         Defaults.aaMode = Mathf.Clamp((int)data.antialiasing, 0, 2);
-                        Defaults.aaQuality = (int)data.antialiasingQuality;
                     }
                 }
             if (aoStates.Count > 0) Defaults.ambientOcclusion = aoStates[0].active;
@@ -134,7 +133,7 @@ namespace MiningSimulator.Ores
                 {
                     state.camera.renderPostProcessing = Values.postProcessing;
                     state.camera.antialiasing = (AntialiasingMode)Values.aaMode;
-                    state.camera.antialiasingQuality = (AntialiasingQuality)Values.aaQuality;
+                    state.camera.antialiasingQuality = AntialiasingQuality.High;
                 }
             foreach (var state in aoStates)
                 if (state.feature != null) state.feature.SetActive(Values.ambientOcclusion);

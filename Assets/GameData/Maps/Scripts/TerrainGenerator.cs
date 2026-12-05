@@ -27,12 +27,15 @@ namespace MiningSimulator.Ores
         private const int HeightResolution = 513;
         private const int PaintResolution = 512;
         private const int DefaultLootCount = 10;
-        private const int MapSize = 10;
+        private int MapSize => tilesPerSide;
         private static readonly Vector2Int[] Directions =
             { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
 
         [SerializeField] private int seed = 2026;
         [SerializeField] private bool randomizeNewRun = true;
+        [SerializeField] private SurvivorIslandSettings islandSettings;
+        internal SurvivorIslandSettings.Interactables InteractableSettings => islandSettings ? islandSettings.interactables : null;
+        private int tilesPerSide = 10;
         [SerializeField, Min(80f)] private float worldSize = 160f;
         [SerializeField, Min(1f)] private float maxHeight = 28f;
         [SerializeField, Range(.2f, 3f)] private float hilliness = 1.45f;
@@ -62,7 +65,9 @@ namespace MiningSimulator.Ores
 
         private string SizeKey => SeedKey + "/World Size";
         private string TerraceVersionKey => SeedKey + "/Terrace Version";
+        private string LayoutKey => SeedKey + "/Layout";
         private bool legacyTerraces;
+        private float terraceDescent, surfaceRelief;
 
         public int Seed => seed;
         public int MaxTier => terraceSteps - 1;
@@ -87,8 +92,15 @@ namespace MiningSimulator.Ores
                 worldSize = Mathf.Max(80f, GameSave.GetFloat(SizeKey, 160f));
                 legacyTerraces = !GameSave.HasKey(TerraceVersionKey);
                 if (legacyTerraces) { maxHeight = 28f; terraceSteps = 5; }
+                string layoutJson = GameSave.GetString(LayoutKey);
+                if (!string.IsNullOrEmpty(layoutJson))
+                {
+                    try { ApplyLayout(JsonUtility.FromJson<SurvivorIslandSettings.Layout>(layoutJson)); }
+                    catch (ArgumentException exception) { Debug.LogWarning(exception.Message, this); }
+                }
+                GenerateCurrentLayout(nextSeed);
             }
-            Generate(nextSeed);
+            else Generate(nextSeed);
             if (HasLayout && !MigratesLegacyRun) SaveSeed();
         }
 
@@ -96,6 +108,14 @@ namespace MiningSimulator.Ores
         {
             GameSave.SetInt(SeedKey, seed);
             GameSave.SetFloat(SizeKey, worldSize);
+            GameSave.SetString(LayoutKey, JsonUtility.ToJson(new SurvivorIslandSettings.Layout
+            {
+                worldSize = worldSize, tilesPerSide = tilesPerSide, terraceSteps = terraceSteps, maxHeight = maxHeight,
+                hilliness = hilliness, cliffSharpness = cliffSharpness, noiseScale = noiseScale,
+                terraceDescent = terraceDescent, surfaceRelief = surfaceRelief,
+                rampHalfWidth = rampHalfWidth, rampHalfLength = rampHalfLength,
+                playableEdgeInset = playableEdgeInset, waterPlaneY = waterPlaneY
+            }));
             if (!legacyTerraces) GameSave.SetInt(TerraceVersionKey, 1);
         }
 
@@ -115,6 +135,36 @@ namespace MiningSimulator.Ores
 
         public void Generate(int newSeed)
         {
+            legacyTerraces = false;
+            if (islandSettings) ApplyLayout(islandSettings.layout);
+            GenerateCurrentLayout(newSeed);
+        }
+
+        private void ApplyLayout(SurvivorIslandSettings.Layout layout)
+        {
+            if (layout == null) return;
+            worldSize = Mathf.Clamp(layout.worldSize, 80f, 480f);
+            tilesPerSide = Mathf.Clamp(layout.tilesPerSide, 4, 32);
+            terraceSteps = Mathf.Clamp(layout.terraceSteps, 2, 7);
+            float tileSize = worldSize / tilesPerSide;
+            float height = UsesBlocks && layout.blockRampAngle > 0f
+                ? Mathf.Tan(Mathf.Min(34.5f, layout.blockRampAngle) * Mathf.Deg2Rad) * tileSize * MaxTier
+                : layout.maxHeight;
+            float maxWalkableRise = (legacyTerraces ? .45f : .69f) * tileSize;
+            maxHeight = Mathf.Clamp(height, 1f, maxWalkableRise * MaxTier);
+            hilliness = Mathf.Clamp(layout.hilliness, .2f, 3f);
+            terraceDescent = Mathf.Clamp01(layout.terraceDescent);
+            surfaceRelief = Mathf.Clamp(layout.surfaceRelief, 0f, 3f);
+            cliffSharpness = Mathf.Clamp(layout.cliffSharpness, .5f, .98f);
+            noiseScale = Mathf.Max(.001f, layout.noiseScale);
+            rampHalfWidth = Mathf.Max(3, layout.rampHalfWidth);
+            rampHalfLength = Mathf.Max(6, layout.rampHalfLength);
+            playableEdgeInset = Mathf.Clamp(layout.playableEdgeInset, .25f, tileSize * .5f);
+            waterPlaneY = layout.waterPlaneY;
+        }
+
+        private void GenerateCurrentLayout(int newSeed)
+        {
             if (!UsesBlocks && (layers == null || layers.Length != 3 || Array.Exists(layers, layer => !layer)))
             {
                 Debug.LogError("Terrain Generator requires grass, rock and dirt Terrain Layers.", this);
@@ -129,12 +179,14 @@ namespace MiningSimulator.Ores
             float[,] heights = null;
             float[,] dirt = null;
             int[,] tiers = null, slopes = null;
+            float[,] relief = null;
             for (int attempt = 0; attempt < 36; attempt++)
             {
                 if (!GrowTiles(random, out tiers, out slopes)) continue;
                 heights = new float[HeightResolution, HeightResolution];
                 dirt = new float[HeightResolution, HeightResolution];
-                RasterizeTiles(tiers, slopes, heights, dirt);
+                relief = UsesBlocks && surfaceRelief > 0f ? BuildSurfaceRelief(tiers, slopes) : null;
+                RasterizeTiles(tiers, slopes, heights, dirt, relief);
                 if (PrepareSpawns(heights, dirt, cells, random)) break;
                 heights = null;
             }
@@ -152,7 +204,7 @@ namespace MiningSimulator.Ores
             surfaceCollider = GetComponent<TerrainCollider>();
             terrain.enabled = !UsesBlocks;
             surfaceCollider.enabled = !UsesBlocks;
-            if (UsesBlocks) BuildBlocks(tiers, slopes);
+            if (UsesBlocks) BuildBlocks(tiers, slopes, relief);
             else
             {
                 ClearBlocks();
@@ -193,7 +245,11 @@ namespace MiningSimulator.Ores
                 motor.ResetMotion();
             }
             var grid = navigation ? navigation : WorldNavigationGrid.Instance;
-            if (grid) grid.ConfigureArea(Vector3.zero, Vector2.one * worldSize);
+            if (grid)
+            {
+                grid.ProceduralIsland = this;
+                grid.ConfigureArea(Vector3.zero, Vector2.one * worldSize);
+            }
             OnMapGenerated?.Invoke();
             Physics.SyncTransforms();
             if (grid)
@@ -232,13 +288,24 @@ namespace MiningSimulator.Ores
             }
 
             var current = new Vector2Int(MapSize / 2 - 1, MapSize / 2 - 1);
-            for (int z = current.y; z <= current.y + 1; z++)
-            for (int x = current.x; x <= current.x + 1; x++) levels[z, x] = 0;
+            float tileSize = worldSize / MapSize;
+            bool reserveExits = terraceDescent > 0f && MapSize >= 10 &&
+                tierHeight / tileSize < (legacyTerraces ? .46f : .70f);
+            int padding = reserveExits ? 1 : 0;
+            for (int z = current.y - padding; z <= current.y + 1 + padding; z++)
+            for (int x = current.x - padding; x <= current.x + 1 + padding; x++) levels[z, x] = 0;
 
             var available = new List<int>(4);
-            int lockedDirection = -1;
-            int filled = 4;
-            float tileSize = worldSize / MapSize;
+            int lockedDirection = -1, landingLevel = 0;
+            int filled = reserveExits ? 20 : 4;
+            if (reserveExits)
+            {
+                // Opposite exits keep the starting clearing connected to the upper routes.
+                levels[current.y - 2, current.x] = levels[current.y - 3, current.x] = 1;
+                ramps[current.y - 2, current.x] = 3;
+                levels[current.y + 3, current.x + 1] = levels[current.y + 4, current.x + 1] = 1;
+                ramps[current.y + 3, current.x + 1] = 1;
+            }
             float climbChance = Mathf.Clamp01(hilliness / 3f) * .5f;
             while (filled < MapSize * MapSize)
             {
@@ -259,14 +326,24 @@ namespace MiningSimulator.Ores
                 int direction = landing ? lockedDirection : available[random.Next(available.Count)];
                 lockedDirection = -1;
                 var next = current + Directions[direction];
-                int level = levels[current.y, current.x];
-                bool canRise = !landing && level < MaxTier && tierHeight / tileSize < (legacyTerraces ? .46f : .70f) &&
-                    Free(next + Directions[direction]);
-                if (canRise && random.NextDouble() < climbChance)
+                int level = landing ? landingLevel : levels[current.y, current.x];
+                if (!landing && tierHeight / tileSize < (legacyTerraces ? .46f : .70f) &&
+                    Free(next + Directions[direction]))
                 {
-                    level++;
-                    ramps[next.y, next.x] = direction;
-                    lockedDirection = direction;
+                    float up = level < MaxTier ? climbChance : 0f;
+                    float down = level > 0 ? climbChance * terraceDescent * (.5f + level / (float)MaxTier) : 0f;
+                    if (up + down > 0f)
+                    {
+                        double roll = random.NextDouble();
+                        if (roll < up + down)
+                        {
+                            bool rising = roll < up;
+                            landingLevel = level + (rising ? 1 : -1);
+                            level = Mathf.Max(level, landingLevel);
+                            ramps[next.y, next.x] = rising ? direction : (direction + 2) % Directions.Length;
+                            lockedDirection = direction;
+                        }
+                    }
                 }
                 levels[next.y, next.x] = level;
                 current = next;
@@ -290,7 +367,7 @@ namespace MiningSimulator.Ores
             }
         }
 
-        private void RasterizeTiles(int[,] tiers, int[,] slopes, float[,] heights, float[,] dirt)
+        private void RasterizeTiles(int[,] tiers, int[,] slopes, float[,] heights, float[,] dirt, float[,] relief)
         {
             int last = HeightResolution - 1;
             float tileSize = worldSize / MapSize;
@@ -325,7 +402,8 @@ namespace MiningSimulator.Ores
                 float height = tiers[z, x];
                 int slope = slopes[z, x];
                 earth = 0f;
-                if (slope < 0) return height;
+                if (slope < 0)
+                    return height + SurfaceOffset(relief, x, z, p.x / tileSize - x, p.y / tileSize - z, out _) / tierHeight;
 
                 Vector2 relative = p - new Vector2(x + .5f, z + .5f) * tileSize;
                 Vector2 direction = Directions[slope];
@@ -393,7 +471,7 @@ namespace MiningSimulator.Ores
             }
             // Keep terrain seed selection independent of the configured number of lootboxes.
             var lootRule = GetComponent<MapFeaturePopulator>()?.LootRule;
-            int requested = lootRule ? Mathf.Clamp(lootRule.spawnCount, 0, 50) : DefaultLootCount;
+            int requested = Mathf.Clamp(InteractableSettings?.woodenChests ?? (lootRule ? lootRule.spawnCount : DefaultLootCount), 0, 50);
             if (requested < points.Count)
             {
                 var distributed = new List<Vector3>(requested);

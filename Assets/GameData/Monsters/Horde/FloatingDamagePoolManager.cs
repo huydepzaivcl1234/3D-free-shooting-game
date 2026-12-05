@@ -19,7 +19,7 @@ namespace MiningSimulator.Ores
             Color.white
         };
         private static readonly Color32 DodgeColor = new(112, 233, 255, 255);
-        private static readonly float[] Peaks = { 1f, 1.35f, 1.65f, 1.95f, 1.2f };
+        private static readonly float[] Peaks = { 1f, 1.15f, 1.35f, 1.35f, 1.2f };
 
         [SerializeField] private TMP_FontAsset damageFont;
         [SerializeField, Min(1)] private int poolSize = 300;
@@ -176,7 +176,7 @@ namespace MiningSimulator.Ores
                 entry.outline = targetOutline;
                 entry.text.fontSharedMaterial = targetOutline;
             }
-            var color = playerHit ? new Color32(255, 55, 85, 255) : style == 4 ? DodgeColor : Colors[type switch
+            var color = playerHit ? new Color32(255, 55, 85, 255) : style == 4 ? DodgeColor : style >= 2 ? Colors[2] : style == 1 ? Colors[1] : Colors[type switch
             {
                 CombatDamageType.Magic => 3 + tier,
                 CombatDamageType.True => 6,

@@ -524,11 +524,18 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             if(rewardDay!=dayNight.DayNumber||rewardPeriod!=dayNight.CurrentPeriod){rewardDay=dayNight.DayNumber;rewardPeriod=dayNight.CurrentPeriod;periodSpawns=0;periodRewarded=periodHasKill=false;}
             if (scheduledDay != dayNight.DayNumber && (!UsesStageDirector || (!IsOvertime && !StageRunComplete))) BuildDailySchedule();
             if(!player || player.Health<=0 || RuneStation.PlayerUsesRuneTime)return;
-            if (StageRunComplete) return;
+            if (skullBoss) skullRunSeconds += Time.deltaTime;
+            if (StageRunComplete && !SkullCutoffReached) return;
             float previousElapsed = spawnElapsedSeconds;
             spawnElapsedSeconds += Time.deltaTime;
             if (PlayerHuntMode && IsOvertime && previousElapsed < CurrentStageDuration)
                 OnFinalSwarmStarted?.Invoke();
+            if (SkullCutoffReached)
+            {
+                pendingStageSpawns = 0;
+                TickSkullEndgame(Time.deltaTime);
+                return;
+            }
             if (HordeOnly)
             {
                 if (IsOvertime && previousElapsed < CurrentStageDuration && FirstOvertimeTrack)
@@ -723,6 +730,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             activeZones.Remove(this);
             legacyHealthBars?.Dispose();
             legacyHealthBars = null;
+            ReleaseSkullVisuals();
             ClearHordeTrial();
             ClearSupportAllies();
             questNpcEncounter?.Stop();
@@ -737,9 +745,9 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             return entry != null && SpawnOne(entry, true);
         }
         private bool SpawnOne(MonsterSpawnEntry entry, bool forceBoss = false, bool invasion = false, bool overtime = false, bool regular = false,
-            StageEnemyVariant variant = StageEnemyVariant.Normal, Vector3? anchor = null)
+            StageEnemyVariant variant = StageEnemyVariant.Normal, Vector3? anchor = null, int challengeId = 0)
         {
-            if (DebugSpawningPaused || HordeOnly) return false;
+            if (DebugSpawningPaused || HordeOnly || SkullCutoffReached) return false;
             if (alive.Count > 0) alive.RemoveAll(removeInactiveMonster ??= RemoveInactiveMonster);
             if (entry?.prefab == null || LivingCountOnField() >= LivingMonsterLimit ||
                 (!overtime && variant == StageEnemyVariant.Normal && !(regular ? CanSpawnRegular(entry) : CanSpawnSpecies(entry))))
@@ -808,7 +816,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                     float eventHealth = invasion && dailyEvents ? 1f + Mathf.Max(0, dailyEvents.bossExtraHealthPercent) * .01f : 1f;
                     float eventDamage = invasion && dailyEvents ? 1f + Mathf.Max(0, dailyEvents.bossExtraDamagePercent) * .01f : 1f;
                     return SpawnNativeRegular(entry, nativeData, ground.point, variant, overtime,
-                        summonHP: eventHealth, summonDamage: eventDamage, sizeMultiplier: extraScale);
+                        summonHP: eventHealth, summonDamage: eventDamage, sizeMultiplier: extraScale, challengeId: challengeId);
                 }
                 var instance = RentEnemy(prefab, ground.point,
                     Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0));
@@ -818,8 +826,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 {
                     float minutes = OvertimeMinutes;
                     var ghost = GhostTuning;
-                    var tier = minutes >= ghost.redAtMinute ? GhostTier.Red : minutes >= ghost.purpleAtMinute
-                        ? GhostTier.Purple : minutes >= ghost.blackAtMinute ? GhostTier.Black : GhostTier.White;
+                    var tier = ghost.TierAt(spawnElapsedSeconds / 60f);
                     instance.SetGhostTier(tier);
                     instance.ApplyEncounterModifiers(1, Difficulty * instance.GhostTierDamage *
                         (1 + minutes * spawnSettings.overtimeDamagePercentPerMinute * .01f),
@@ -828,8 +835,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 }
                 if (UsesStageDirector && !overtime)
                     instance.ApplyEncounterModifiers(variantSize, Difficulty * VariantStats(variant),
-                        StageHealthMultiplier * VariantStats(variant));
-                instance.SetDirectorVariant(variant);
+                        StageHealthMultiplier * VariantStats(variant) * (variant == StageEnemyVariant.Challenge ? 2.5f : 1f));
+                instance.SetDirectorVariant(variant, challengeId);
                 if (invasion && dailyEvents != null)
                     instance.ApplyEncounterModifiers(extraScale, 1f + Mathf.Max(0, dailyEvents.bossExtraDamagePercent) * 0.01f,
                         1f + Mathf.Max(0, dailyEvents.bossExtraHealthPercent) * .01f);
@@ -907,13 +914,15 @@ public static void ResetLoadedEncounters()
 
 public void ResetEncounter()
         {
+            ResetSkullEndgame();
             ClearHordeTrial(dispose: false);
             ClearSupportAllies();
             if(alune)alune.Clear();
-            spawnElapsedSeconds=0;spawnCredit=0;overtimeCredit=0;nextTimedRetry=0;spawnKills=0;initialMonsterSpawned=false;
+            surgeRemaining=0;spawnElapsedSeconds=0;spawnCredit=0;overtimeCredit=0;nextTimedRetry=0;spawnKills=0;initialMonsterSpawned=false;
             pendingOvertimeMusicPosition = null;
             lastKnownSpawnDay=SpawnDayNumber;
             ResetGodEncounter();
+            ResetForestShrines();
             questNpcEncounter?.Reset();
             // Reset can return to the same day: day-number comparison alone misses it.
             ReturnLegacyEnemies();

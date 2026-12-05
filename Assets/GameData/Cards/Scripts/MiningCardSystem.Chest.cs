@@ -8,39 +8,29 @@ namespace MiningSimulator.Ores
 {
     public sealed partial class MiningCardSystem
     {
-        private readonly QueuedUpgrade chestDraft = new();
         private readonly List<SurvivorUpgradeData.Offer> chestOffers = new(3);
         private readonly List<SurvivorUpgradeData.Offer> chestReroll = new(3);
-        private bool chestAwaiting, chestBanishMode;
+        private bool chestBanishMode;
         private RectTransform chestActions;
         private Button chestSkip, chestBanish;
         private TMP_Text chestBanishLabel;
         private bool IsChestChoice => choiceOpen && currentUpgrade?.chestReveal == true;
 
-        internal bool PrepareChestDraft(SurvivorDailyLoot host, float multiplier, out RarityTier rarity)
+        internal bool QueueRewardLootDraft(SurvivorDailyLoot host, float multiplier)
         {
-            rarity = default;
-            if (!CanCollect || choiceOpen || chestAwaiting || !host || !data ||
-                data.abilityCard == null || !data.survivorUpgrades || !choicePanel || upgradeQueue.Contains(chestDraft)) return false;
-            data.survivorUpgrades.RollInto(player, chestOffers, 3, multiplier, banned: host.ChestBanishes);
-            if (chestOffers.Count == 0) return false;
-            for (int i = 0; i < chestOffers.Count; i++)
-                rarity = (RarityTier)Mathf.Max((int)rarity, chestOffers[i].rarity);
-            lootDraftOwner = host;
-            chestDraft.tier = data.abilityCard;
-            chestDraft.rolled = chestOffers;
-            chestDraft.rarityMultiplier = multiplier;
-            chestDraft.lootDraft = chestDraft.chestReveal = true;
-            upgradeQueue.Add(chestDraft);
-            chestAwaiting = true;
-            return true;
-        }
+            if (!CanCollect || choiceOpen || !host || !data || data.abilityCard == null ||
+                !data.survivorUpgrades || !choicePanel || !data.survivorUpgrades.HasEligible(player, true)) return false;
+            var rolled = new List<SurvivorUpgradeData.Offer>(3);
+            data.survivorUpgrades.RollInto(player, rolled, 3, multiplier, banned: host.ChestBanishes);
+            if (rolled.Count == 0) return false;
 
-        private void OpenPreparedChest()
-        {
-            if (!chestAwaiting || !CanCollect || choiceOpen) return;
-            chestAwaiting = false;
-            OpenQueuedRequest(chestDraft);
+            upgradeQueue.Add(new QueuedUpgrade
+            {
+                tier = data.abilityCard, rarityMultiplier = multiplier, rolled = rolled,
+                lootDraft = true, chestReveal = true
+            });
+            RefreshQueueHud();
+            return true;
         }
 
         private void BuildChestActions()

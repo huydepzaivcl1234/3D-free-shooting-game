@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 
 namespace MiningSimulator.Ores
 {
-    public enum StageEnemyVariant { Normal, Elite, Miniboss, PortalBoss, EliteBoss }
+    public enum StageEnemyVariant { Normal, Elite, Miniboss, PortalBoss, EliteBoss, Challenge }
 
     public sealed partial class MonsterSpawnZone
     {
@@ -25,8 +25,22 @@ namespace MiningSimulator.Ores
             ? 1 + (CurrentStage - 1) * Mathf.Max(0, spawnSettings.difficultyPerStage) + difficultyBonus + PlayerDifficultyBonus
             : PlayerHuntMode ? 1 + difficultyBonus + PlayerDifficultyBonus : 1f;
 
-        private float PlayerDifficultyBonus => playerStats
-            ? playerStats.CurseBonus + (playerStats.CoreData ? Mathf.Max(0f, playerStats.CoreData.curseDifficulty) : 0f)
+        internal static float DifficultyFor(PlayerStats stats)
+        {
+            MonsterSpawnZone encounter = null;
+            foreach (var zone in activeZones)
+            {
+                if (!zone || !zone.isActiveAndEnabled || !zone.PlayerHuntMode || zone.playerStats != stats) continue;
+                if (zone.UsesStageDirector) return zone.Difficulty;
+                if (!encounter) encounter = zone;
+            }
+            return encounter ? encounter.Difficulty : 1f + DifficultyFromStats(stats);
+        }
+
+        private float PlayerDifficultyBonus => DifficultyFromStats(playerStats);
+
+        private static float DifficultyFromStats(PlayerStats stats) => stats
+            ? stats.CurseBonus + (stats.CoreData ? Mathf.Max(0f, stats.CoreData.curseDifficulty) : 0f)
             : 0f;
         private float SpawnDifficulty => Mathf.Min(Difficulty, 6f);
         private float MonsterRewardMultiplier => 1f + (Difficulty - 1f) * .5f;
@@ -54,6 +68,9 @@ namespace MiningSimulator.Ores
 
         private void TickDirectorEvents(float previousElapsed)
         {
+            TickForestShrineSpawns();
+            if (Mathf.FloorToInt(spawnElapsedSeconds / 60f) > Mathf.FloorToInt(previousElapsed / 60f) && !IsOvertime)
+                surgeRemaining = Mathf.Min(100, Mathf.Max(0, LivingMonsterLimit - LivingCountOnField()));
             if (Time.timeScale <= 0 || previousElapsed >= CurrentStageDuration ||
                 (Time.time < nextMinibossAttempt && !IsOvertime)) return;
             bool firstDue = MinibossDue(spawnSettings.firstMiniboss, spawnSettings.firstMinibossSecond, 1);
@@ -110,7 +127,11 @@ namespace MiningSimulator.Ores
             var entry = DirectorEntry(spawnSettings.stageBoss);
             portalBossActive = SpawnOne(entry, variant: StageEnemyVariant.PortalBoss, anchor: point) ||
                 SpawnOne(entry, variant: StageEnemyVariant.PortalBoss);
-            if (portalBossActive) CaptureWorldsIfDue(force: true);
+            if (portalBossActive)
+            {
+                BeginPortalEncounter(point);
+                CaptureWorldsIfDue(force: true);
+            }
         }
 
         private bool TryStartShrineBoss(GodShrineState shrine)
@@ -118,8 +139,7 @@ namespace MiningSimulator.Ores
             if (!CanActivateStagePortal || shrine == null || shrine.used) return false;
             var entry = DirectorEntry(spawnSettings.stageBoss);
             if (!SpawnOne(entry, variant: StageEnemyVariant.PortalBoss, anchor: shrine.point)) return false;
-            portalBossActive = true;
-            bossShrinePosition = shrine.point;
+            BeginPortalEncounter(shrine.point);
             shrine.used = true;
             if (shrine.instance) shrine.instance.SetActive(false);
             CaptureWorldsIfDue(force: true);
@@ -148,6 +168,7 @@ namespace MiningSimulator.Ores
         }
 
         internal float EliteSize => spawnSettings ? Mathf.Max(1f, spawnSettings.eliteSize) : 1.35f;
+        internal float EliteHealth => spawnSettings ? Mathf.Max(1f, spawnSettings.eliteHealthMultiplier) : 4.5f;
         internal float EliteStats => spawnSettings ? Mathf.Max(1f, spawnSettings.eliteStats) : 1.35f;
         private float VariantSize(StageEnemyVariant variant) => variant == StageEnemyVariant.Normal ? 1f : EliteSize;
         private float VariantStats(StageEnemyVariant variant) => variant == StageEnemyVariant.Normal ? 1f : EliteStats;
@@ -160,25 +181,29 @@ namespace MiningSimulator.Ores
         internal float VariantExperience(StageEnemyVariant variant) =>
             variant != StageEnemyVariant.Normal && spawnSettings ? Mathf.Max(1, spawnSettings.eliteXpMultiplier) : 1;
 
-        internal void OnDirectorEnemyDefeated(StageEnemyVariant variant, Vector3 position, bool dropReward = true)
+        internal void OnDirectorEnemyDefeated(StageEnemyVariant variant, Vector3 position, bool dropReward = true, int challengeId = 0)
         {
             if (!UsesStageDirector) return;
+            if (variant == StageEnemyVariant.Challenge)
+            {
+                CompleteChallengeEnemy(challengeId, position);
+                return;
+            }
             bool scriptedBoss = variant is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss;
             float chance = spawnSettings.rewardChestChance * (variant == StageEnemyVariant.Elite ? 2 : 1);
-            if (dropReward && (scriptedBoss || Random.value < chance))
+            if (dropReward && variant == StageEnemyVariant.PortalBoss && playerStats)
+                XPGemManager.For(playerStats).DropPickup(PickupType.FreeChest, position + Vector3.up * .5f, 1f);
+            else if (dropReward && (scriptedBoss || Random.value < chance))
                 stageLoot?.GetComponent<SurvivorAbilityLoot>()?.DropReward(position);
             if (variant == StageEnemyVariant.Miniboss && playerStats)
                 XPGemManager.For(playerStats).MagnetizeAllGems();
             if (variant != StageEnemyVariant.PortalBoss) return;
 
-            portalBossActive = false;
-            if (UsesStageBossShrines)
-            {
-                bossShrinePosition ??= portalPosition ?? position;
-                StageExitReady = true;
-                return;
-            }
-            CompleteStageExit();
+            remainingPortalBosses = Mathf.Max(0, remainingPortalBosses - 1);
+            if (remainingPortalBosses + pendingPortalBosses > 0) return;
+            portalBossActive = cursedEncounter = false;
+            bossShrinePosition ??= portalPosition ?? position;
+            StageExitReady = true;
         }
 
         private void CompleteStageExit()
@@ -190,9 +215,10 @@ namespace MiningSimulator.Ores
             {
                 CurrentStage++;
                 spawnElapsedSeconds = spawnCredit = overtimeCredit = nextTimedRetry = nextMinibossAttempt = 0;
-                pendingStageSpawns = minibossMask = 0;
+                pendingStageSpawns = surgeRemaining = minibossMask = 0;
                 initialMonsterSpawned = false;
             }
+            GameSaveHost.RequestCheckpoint();
         }
 
         private void RestoreDirector(SavedWorld saved)
@@ -201,10 +227,15 @@ namespace MiningSimulator.Ores
             difficultyBonus = float.IsFinite(saved.directorDifficultyBonus) ? Mathf.Max(0, saved.directorDifficultyBonus) : 0;
             StageRunComplete = CurrentStage == 3 && saved.directorRunComplete;
             eliteChestDropped = saved.eliteChestDropped;
-            StageExitReady = UsesStageBossShrines && saved.stageExitReady;
+            StageExitReady = saved.stageExitReady;
+            bossCurses = Mathf.Clamp(saved.bossCurses, 0, 2);
+            pendingPortalBosses = Mathf.Clamp(saved.pendingPortalBosses, 0, 2);
+            cursedEncounter = saved.cursedEncounter;
+            RestoreChallenges(saved);
             bossShrinePosition = saved.hasBossShrinePosition ? saved.bossShrinePosition : null;
-            portalBossActive = saved.monsters.Exists(monster => monster != null && monster.health > 0 &&
-                monster.directorVariant == StageEnemyVariant.PortalBoss);
+            remainingPortalBosses = saved.monsters.FindAll(monster => monster != null && monster.health > 0 &&
+                monster.directorVariant == StageEnemyVariant.PortalBoss).Count;
+            portalBossActive = remainingPortalBosses + pendingPortalBosses > 0;
             if (saved.directorStage != 0) minibossMask = saved.directorMinibossMask;
             else if (UsesStageDirector)
             {
@@ -219,6 +250,11 @@ namespace MiningSimulator.Ores
         internal StageEnemyVariant DirectorVariant { get; private set; }
         internal bool FollowsStageDirector => zone && zone.UsesStageDirector && !IsSupportAlly && !IsGodSummon;
 
-        internal void SetDirectorVariant(StageEnemyVariant variant) => DirectorVariant = variant;
+        internal int ChallengeId { get; private set; }
+        internal void SetDirectorVariant(StageEnemyVariant variant, int challengeId = 0)
+        {
+            DirectorVariant = variant;
+            ChallengeId = challengeId;
+        }
     }
 }

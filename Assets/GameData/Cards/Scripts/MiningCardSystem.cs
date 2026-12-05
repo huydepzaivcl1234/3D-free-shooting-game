@@ -62,8 +62,7 @@ namespace MiningSimulator.Ores
         private void Update()
         {
             RefreshQueueHud();
-            OpenPreparedChest();
-            if (!chestAwaiting && !choiceOpen && player && player.PendingOrbDrafts > 0) OpenOrbDraft();
+            if (!choiceOpen && player && player.PendingOrbDrafts > 0) OpenOrbDraft();
             SanctuaryInput();
             if(choiceOpen && choicePanel && !choicePanel.gameObject.activeInHierarchy)ClosePending();
             if(choiceOpen){if(!coordinator)Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
@@ -106,7 +105,7 @@ namespace MiningSimulator.Ores
                     return $"{player.AbilityData.epic.chargedCube.chargeSeconds:0.##} s";
                 case SurvivorUpgradeId.CardMagnet:before=player.CardAttractionRadius;after=player.AbilityData.common.cardMagnet.radius.At(player.UpgradeLevel(offer.id)+1);unit=" m pickup range";break;
                 case SurvivorUpgradeId.PhysicalDamage:before=c.EffectiveDamage;after=player.CalculateSurvivorDamage(c.BaseDamage,offer.amount);unit=" damage";break;
-                case SurvivorUpgradeId.AttackSpeed:before=c.ShotsPerSecond;after=player.CalculateAttacksPerSecond(offer.amount);unit=" /s";break;
+                case SurvivorUpgradeId.AttackSpeed:before=c.ShotsPerSecond;after=c.OrbShotsPerSecond(offer.amount);unit=" /s";break;
                 case SurvivorUpgradeId.ProjectileSize:before=c.ProjectileRadius*2;after=before*ratio;unit=" m";break;
                 case SurvivorUpgradeId.AttackRange:before=c.AttackRange;after=before*ratio;unit=" m";break;
                 case SurvivorUpgradeId.ProjectileSpeed:before=c.ProjectileSpeed;after=before*(100+player.GunCardBulletSpeedPercent+bonus+offer.amount)/(100+player.GunCardBulletSpeedPercent+bonus);unit=" m/s";break;

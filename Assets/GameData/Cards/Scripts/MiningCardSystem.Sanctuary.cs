@@ -28,7 +28,7 @@ namespace MiningSimulator.Ores
         void SanctuaryInput()
         {
             if(!choiceOpen||Keyboard.current==null)return;
-            if(Keyboard.current.escapeKey.wasPressedThisFrame){if (IsChestChoice) SkipChest(); else if(!orbChoice)ClosePending();return;}
+            if(Keyboard.current.escapeKey.wasPressedThisFrame){if (!orbChoice) ClosePending();return;}
             if(Keyboard.current.digit1Key.wasPressedThisFrame)PickWithFeedback(0);
             if(Keyboard.current.digit2Key.wasPressedThisFrame)PickWithFeedback(1);
             if(Keyboard.current.digit3Key.wasPressedThisFrame)PickWithFeedback(2);
@@ -59,11 +59,11 @@ namespace MiningSimulator.Ores
             pickFeedback=null;
             if(choiceOpen&&!ChooseOffer(index))RefreshPresentation();
         }
-        void RevealOffers(bool fromChest = false)
+        void RevealOffers()
         {
             if ((orbChoice || abilityChoice) && draftReveal)
             {
-                draftReveal.Begin(offers, fromChest);
+                draftReveal.Begin(offers);
                 return;
             }
             for(int i=0;i<Mathf.Min(3,choices.Length);i++)if(choices[i]&&choices[i].gameObject.activeInHierarchy){var fx=choices[i].GetComponent<UpgradeChoiceFx>();if(fx&&fx.enabled)fx.PlayReveal(.10f+i*.08f);}

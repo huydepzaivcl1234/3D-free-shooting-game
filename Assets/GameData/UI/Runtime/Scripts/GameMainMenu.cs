@@ -280,6 +280,7 @@ namespace MiningSimulator.Ores
             ResolvePlaySelection();
             playSelection?.MarkGameStarted();
             PauseGameplay();
+            GameSaveHost.RequestCheckpoint();
             if (simpleMenu)
             {
                 ShowImmediately();

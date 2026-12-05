@@ -114,7 +114,7 @@ namespace MiningSimulator.Ores
                 var graphics = Application.isPlaying ? FindAnyObjectByType<PlayerGraphicsOptions>() : null;
                 var values = graphics ? graphics.Values : null;
                 cameraData.antialiasing = values != null ? (AntialiasingMode)values.aaMode : previousAA;
-                cameraData.antialiasingQuality = values != null ? (AntialiasingQuality)values.aaQuality : previousAAQuality;
+                cameraData.antialiasingQuality = values != null ? AntialiasingQuality.High : previousAAQuality;
                 cameraData.renderPostProcessing = values != null ? values.postProcessing : previousPost;
             }
             if (view) view.backgroundColor = previousClear;

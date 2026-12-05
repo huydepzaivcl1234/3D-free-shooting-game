@@ -25,6 +25,13 @@ namespace MiningSimulator.Ores
         }
 
         [SerializeField] private Decoration[] decorations = Array.Empty<Decoration>();
+        [SerializeField] private GameObject forestGroundCover, forestArch;
+        [SerializeField] private Material forestArchMaterial;
+        [SerializeField] private GameObject chargeShrine, greedShrine, challengeShrine, bloodyShrine, succShrine;
+        private readonly List<SupportUpgradePillar> forestShrines = new(26);
+        private CharacterHealth shrinePlayer;
+        private Vector3? forestArchPoint;
+        internal SupportUpgradePillar NearbyForestShrine { get; private set; }
         [SerializeField] private string overtimeFeature = "BossPortalGate";
 
         private IProceduralArena terrain;
@@ -38,6 +45,8 @@ namespace MiningSimulator.Ores
         {
             if (foliageRoot) foliageRoot.GetComponentsInChildren(false, results);
             else results.Clear();
+            for (int i = results.Count - 1; i >= 0; i--)
+                if (results[i].Kind != ForestShrineKind.Charge) results.RemoveAt(i);
         }
         private Vector3 stagePortalOrigin;
         private Coroutine population;
@@ -47,39 +56,53 @@ namespace MiningSimulator.Ores
         private readonly HashSet<Mesh> combinedMeshes = new();
         public bool PopulationReady { get; private set; }
 
-        private const int SpawnDensityLimit = 2;
-        private const float SpawnDensityMaximumDistance = 20f;
-
-        internal static bool IsInsideSpawnDensityBand(Vector3 point, Vector3 origin)
-        {
-            float x = point.x - origin.x;
-            float z = point.z - origin.z;
-            float distanceSquared = x * x + z * z;
-            return distanceSquared <= SpawnDensityMaximumDistance * SpawnDensityMaximumDistance;
-        }
-
-        internal static bool SpawnDensityLimitReached(Vector3 point, Vector3 origin, int currentCount) =>
-            IsInsideSpawnDensityBand(point, origin) && currentCount >= SpawnDensityLimit;
-
-        internal const float LootSpacing = 16f;
+        internal SurvivorIslandSettings.Interactables InteractableSettings => (terrain as TerrainGenerator)?.InteractableSettings;
+        internal float LootSpacing => Mathf.Max(4f, InteractableSettings?.minimumSpacing ?? 20f);
 
         internal void CaptureLootPositions(List<Vector3> points)
         {
             points.Clear();
-            foreach (var box in FindObjectsByType<SurvivorLootBox>(FindObjectsSortMode.None))
+            foreach (var box in FindObjectsByType<SurvivorLootBox>())
                 if (box.gameObject.scene == gameObject.scene)
                     points.Add(box.transform.position);
-            if (!foliageRoot) return;
-            foreach (var pillar in foliageRoot.GetComponentsInChildren<SupportUpgradePillar>())
-                points.Add(pillar.transform.position);
+            if (foliageRoot)
+                foreach (var pillar in foliageRoot.GetComponentsInChildren<SupportUpgradePillar>())
+                    points.Add(pillar.transform.position);
+            if (stage) stage.AppendBossShrinePositions(points);
         }
 
-        internal static int CountSpawnDensityItems(List<Vector3> points, Vector3 origin)
+        internal bool FitsInteractablePlacement(List<Vector3> points, Vector3 candidate, Vector3 origin, float spacing = 0f)
         {
-            int count = 0;
-            foreach (var point in points)
-                if (IsInsideSpawnDensityBand(point, origin)) count++;
-            return count;
+            float minimum = Mathf.Max(spacing, LootSpacing);
+            if (!HasLootClearance(points, candidate, minimum)) return false;
+
+            var settings = InteractableSettings;
+            float startRadius = settings?.startAreaRadius ?? 20f;
+            int startLimit = settings?.startAreaLimit ?? 2;
+            if (startRadius > 0f && PlanarDistanceSquared(candidate, origin) <= startRadius * startRadius)
+            {
+                int count = 0;
+                foreach (var point in points)
+                    if (PlanarDistanceSquared(point, origin) <= startRadius * startRadius) count++;
+                if (count >= startLimit) return false;
+            }
+
+            float localRadius = settings?.localAreaRadius ?? 0f;
+            int localLimit = settings?.localAreaLimit ?? 0;
+            if (localRadius > 0f && localLimit > 0)
+            {
+                int count = 0;
+                foreach (var point in points)
+                    if (PlanarDistanceSquared(point, candidate) <= localRadius * localRadius && ++count >= localLimit)
+                        return false;
+            }
+            return true;
+        }
+
+        private static float PlanarDistanceSquared(Vector3 a, Vector3 b)
+        {
+            float x = a.x - b.x, z = a.z - b.z;
+            return x * x + z * z;
         }
 
         internal static bool HasLootClearance(List<Vector3> points, Vector3 candidate, float spacing)
@@ -170,7 +193,8 @@ namespace MiningSimulator.Ores
                     if (!terrain.TryGetFlatSpot(rule.minTier, terrain is TerrainGenerator ? terrain.MaxTier : rule.maxTier,
                         rule.clearance, rule.spacing,
                         p => !grid || (grid.IsCapsulePlacementClear(p, rule.clearance, 2f) &&
-                            grid.TryFindPath(terrain.Center, p, route)), out Vector3 point, out Vector3 normal)) break;
+                            (terrain is TerrainGenerator island ? island.IsOnConnectedGround(p) :
+                                grid.TryFindPath(terrain.Center, p, route))), out Vector3 point, out Vector3 normal)) break;
 
                     var anchor = new GameObject(rule.featureName);
                     anchor.transform.SetParent(featureRoot, false);
@@ -259,7 +283,9 @@ namespace MiningSimulator.Ores
             if (!Application.isPlaying) UnityEditor.Undo.RegisterCreatedObjectUndo(parent.gameObject, "Generate arena foliage");
 #endif
             var random = new System.Random(terrain.Seed ^ 81319);
-            int pillarSlot = 0;
+            int lanternSlot = 140;
+            forestShrines.Clear();
+            forestArchPoint = null;
             CharacterHealth player = null;
             UiPanelCoordinator coordinator = null;
             GameMainMenu menu = null;
@@ -271,8 +297,62 @@ namespace MiningSimulator.Ores
                 menu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
             }
             Vector3 spawnOrigin = terrain.Center;
+            PlaceForestArch(parent, random, spawnOrigin);
             var lootPositions = new List<Vector3>();
             CaptureLootPositions(lootPositions);
+            shrinePlayer = player;
+            var counts = InteractableSettings;
+            if (player && chargeShrine)
+            {
+                LanternPillarSettings tuning = null;
+                foreach (var decoration in decorations)
+                    if (decoration?.prefab && decoration.prefab.TryGetComponent<SupportUpgradePillar>(out var authored))
+                    { tuning = authored.Settings; break; }
+                PlaceShrines(chargeShrine, ForestShrineKind.Charge, counts?.chargeShrines ?? 9, 0);
+                PlaceShrines(greedShrine, ForestShrineKind.Greed, counts?.greedShrines ?? 3, 100);
+                PlaceShrines(challengeShrine, ForestShrineKind.Challenge, counts?.challengeShrines ?? 2, 110);
+                PlaceShrines(bloodyShrine, ForestShrineKind.Bloody, counts?.bloodyShrines ?? 2, 120);
+                PlaceShrines(succShrine ? succShrine : chargeShrine, ForestShrineKind.Succ, counts?.succShrines ?? 1, 130);
+
+                void PlaceShrines(GameObject prefab, ForestShrineKind kind, int count, int saveSlot)
+                {
+                    if (!prefab) return;
+                    bool Fits(Vector3 point) =>
+                        FitsInteractablePlacement(lootPositions, point, spawnOrigin) &&
+                        (!forestArchPoint.HasValue || HasHorizontalClearance(point, forestArchPoint.Value, 8f)) &&
+                        (!stagePortal || HasHorizontalClearance(point, stagePortalOrigin, 12f)) &&
+                        HasHorizontalClearance(point, spawnOrigin, 7f);
+                    count = Mathf.Clamp(count, 0, SurvivorIslandSettings.Interactables.MaximumPerType);
+                    int placed = 0;
+                    for (; placed < count; placed++)
+                    {
+                        int preferredTier = kind == ForestShrineKind.Bloody ? Mathf.Max(0,terrain.MaxTier-1) : 0;
+                        if (!terrain.TryGetFlatSpot(preferredTier,terrain.MaxTier,kind == ForestShrineKind.Charge ? 3.6f : 1.15f,
+                            LootSpacing,Fits,out var point,out _) &&
+                            !terrain.TryGetFlatSpot(0,terrain.MaxTier,kind == ForestShrineKind.Charge ? 3.6f : 1.15f,
+                            LootSpacing,Fits,out point,out _)) break;
+                        var visual = Instantiate(prefab, point, Quaternion.Euler(0f,(float)random.NextDouble()*360f,0f), parent);
+                        visual.name = kind + " Shrine";
+                        visual.transform.localScale *= 3f;
+                        if (kind is ForestShrineKind.Charge or ForestShrineKind.Succ && visual.transform.childCount > 0)
+                            visual.transform.GetChild(0).localScale /= 3f;
+                        AddShrineBody(visual);
+                        var interaction = visual.AddComponent<SupportUpgradePillar>();
+                        // Preserve the existing save slots, then use disjoint ranges for extra shrines.
+                        int legacySlots = kind == ForestShrineKind.Charge ? 100 : 10;
+                        int key = placed < legacySlots ? saveSlot + placed : 1000 + (int)kind * 100 + placed;
+                        interaction.Initialize(terrain,key,player,stage,coordinator,menu,kind,tuning);
+                        if (kind == ForestShrineKind.Succ && visual.transform.childCount > 0)
+                            visual.transform.GetChild(0).gameObject.SetActive(false);
+                        if (kind is ForestShrineKind.Challenge or ForestShrineKind.Succ && chargeShrine.transform.childCount > 0)
+                            interaction.BindShockwave(chargeShrine.transform.GetChild(0).gameObject);
+                        forestShrines.Add(interaction);
+                        lootPositions.Add(point);
+                    }
+                    if (placed < count)
+                        Debug.LogWarning($"Placed {placed}/{count} {kind} shrines. Check usable terrain and Interactables spacing.", this);
+                }
+            }
             foreach (var decoration in decorations)
             {
                 if (decoration == null || !decoration.prefab) continue;
@@ -295,14 +375,20 @@ namespace MiningSimulator.Ores
                     clearance = Mathf.Max(clearance, footprint);
                     spacing = Mathf.Max(spacing, footprint * 2f);
                 }
-                int count = pillarSettings ? Mathf.Max(0, pillarSettings.spawnCount) : decoration.count;
-                int densityCount = pillarPrefab ? CountSpawnDensityItems(lootPositions, spawnOrigin) : 0;
+                int count = pillarPrefab
+                    ? Mathf.Clamp(counts?.lanterns ?? (pillarSettings ? pillarSettings.spawnCount : decoration.count),
+                        0, SurvivorIslandSettings.Interactables.MaximumPerType)
+                    : decoration.count;
                 bool AcceptSpot(Vector3 candidate) => !pillarPrefab ||
-                    (!SpawnDensityLimitReached(candidate, spawnOrigin, densityCount) &&
-                     HasLootClearance(lootPositions, candidate, Mathf.Max(spacing, LootSpacing)));
-                for (int i = 0; i < count; i++)
+                    FitsInteractablePlacement(lootPositions, candidate, spawnOrigin, spacing);
+                int placed = 0;
+                for (; placed < count; placed++)
                 {
-                    if (!terrain.TryGetDecorationSpot(random, clearance, spacing, AcceptSpot, out var point)) break;
+                    Vector3 point;
+                    bool found = pillarPrefab
+                        ? terrain.TryGetFlatSpot(0, terrain.MaxTier, clearance, Mathf.Max(spacing, LootSpacing), AcceptSpot, out point, out _)
+                        : terrain.TryGetDecorationSpot(random, clearance, spacing, AcceptSpot, out point);
+                    if (!found) break;
                     var prop = Instantiate(decoration.prefab, point,
                         Quaternion.Euler(0, (float)random.NextDouble() * 360, 0),
                         decoration.staticBoulder ? boulders : parent);
@@ -321,11 +407,20 @@ namespace MiningSimulator.Ores
                     PrepareDecoration(prop, decoration);
                     if (pillarPrefab)
                     {
-                        prop.GetComponent<SupportUpgradePillar>().Initialize(terrain, pillarSlot++, player, stage, coordinator, menu);
+                        var interaction = prop.GetComponent<SupportUpgradePillar>();
+                        interaction.Initialize(terrain, lanternSlot++, player, stage, coordinator, menu, ForestShrineKind.Lantern);
+                        forestShrines.Add(interaction);
                         lootPositions.Add(point);
-                        if (IsInsideSpawnDensityBand(point, spawnOrigin)) densityCount++;
                     }
                 }
+                if (pillarPrefab && placed < count)
+                    Debug.LogWarning($"Placed {placed}/{count} lanterns. Check usable terrain and Interactables spacing.", this);
+            }
+            if (player && terrain is TerrainGenerator)
+            {
+                parent.gameObject.AddComponent<ForestPots>().Initialize(terrain, player, random, forestArchPoint);
+                if (forestGroundCover)
+                    parent.gameObject.AddComponent<ForestGroundCover>().Initialize(forestGroundCover, terrain, random);
             }
             if (dirtyBounds != null)
             {
@@ -343,6 +438,38 @@ namespace MiningSimulator.Ores
                 foreach (var filter in filters)
                     if (filter.sharedMesh && !originals.Contains(filter.sharedMesh))
                         combinedMeshes.Add(filter.sharedMesh);
+            }
+        }
+
+        private void PlaceForestArch(Transform parent, System.Random random, Vector3 center)
+        {
+            if (!forestArch || !forestArchMaterial || !terrain.TryGetDecorationSpot(random, 2.8f, 9f,
+                p => p.y >= center.y + 4f && (p-center).sqrMagnitude >= 400f, out var point)) return;
+            forestArchPoint = point;
+            var root = new GameObject("Ancient stone arch");
+            root.transform.SetParent(parent, false);
+            root.transform.position = point;
+            Vector3 direction = center - point;
+            direction.y = 0f;
+            root.transform.rotation = Quaternion.LookRotation(direction);
+            var model = Instantiate(forestArch, root.transform);
+            var renderers = model.GetComponentsInChildren<MeshRenderer>();
+            if (renderers.Length == 0) return;
+            Bounds meshBounds = GetDecorationBounds(root.transform, renderers);
+            if (meshBounds.size.y <= .01f) return;
+            float size = 4.2f / meshBounds.size.y;
+            model.transform.localScale *= size;
+            model.transform.localPosition -= new Vector3(meshBounds.center.x, meshBounds.min.y, meshBounds.center.z) * size;
+            for (int i = 0; i < renderers.Length; i++) renderers[i].sharedMaterial = forestArchMaterial;
+            float span = meshBounds.size.x * size;
+            float depth = meshBounds.size.z * size;
+            root.layer = LayerMask.NameToLayer("MapObstacle");
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                var foot = root.AddComponent<BoxCollider>();
+                foot.center = new Vector3(sign * span * .40f, 1.25f, 0f);
+                foot.size = new Vector3(span * .20f, 2.5f, Mathf.Max(.2f, depth));
+                foot.sharedMaterial = obstacleMaterial;
             }
         }
 
@@ -390,6 +517,21 @@ namespace MiningSimulator.Ores
             if (obstacle && !obstacle.sharedMaterial) obstacle.sharedMaterial = obstacleMaterial;
         }
 
+        private void AddShrineBody(GameObject shrine)
+        {
+            shrine.layer = LayerMask.NameToLayer("MapObstacle");
+            if (shrine.TryGetComponent<Collider>(out _)) return;
+
+            var mesh = shrine.GetComponent<MeshFilter>().sharedMesh;
+            Bounds bounds = mesh.bounds;
+            var body = shrine.AddComponent<CapsuleCollider>();
+            float maxRadius = 1.8f / Mathf.Abs(shrine.transform.lossyScale.x);
+            body.radius = Mathf.Min(maxRadius, Mathf.Max(bounds.extents.x, bounds.extents.z));
+            body.height = Mathf.Max(bounds.size.y, body.radius * 2f);
+            body.center = new Vector3(bounds.center.x, bounds.min.y + body.height * .5f, bounds.center.z);
+            body.sharedMaterial = obstacleMaterial;
+        }
+
         private static Bounds GetDecorationBounds(Transform root, MeshRenderer[] renderers)
         {
             var bounds = new Bounds(root.InverseTransformPoint(renderers[0].bounds.center), Vector3.zero);
@@ -428,11 +570,61 @@ namespace MiningSimulator.Ores
             combinedMeshes.Clear();
         }
 
+        internal int CopyShrineObstacles(Vector4[] circles)
+        {
+            int count = 0;
+            foreach (var shrine in forestShrines)
+            {
+                if (!shrine || count == circles.Length) continue;
+                if (!shrine.TryGetComponent<Collider>(out var body) || !body.enabled) continue;
+                circles[count++] = ShrineObstacle(body);
+            }
+            return count;
+        }
+
+        internal static Vector4 ShrineObstacle(Collider body)
+        {
+            Bounds bounds = body.bounds;
+            float radius = body is CapsuleCollider
+                ? Mathf.Max(bounds.extents.x, bounds.extents.z)
+                : new Vector2(bounds.extents.x, bounds.extents.z).magnitude;
+            return new Vector4(bounds.center.x, bounds.min.y, bounds.center.z, radius);
+        }
+
+        private static bool HasHorizontalClearance(Vector3 a, Vector3 b, float radius)
+        {
+            float x = a.x-b.x, z = a.z-b.z;
+            return x*x+z*z >= radius*radius;
+        }
+
+        private void LateUpdate()
+        {
+            NearbyForestShrine = null;
+            if (!shrinePlayer || shrinePlayer.Health <= 0f) return;
+            Vector3 position = shrinePlayer.transform.position;
+            float best = float.MaxValue;
+            foreach (var shrine in forestShrines)
+            {
+                if (!shrine || shrine.IsClaimed) continue;
+                Vector3 delta = shrine.transform.position-position;
+                float distance = delta.x*delta.x+delta.z*delta.z;
+                float radius = shrine.ChargesOnEnter ? shrine.Radius : shrine.Kind == ForestShrineKind.Succ ? 2.2f : 2.5f;
+                if (distance <= radius*radius && distance < best && Mathf.Abs(delta.y) <= 2f)
+                {
+                    best = distance;
+                    NearbyForestShrine = shrine;
+                }
+            }
+            bool pressed = UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true;
+            foreach (var shrine in forestShrines)
+                if (shrine) shrine.TickInteraction(pressed && shrine == NearbyForestShrine);
+        }
+
         private void Update()
         {
             if (stagePortal && stage && !RunCheckpoint.IsRestoring)
             {
-                if (stage.UsesStageBossShrines) stage.TickShrineExit(stagePortal, stagePortalOrigin);
+                if (stage.UsesStageBossShrines || stage.StageExitReady) stage.TickShrineExit(stagePortal, stagePortalOrigin);
                 else
                 {
                     stagePortal.SetOpen(stage.CanActivateStagePortal);

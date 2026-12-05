@@ -113,33 +113,7 @@ namespace MiningSimulator.Ores
             view.playerLevel = Label(sidebar, "Player level", "", 65, 209, 39, 34, 20, Ink, TextAlignmentOptions.Center, bold:true);
             Localize(Label(sidebar, "Current stats", "CURRENT STATS", 116, 211, 205, 32, 22, Ink, heading:true), "DRAFT_CURRENT_STATS");
             Flat(sidebar, "Stats divider", 67, 251, 303, 1, Line);
-            var stats = SummaryScroll(sidebar, "Stats", 66, 263, 302, 288);
-            stats.content = Rect(stats.viewport, "Stat rows", 0, 0, 302, 0);
-            statsValues = new TMP_Text[22];
-            int index = 0;
-            Stat("Health", "PLAYER_STATS_HEALTH");
-            Stat("HP regeneration", "PLAYER_STATS_REGEN_SPEED");
-            Stat("Armor", "PLAYER_STATS_ARMOR");
-            Stat("Magic resistance", "PLAYER_STATS_MAGIC_RESISTANCE");
-            Stat("Evasion", "DRAFT_TOTAL_EVASION");
-            Stat("Life steal", "DRAFT_STAT_BlessLifeSteal");
-            Stat("Damage", "DRAFT_BUILD_DAMAGE");
-            Stat("Attack speed", "DRAFT_BUILD_ATTACK_SPEED");
-            Stat("Critical chance", "DRAFT_STAT_BlessPrecision");
-            Stat("Critical damage", "DRAFT_STAT_BlessCrit");
-            Stat("Attack range", "DRAFT_BUILD_ATTACK_RANGE");
-            Stat("Projectile speed", "DRAFT_BUILD_PROJECTILE_SPEED");
-            Stat("Bonus projectiles", "DRAFT_TOTAL_BONUS_PROJECTILES");
-            Stat("Weapon size", "DRAFT_TOTAL_WEAPON_SIZE");
-            Stat("Movement speed", "PLAYER_STATS_MOVEMENT_SPEED");
-            Stat("Extra jumps", "DRAFT_TOTAL_JUMPS");
-            Stat("Luck", "DRAFT_STAT_BlessLuck");
-            Stat("Difficulty", "DRAFT_TOTAL_DIFFICULTY");
-            Stat("Pickup range", "DRAFT_TOTAL_PICKUP");
-            Stat("XP gain", "DRAFT_TOTAL_XP");
-            Stat("Gold gain", "DRAFT_TOTAL_GOLD");
-            Stat("Stamina", "PLAYER_STATS_STAMINA");
-            stats.content.sizeDelta = new Vector2(302f, index * 18f);
+            BuildStats(sidebar, design, 66, 263, 288, false);
 
             Flat(sidebar, "Inventory divider", 67, 557, 303, 1, Line);
             Localize(Label(sidebar, "Owned cards", "OWNED CARDS", 67, 565, 190, 25, 17, Ink, heading:true), "DRAFT_OWNED_CARDS");
@@ -163,13 +137,58 @@ namespace MiningSimulator.Ores
             Flat(row, "Divider", 44, 38, 256, 1, Line);
             row.gameObject.SetActive(false);
 
-            chaosIcon = Flat(sidebar, "Chaos Bless history", 333, 208, 35, 35, Color.white);
+        }
+
+        internal void BuildChestStats(RectTransform parent, TMP_FontAsset font)
+        {
+            chestStats = true;
+            body = font;
+            pixel = font;
+            Localize(Label(parent, "Stats", "STATS", 15, 14, 230, 38, 23, Ink, heading:true), "SUPPORT_CHEST_STATS");
+            BuildStats(parent, parent, 14, 64, 540, true);
+        }
+
+        private void BuildStats(RectTransform sidebar, Transform tooltipParent, float x, float y, float height, bool grouped)
+        {
+            var stats = SummaryScroll(sidebar, "Stats", x, y, 302, height);
+            stats.content = Rect(stats.viewport, "Stat rows", 0, 0, 302, 0);
+            statsValues = new TMP_Text[22];
+            int index = 0;
+            float top = 0f;
+            Stat("Difficulty", "DRAFT_TOTAL_DIFFICULTY");
+            Group("Survival", "PLAYER_STATS_SURVIVAL");
+            Stat("Health", "PLAYER_STATS_HEALTH");
+            Stat("HP regeneration", "PLAYER_STATS_REGEN_SPEED");
+            Stat("Armor", "PLAYER_STATS_ARMOR");
+            Stat("Magic resistance", "PLAYER_STATS_MAGIC_RESISTANCE");
+            Stat("Evasion", "DRAFT_TOTAL_EVASION");
+            Stat("Life steal", "DRAFT_STAT_BlessLifeSteal");
+            Group("Offense", "SUPPORT_CHEST_OFFENSE");
+            Stat("Damage", "DRAFT_BUILD_DAMAGE");
+            Stat("Attack speed", "DRAFT_BUILD_ATTACK_SPEED");
+            Stat("Critical chance", "DRAFT_STAT_BlessPrecision");
+            Stat("Critical damage", "DRAFT_STAT_BlessCrit");
+            Stat("Attack range", "DRAFT_BUILD_ATTACK_RANGE");
+            Stat("Projectile speed", "DRAFT_BUILD_PROJECTILE_SPEED");
+            Stat("Bonus projectiles", "DRAFT_TOTAL_BONUS_PROJECTILES");
+            Stat("Weapon size", "DRAFT_TOTAL_WEAPON_SIZE");
+            Group("Run modifiers", "SUPPORT_CHEST_RUN_MODIFIERS");
+            Stat("Movement speed", grouped ? "SUPPORT_CHEST_WALK_RUN" : "PLAYER_STATS_MOVEMENT_SPEED");
+            Stat("Extra jumps", "DRAFT_TOTAL_JUMPS");
+            Stat("Luck", "DRAFT_STAT_BlessLuck");
+            Stat("Pickup range", "DRAFT_TOTAL_PICKUP");
+            Stat("XP gain", "DRAFT_TOTAL_XP");
+            Stat("Gold gain", "DRAFT_TOTAL_GOLD");
+            Stat("Stamina", "PLAYER_STATS_STAMINA");
+            stats.content.sizeDelta = new Vector2(302f, top);
+
+            chaosIcon = Flat(sidebar, "Chaos Bless history", grouped ? 278 : 333, grouped ? 15 : 208, 35, 35, Color.white);
             chaosIcon.preserveAspect = true;
             chaosIcon.raycastTarget = true;
             var trigger = chaosIcon.gameObject.AddComponent<EventTrigger>();
             BindHover(trigger, EventTriggerType.PointerEnter, true);
             BindHover(trigger, EventTriggerType.PointerExit, false);
-            chaosTooltip = Rect(design, "Chaos Stat History", 758, 250, 611, 60);
+            chaosTooltip = Rect(tooltipParent, "Chaos Stat History", grouped ? -290 : 758, grouped ? 55 : 250, 611, 60);
             chaosTooltipBackground = Surface(chaosTooltip, "Background", 0, 0, 611, 60, Back, ButtonEdge, ButtonEdge, 4, 2).rectTransform;
             Localize(Label(chaosTooltip, "Heading", "Chaos Bless", 14, 8, 578, 24, 20, Ink, heading:true), "CHAOS_HISTORY_TITLE");
             chaosEmpty = Localize(Label(chaosTooltip, "Empty", "No Chaos rolls recorded yet", 14, 36, 578, 22, 15, Muted), "CHAOS_HISTORY_EMPTY");
@@ -179,9 +198,22 @@ namespace MiningSimulator.Ores
             chaosTooltip.gameObject.SetActive(false);
             chaosIcon.gameObject.SetActive(false);
 
+            void Group(string name, string key)
+            {
+                if (!grouped) return;
+                Localize(Label(stats.content, name, name, 3, top, 290, 23, 14, Teal, bold:true), key);
+                top += 24f;
+            }
+
             void Stat(string name, string key)
             {
-                var rowRoot = Rect(stats.content, name, 0, index * 18f, 302, 18);
+                var rowRoot = Rect(stats.content, name, 0, top, 302, 18);
+                if (grouped)
+                {
+                    if ((index & 1) != 0) Flat(rowRoot, "Row shading", 0, 0, 302, 18, new Color(1, 1, 1, .04f));
+                    Flat(rowRoot, "Row divider", 0, 17, 302, 1, new Color(1, 1, 1, .09f));
+                }
+                top += 18f;
                 Localize(Label(rowRoot, "Name", name, 3, 0, 191, 18, 14, Muted), key);
                 statsValues[index++] = Label(rowRoot, "Value", "", 188, 0, 109, 18, 14, Ink, TextAlignmentOptions.MidlineRight);
             }
@@ -211,6 +243,7 @@ namespace MiningSimulator.Ores
             return scroll;
         }
 
+        private bool chestStats;
         private TMP_Text[] statsValues, chaosRows;
         private TMP_Text chaosEmpty;
         private Image chaosIcon;
@@ -236,6 +269,7 @@ namespace MiningSimulator.Ores
             const string number = "{0:0.00}";
             const string percent = "{0:0.0}%";
             int row = 0;
+            statsValues[row++].SetText(percent, MonsterSpawnZone.DifficultyFor(stats) * 100f);
             statsValues[row++].SetText("{0:0.0} / {1:0.0}", health ? health.Health : stats.MaxHealth, stats.MaxHealth);
             float regen = health ? health.EffectiveRegenAmount : stats.RegenAmount;
             float interval = health ? health.RegenInterval : stats.RegenInterval;
@@ -252,10 +286,10 @@ namespace MiningSimulator.Ores
             statsValues[row++].SetText("{0:0.0} m/s", combat ? combat.ProjectileSpeed : 0f);
             statsValues[row++].SetText("+{0:0}", stats.BonusProjectileCount);
             statsValues[row++].SetText(percent, stats.WeaponSizeMultiplier * 100f);
-            statsValues[row++].SetText("{0:0.0} m/s", stats.WalkSpeed);
+            if (chestStats) statsValues[row++].SetText("{0:0.0} / {1:0.0} m/s", stats.WalkSpeed, stats.RunSpeed);
+            else statsValues[row++].SetText("{0:0.0} m/s", stats.WalkSpeed);
             statsValues[row++].SetText("+{0:0}", stats.ExtraJumps);
             statsValues[row++].SetText("+{0:0.0}%", stats.LuckBonus * 100f);
-            statsValues[row++].SetText("+{0:0.0}%", stats.CurseBonus * 100f);
             statsValues[row++].SetText(percent, stats.PickupRangeMultiplier * 100f);
             statsValues[row++].SetText(percent, 100f + stats.UpgradeBonus(SurvivorUpgradeId.ChaosXpGain));
             statsValues[row++].SetText(percent, stats.GoldGainMultiplier * 100f);
