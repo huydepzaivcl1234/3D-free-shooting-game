@@ -103,7 +103,7 @@ namespace MiningSimulator.Ores
                     return $"{ignite.flatDamage.At(player.UpgradeLevel(offer.id) + 1):0.##} + {ignite.enemyMaxHealthPercent:0.##}% max HP / {ignite.tickInterval:0.##}s";
                 case SurvivorUpgradeId.ChargedCube when rustLayout:
                     return $"{player.AbilityData.epic.chargedCube.chargeSeconds:0.##} s";
-                case SurvivorUpgradeId.CardMagnet:before=player.CardAttractionRadius;after=player.AbilityData.common.cardMagnet.radius.At(player.UpgradeLevel(offer.id)+1);unit=" m pickup range";break;
+
                 case SurvivorUpgradeId.PhysicalDamage:before=c.EffectiveDamage;after=player.CalculateSurvivorDamage(c.BaseDamage,offer.amount);unit=" damage";break;
                 case SurvivorUpgradeId.AttackSpeed:before=c.ShotsPerSecond;after=c.OrbShotsPerSecond(offer.amount);unit=" /s";break;
                 case SurvivorUpgradeId.ProjectileSize:before=c.ProjectileRadius*2;after=before*ratio;unit=" m";break;

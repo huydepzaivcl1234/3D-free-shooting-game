@@ -34,7 +34,6 @@ namespace GameData.Player.Script
             bombRepeatLevel = Mathf.Clamp(s?.bombRepeatLevel ?? 0, 0, PlayerSupportUpgrades.LevelCap);
             RestoreBombVisuals();
             if(s==null)return;attackers.Clear();foreach(var a in s.attackers)if(a.id!=null&&actors.TryGetValue(a.id,out var h))attackers[h]=Time.time-a.age;
-            SurvivorLoopVfx.Set(ref auraEffect,Settings.uncommon.aura.visual,transform,Level(SurvivorUpgradeId.Aura)>0,AuraRadius/Mathf.Max(.01f,Settings.uncommon.aura.visual.referenceRadius));
             SurvivorLoopVfx.Set(ref shieldEffect,Settings.uncommon.shield.visual,transform,ShieldVisible);
             foreach(var shot in cubeShots){shot.active=false;if(shot.visual)shot.visual.SetActive(false);}
             if(s.charging){if(!chargingCube)chargingCube=CreateCube("Arcane Cube - charging");chargingCube.SetActive(true);chargingCube.transform.SetPositionAndRotation(transform.TransformPoint(Settings.epic.chargedCube.chargeOffset),s.chargeRotation);chargingCube.transform.localScale=Vector3.one*(Mathf.Lerp(Settings.epic.chargedCube.startingSize,CubeFullSize,CubeChargeProgress)/Mathf.Max(1,Settings.epic.chargedCube.chargeSizeDivisor));}

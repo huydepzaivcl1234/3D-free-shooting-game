@@ -26,23 +26,18 @@ namespace GameData.Player.Script
             public Vector3 scale=Vector3.one;
             [Min(.01f),Tooltip("Authored radius of the prefab. Aura scales horizontally to match its actual damage radius.")] public float referenceRadius=1;
         }
-        [Serializable] public sealed class CardAttraction : Ability {public Scaling radius=new(2,.25f);[Min(.1f)]public float pullSpeed=8;}
         [Serializable] public sealed class ArmoredStrike : Ability {public Scaling flatDamage=new(5,1);[Min(0)] public float armorPercent=2,magicResistancePercent=2;}
         [Serializable] public sealed class Healing : Ability {[Min(.01f)]public float interval=5;public Scaling flatHealing=new(1,5);[Min(0)]public float maxHealthPercent=5;}
         [Serializable] public sealed class Power : Ability {public Scaling flatDamage=new(1,.5f);[Min(0)]public float bonusAttackDamagePercent=20;}
-        [Serializable] public sealed class Ignite : Ability {public LoopVisual visual=new();public AudioClip[] sounds=Array.Empty<AudioClip>();[Range(0,1)]public float volume=.65f;public Scaling flatDamage=new(.25f,1f);[Min(0)] public float enemyMaxHealthPercent=1;[Min(.1f)]public float tickInterval=1;[Min(.01f)]public float duration=3;}
+        [Serializable] public sealed class Ignite : Ability {public LoopVisual visual=new();public AudioClip[] sounds=Array.Empty<AudioClip>();[Range(0,1)]public float volume=.65f;public Scaling flatDamage=new(.25f,1f);[Min(0)] public float enemyMaxHealthPercent=.5f;[Min(.1f)]public float tickInterval=.25f;[Min(.01f)]public float duration=3;}
         [Serializable] public sealed class Shield : Ability {public LoopVisual visual=new();[Min(0)]public float maxHealthPercent=15;public Scaling flatShield=new(10,10);[Min(0)]public float brokenRecovery=15;}
         [Serializable] public sealed class Airborne : Ability {[Min(1)]public int requiredHits=10;[Min(.01f)]public float hitWindow=3,height=4,flightDuration=1.2f;[Min(0)]public float enemyMaxHealthPercent=1;[Min(0),Tooltip("Per enemy, after landing. Hits during cooldown do not build a combo.")]public float cooldown=3;public Scaling landingDamage=new(5,5);}
-        [Serializable] public sealed class Aura : Ability {public LoopVisual visual=new();[Min(.01f)]public float tickInterval=.5f;public Scaling damage=new(1,1),radius=new(1,.25f);}
         [Serializable] public sealed class Invulnerability : Ability {public Scaling cooldown=new(50,-.25f);[Min(.01f)]public float minimumCooldown=1,duration=1;}
         [Serializable] public sealed class AdaptiveArmor : Ability {[Min(0)]public float armorPerEnemy=1,magicResistancePerEnemy=1;[Min(.01f)]public float quietTime=2,decayInterval=1;}
         [Serializable] public sealed class Weaken : Ability {public Scaling damageReduction=new(1,1);[Min(.01f)]public float duration=3;}
         [Serializable] public sealed class Recovery : Ability {[Range(0,100)]public float healthThresholdPercent=30;[Min(0)]public float healMaxHealthPercent=50;[Min(.01f)]public float duration=3,minimumCooldown=1;public Scaling cooldown=new(70,-.3f);}
         [Serializable] public sealed class Retaliate : Ability {[Min(1)]public int incomingHits=5;[Min(.01f)]public float range=6;[Min(0)]public float armorPercent=15,magicResistancePercent=15;public Scaling flatDamage=new(1,1);}
-        [Serializable] public sealed class DoubleChoice : Ability {[Range(1,10)]public int choices=2;}
         [Serializable] public sealed class Orbs : Ability {[Min(1)]public int hitsRequired=5,orbCount=5;[Min(.1f)]public float range=7;public Scaling damage=new(1,1);}
-        [Serializable] public sealed class TripleChoice : Ability {[Range(1,10)]public int choices=3;[Min(0)]public float basicDropBonus=10;}
-        [Serializable] public sealed class Fortune : Ability {public Scaling dropBonus=new(5,1);}
         [Serializable] public sealed class TrueShots : Ability {public Scaling projectileCount=new(1,1);[Min(0)]public float attackDamagePercent=5;}
         [Serializable] public sealed class Titan : Ability {[Min(0)]public float maxHealthPercent=35,sizePercent=15,physicalDamagePercent=15;public Scaling flatHealth=new(1,1);}
         [Serializable] public sealed class MissingHealthDefense : Ability {[Min(.01f)]public float missingHealthPerStack=10;public Scaling defensesPerStack=new(1,1);}
@@ -61,8 +56,6 @@ namespace GameData.Player.Script
         }
         [Serializable] public sealed class Epic
         {
-            public TripleChoice tripleChoice=new(){title="Triple Choice"};
-            public Fortune cardFortune=new(){title="Card Fortune"};
             public TrueShots trueBarrage=new(){title="True Barrage"};
             public Titan titanBlessing=new(){title="Titan's Blessing"};
             public MissingHealthDefense missingHealthArmor=new(){title="Last Stand"};
@@ -102,7 +95,6 @@ namespace GameData.Player.Script
 
         [Serializable] public sealed class Common
         {
-            public CardAttraction cardMagnet=new(){title="Card Magnet"};
             public ArmoredStrike armoredStrike=new(){title="Armored Strike"};
             public Healing lifeSpring=new(){title="Life Spring"};
             public Power powerSurge=new(){title="Power Surge"};
@@ -113,7 +105,6 @@ namespace GameData.Player.Script
         {
             public Shield shield=new(){title="Shield"};
             public Airborne airborne=new(){title="Airborne"};
-            public Aura aura=new(){title="Aura"};
             public Invulnerability invulnerability=new(){title="Invulnerability"};
         }
         [Serializable] public sealed class Rare
@@ -122,7 +113,6 @@ namespace GameData.Player.Script
             public Weaken weaken=new(){title="Weaken"};
             public Recovery emergencyHeal=new(){title="Emergency Heal"};
             public Retaliate retaliate=new(){title="Retaliate"};
-            public DoubleChoice doubleChoice=new(){title="Double Choice"};
         }
         [Tooltip("Base Value is the level-1 value. Each later card upgrade adds Per Level once. Example: 0.25, 0.50, 0.75. Growth is additive.")]
         public Common common=new();
@@ -155,19 +145,27 @@ namespace GameData.Player.Script
             [Min(0f)] public float damagePerLevel = 1f, attackDamagePercent = 10f;
             [Min(.1f)] public float radius = 2.2f, turnsPerSecond = .65f, hitRadius = .45f, flightSpeed = 18f;
         }
+        [Serializable] public sealed class Poison : Ability
+        {
+            [Min(0f)] public float enemyMaxHealthPercent = 1f;
+            public Scaling flatDamage = new(1f, 1f);
+        }
+        public Poison toxicGas = new() { title = "Toxic Gas" };
+
         public MoneyOrbit moneyMoney = new() { title = "Money,Money" };
 
         public Ability Find(SurvivorUpgradeId id)=>id switch{
             SurvivorUpgradeId.MoneyMoney => moneyMoney,
+            SurvivorUpgradeId.ToxicGas => toxicGas,
             SurvivorUpgradeId.EndlessStamina => endlessStamina, SurvivorUpgradeId.Appetite => appetite,
-            SurvivorUpgradeId.CardMagnet=>common.cardMagnet,SurvivorUpgradeId.ArmorStrike=>common.armoredStrike,
+            SurvivorUpgradeId.ArmorStrike=>common.armoredStrike,
             SurvivorUpgradeId.LifeSpring=>common.lifeSpring,SurvivorUpgradeId.PowerSurge=>common.powerSurge,SurvivorUpgradeId.Burn=>common.ignite,
-            SurvivorUpgradeId.Shield=>uncommon.shield,SurvivorUpgradeId.Airborne=>uncommon.airborne,SurvivorUpgradeId.Aura=>uncommon.aura,
+            SurvivorUpgradeId.Shield=>uncommon.shield,SurvivorUpgradeId.Airborne=>uncommon.airborne,
             SurvivorUpgradeId.Invulnerability=>uncommon.invulnerability,
             SurvivorUpgradeId.LegendaryBomb=>legendary.giantBomb,
             SurvivorUpgradeId.ReactiveArmor=>rare.reactiveArmor,SurvivorUpgradeId.Weaken=>rare.weaken,
-            SurvivorUpgradeId.EmergencyHeal=>rare.emergencyHeal,SurvivorUpgradeId.Retaliate=>rare.retaliate,SurvivorUpgradeId.DoubleBasics=>rare.doubleChoice,
-            SurvivorUpgradeId.OrbBarrage=>common.orbBarrage,SurvivorUpgradeId.TripleBasics=>epic.tripleChoice,SurvivorUpgradeId.CardFortune=>epic.cardFortune,SurvivorUpgradeId.TrueBarrage=>epic.trueBarrage,SurvivorUpgradeId.TitanBlessing=>epic.titanBlessing,SurvivorUpgradeId.MissingHealthArmor=>epic.missingHealthArmor,SurvivorUpgradeId.ChargedCube=>epic.chargedCube,_=>null};
+            SurvivorUpgradeId.EmergencyHeal=>rare.emergencyHeal,SurvivorUpgradeId.Retaliate=>rare.retaliate,
+            SurvivorUpgradeId.OrbBarrage=>common.orbBarrage,SurvivorUpgradeId.TrueBarrage=>epic.trueBarrage,SurvivorUpgradeId.TitanBlessing=>epic.titanBlessing,SurvivorUpgradeId.MissingHealthArmor=>epic.missingHealthArmor,SurvivorUpgradeId.ChargedCube=>epic.chargedCube,_=>null};
         public string Description(SurvivorUpgradeId id)
         {
             switch(id){
@@ -181,27 +179,26 @@ namespace GameData.Player.Script
                 var bomb = legendary.giantBomb;
                 var format = MiningLocalization.TextKey("SURVIVOR_GIANT_BOMB_DESC", "After {0} damage hits, lob a giant bomb. On landing it deals {1} + {2}% of each enemy's maximum health within {3} m. Each upgrade adds {4} damage. Cooldown: {5}s after impact.");
                 return string.Format(CultureInfo.InvariantCulture, format, bomb.requiredHits, N(bomb.damage.baseValue), N(bomb.enemyMaxHealthPercent), N(bomb.radius), N(bomb.damage.perLevel), N(bomb.cooldown));
-            case SurvivorUpgradeId.CardMagnet:var magnet=common.cardMagnet;return $"Pull dropped cards within {magnet.radius} m.";
             case SurvivorUpgradeId.ArmorStrike:var a=common.armoredStrike;return $"Attack hits deal extra physical damage: ({a.flatDamage}) + {N(a.armorPercent)}% armor + {N(a.magicResistancePercent)}% magic resistance.";
             case SurvivorUpgradeId.LifeSpring:var h=common.lifeSpring;return $"Every {N(h.interval)}s, heal ({h.flatHealing}) + {N(h.maxHealthPercent)}% of your maximum health.";
             case SurvivorUpgradeId.PowerSurge:var p=common.powerSurge;return $"Gain ({p.flatDamage}) attack damage, plus {N(p.bonusAttackDamagePercent)}% of your bonus attack damage. Base attack damage is not multiplied.";
             case SurvivorUpgradeId.MoneyMoney:
                 return MiningLocalization.TextKey("ABILITY_MONEY_MONEY_DESC", "Every 10 gold earned summons 10 orbiting coins. They fire one at a time at enemies within 10 m. Each deals 1 physical damage per level plus 10% attack damage.");
+            case SurvivorUpgradeId.ToxicGas:
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_TOXIC_GAS_DESC",
+                    "Weapon hits deal {0}% of the target’s max HP + {1} true damage. Each additional rank adds {2} flat true damage."),
+                    N(toxicGas.enemyMaxHealthPercent), N(toxicGas.flatDamage.baseValue), N(toxicGas.flatDamage.perLevel));
             case SurvivorUpgradeId.Burn:
                 var ignite = common.ignite;
-                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_IGNITE_DESC", "Weapon hits burn for {0}s. Each tick deals {1} + {2}% of target max HP as magic damage."), N(ignite.duration), ignite.flatDamage, N(ignite.enemyMaxHealthPercent));
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_IGNITE_DESC", "Weapon hits burn for {0}s. Every {3}s, deal {1} + {2}% of target max HP as magic damage."), N(ignite.duration), ignite.flatDamage, N(ignite.enemyMaxHealthPercent), N(ignite.tickInterval));
             case SurvivorUpgradeId.Shield:var s=uncommon.shield;return $"Gain a shield on acquisition, upgrade or respawn: {N(s.maxHealthPercent)}% maximum health + ({s.flatShield}). When broken, fully restores after {N(s.brokenRecovery)}s; hits do not reset this timer.";
             case SurvivorUpgradeId.Airborne:var k=uncommon.airborne;return $"{k.requiredHits} hits within {N(k.hitWindow)}s launch an enemy {N(k.height)} m upward. Landing deals {N(k.enemyMaxHealthPercent)}% enemy maximum health + ({k.landingDamage}) physical damage. Each enemy has a {N(k.cooldown)}s cooldown after landing; hits during cooldown do not build a new combo.";
-            case SurvivorUpgradeId.Aura:var u=uncommon.aura;return $"An aura beneath you deals ({u.damage}) magic damage every {N(u.tickInterval)}s to enemies within ({u.radius}) m.";
             case SurvivorUpgradeId.Invulnerability:var i=uncommon.invulnerability;return $"Every ({i.cooldown})s, become invulnerable for {N(i.duration)}s. Minimum cooldown: {N(i.minimumCooldown)}s.";
             case SurvivorUpgradeId.ReactiveArmor:var d=rare.reactiveArmor;return $"Each distinct enemy that hits you grants {N(d.armorPerEnemy)} armor and {N(d.magicResistancePerEnemy)} magic resistance. After {N(d.quietTime)}s without hits, lose one stack every {N(d.decayInterval)}s.";
             case SurvivorUpgradeId.Weaken:var w=rare.weaken;return $"Damage reduces enemy damage dealt by ({w.damageReduction}) for {N(w.duration)}s. Does not stack; hits while active do not reset its duration.";
             case SurvivorUpgradeId.EmergencyHeal:var e=rare.emergencyHeal;return $"At {N(e.healthThresholdPercent)}% HP or less, heal {N(e.healMaxHealthPercent)}% maximum health over {N(e.duration)}s. Cooldown: ({e.cooldown})s, minimum {N(e.minimumCooldown)}s.";
             case SurvivorUpgradeId.Retaliate:var f=rare.retaliate;return $"Every {f.incomingHits} enemy hits, strike the nearest enemy within {N(f.range)} m for {N(f.armorPercent)}% armor + {N(f.magicResistancePercent)}% magic resistance + ({f.flatDamage}) physical damage.";
-            case SurvivorUpgradeId.DoubleBasics:return $"Receive {rare.doubleChoice.choices} stat-card choices. Each choice can offer sparkling stat cards.";
             case SurvivorUpgradeId.OrbBarrage:var o=common.orbBarrage;return $"Every {o.hitsRequired} damage hits summon {o.orbCount} homing orbs at random enemies within {N(o.range)} m, each dealing {o.damage} physical damage. With one enemy, all orbs target it. Orb hits cannot trigger another barrage.";
-            case SurvivorUpgradeId.TripleBasics:var tc=epic.tripleChoice;return $"Receive {tc.choices} stat-card choices; each can be sparkling. While owned, gain +{N(tc.basicDropBonus)} percentage points to stat-card drop chance (does not stack with levels).";
-            case SurvivorUpgradeId.CardFortune:return $"Gain {epic.cardFortune.dropBonus} percentage points to both stat-card and ability-card drop chances. Combined drop chance cannot exceed 100%.";
             case SurvivorUpgradeId.TrueBarrage:var tr=epic.trueBarrage;return $"Each attack fires {tr.projectileCount} extra projectiles, each dealing {N(tr.attackDamagePercent)}% of your current attack damage as true damage. Prefer other enemies in attack range; focus the sole enemy when alone.";
             case SurvivorUpgradeId.TitanBlessing:var titan=epic.titanBlessing;return $"While owned, gain {N(titan.maxHealthPercent)}% maximum health, {N(titan.sizePercent)}% body size and {N(titan.physicalDamagePercent)}% physical damage. Also gain {titan.flatHealth} flat maximum health. The percentage bonuses do not stack with levels.";
             case SurvivorUpgradeId.MissingHealthArmor:var mh=epic.missingHealthArmor;return $"For every {N(mh.missingHealthPerStack)} currently missing HP, gain {mh.defensesPerStack} armor and magic resistance per stack. Healing reduces the bonus.";

@@ -370,8 +370,10 @@ namespace MiningSimulator.Ores
             currentHPs[dense] = (float)remaining;
             Vector3 point = positions[dense];
             bool hostile = affiliations[dense] == 0;
+            float poison = 0f;
             if (remaining > 0d)
             {
+                if (weaponHit) poison = CombatDamage.ToxicGasDamage(attackerStats, maxHPs[dense]);
                 TrackBarDamage(target.index, (float)(previous / maxHPs[dense]));
                 if (weaponHit && hostile && CombatDamage.TryGetIgnite(attackerStats, maxHPs[dense], out var ignite, out float burnDamage))
                     ApplyStatus(target, new ProjectileManager.Impact { burnDamage = burnDamage,
@@ -393,6 +395,8 @@ namespace MiningSimulator.Ores
                 if (weaponHit) OrbitalRobotSummon.RecordWeaponHit(source);
                 HostileDamaged?.Invoke(point, dealt, source, abilityProc);
             }
+            if (poison > 0f)
+                Damage(target, poison, CombatDamageType.True, source, float3.zero, abilityProc: true, countAirborne: false);
             return dealt;
         }
 
@@ -613,8 +617,6 @@ namespace MiningSimulator.Ores
                     var source = burnSources[index];
                     int tier = CombatCritical.RollAbility(source);
                     float damage = statuses[index].burnDamage;
-                    var support = CombatDamage.AttackerStats(source)?.Support;
-                    if (support) damage += maxHPs[index] * support.Scaled(SupportUpgradeId.Burn, 1f, .05f) * .01f;
                     Damage(burned, CombatCritical.Scale(damage, CombatCritical.AbilityMultiplier(source), tier),
                         CombatDamageType.Magic, source, float3.zero, tier, abilityProc: true, countAirborne: false);
                 }

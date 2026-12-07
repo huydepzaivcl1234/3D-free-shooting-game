@@ -7,10 +7,10 @@ namespace MiningSimulator.Ores
 {
     public enum SupportUpgradeId
     {
-        Burn = 0, ProjectileCrit = 1, ExtraLootBox = 2, Healing = 5, ItemDrop = 7,
+        ProjectileCrit = 1, ExtraLootBox = 2, Healing = 5, ItemDrop = 7,
         ReviveAlly = 8, Armor = 9, MagicArmor = 10, ProjectileKnockback = 11,
         LowHealthShield = 12, HurtSprint = 13, GiantProjectile = 15, Overtime = 16,
-        MissingHealth = 17, ShieldBurst = 18, RepeatAbility = 19, Ekko = 20, AngleHeal = 21
+        MissingHealth = 17, ShieldBurst = 18, RepeatAbility = 19, Ekko = 20, AngleHeal = 21, WeaponOfMaster = 22
     }
 
     public enum SupportUpgradeRarity { Common, Rare, Epic, Legendary }
@@ -63,7 +63,7 @@ namespace MiningSimulator.Ores
     public sealed class PlayerSupportUpgrades : MonoBehaviour
     {
         public const int LevelCap = 99;
-        internal const int SaveSlotCount = (int)SupportUpgradeId.AngleHeal + 1;
+        internal const int SaveSlotCount = (int)SupportUpgradeId.WeaponOfMaster + 1;
         private const string SaveKey = "Survivor.SupportUpgrades.v1";
         private const SupportUpgradeRarity Common = SupportUpgradeRarity.Common;
         private const SupportUpgradeRarity Rare = SupportUpgradeRarity.Rare;
@@ -71,7 +71,6 @@ namespace MiningSimulator.Ores
         private const SupportUpgradeRarity Legendary = SupportUpgradeRarity.Legendary;
         public static SupportUpgradeDefinition[] Definitions { get; } =
         {
-            new(SupportUpgradeId.Burn, "Burn", Common, "Each burn tick deals extra magic damage equal to 1% of the enemy’s max HP. Each additional level adds 0.05 percentage points."),
             new(SupportUpgradeId.ProjectileCrit, "Critical Shots", Common, "Projectiles have a 1% chance to deal double damage. Each additional level adds 1 percentage point."),
             new(SupportUpgradeId.ExtraLootBox, "Extra Chest", Common, "After all chests are opened, there is a 5% chance to spawn one more. Each additional level adds 0.025 percentage points."),
             new(SupportUpgradeId.Healing, "Healing", Common, "+1% healing effectiveness per level."),
@@ -88,7 +87,8 @@ namespace MiningSimulator.Ores
             new(SupportUpgradeId.MissingHealth, "Vengeance", Epic, "Each 1% of missing HP adds 1% Attack Damage and attack speed. Each additional level adds 1 percentage point to that multiplier."),
             new(SupportUpgradeId.ShieldBurst, "Shield Burst", Epic, "Shields are 30% stronger. When a shield breaks, it pushes enemies back and deals 10 physical damage. Each additional level adds 1% burst damage."),
             new(SupportUpgradeId.RepeatAbility, "Double Cast", Legendary, "Abilities have a 50% chance to cast again. The repeat cast deals 10% of the original damage, plus 10 damage per additional level."),
-            new(SupportUpgradeId.Ekko, "Ekko", Legendary, "Every 5 seconds, recover 15% of the HP lost during that window plus 10 HP per level, spread over the next 5 seconds.")
+            new(SupportUpgradeId.Ekko, "Ekko", Legendary, "Every 5 seconds, recover 15% of the HP lost during that window plus 10 HP per level, spread over the next 5 seconds."),
+            new(SupportUpgradeId.WeaponOfMaster, "Weapon of Master", Legendary, "+1 to the maximum level of all weapons per rank.")
         };
 
         private static readonly SupportUpgradeDefinition[] definitionsById = IndexDefinitions();

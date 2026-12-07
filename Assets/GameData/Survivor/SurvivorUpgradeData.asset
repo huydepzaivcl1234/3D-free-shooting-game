@@ -20,84 +20,18 @@ MonoBehaviour:
   uncommonColor: {r: 0.45, g: 0.83, b: 0.69, a: 1}
   rareColor: {r: 0.36, g: 0.65, b: 1, a: 1}
   definitions:
+  - id: 91
+    title: Toxic Gas
+    description: Weapon hits deal bonus true damage based on the target's maximum health.
+    amount: 1
+    unit: ''
+    icon: {fileID: 21300000, guid: 49a7de28531d00f409c5e820162fae85, type: 3}
   - id: 90
     title: Money,Money
     description: Gold earned summons orbiting coins.
     amount: 1
     unit:
     icon: {fileID: -113595605, guid: 6939536a84fe71248ba4dd8f4cfc3f44, type: 3}
-  - id: 0
-    title: Attack Damage
-    description: Increase attack damage
-    amount: 1
-    unit: ' damage'
-    icon: {fileID: 21300000, guid: 1baa55a59e5f4d9e8aebd406da599797, type: 3}
-  - id: 1
-    title: Attack Speed
-    description: Increase attacks per second
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: a07295bdc742435da4774b6704fdf846, type: 3}
-  - id: 2
-    title: Quick Reload
-    description: Reduce automatic reload time
-    amount: 10
-    unit: '%'
-    icon: {fileID: 21300000, guid: a5f5fcd96d8b4862895011c8277e0065, type: 3}
-  - id: 3
-    title: Attack Range
-    description: Increase automatic targeting range
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: 1cb168e5987b4e668b0b477497cac81f, type: 3}
-  - id: 4
-    title: Projectile Speed
-    description: Increase homing projectile speed
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: a5f5fcd96d8b4862895011c8277e0065, type: 3}
-  - id: 5
-    title: Armor
-    description: Gain physical armor
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: 525cce04295c4163bd0c90e8496d2a9e, type: 3}
-  - id: 6
-    title: Magic Resistance
-    description: Gain magic resistance
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: bea5366b6b084684a121f7c20699f11f, type: 3}
-  - id: 7
-    title: Movement Speed
-    description: Increase walking and running speed
-    amount: 3
-    unit: '%'
-    icon: {fileID: 21300000, guid: 27a040bdefe147a8b9d148f766405abd, type: 3}
-  - id: 8
-    title: Magazine
-    description: Gain attacks before reloading
-    amount: 1
-    unit:
-    icon: {fileID: 21300000, guid: a5f5fcd96d8b4862895011c8277e0065, type: 3}
-  - id: 9
-    title: Life Steal
-    description: Heal for a percentage of attack damage dealt
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: 15593fcaa5d4412182a183e226758152, type: 3}
-  - id: 10
-    title: Regeneration
-    description: Increase base health restored per regeneration tick
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: 77a8b0a282464bdebd402329dfc4aef2, type: 3}
-  - id: 11
-    title: Vitality
-    description: Increase maximum health
-    amount: 5
-    unit: '%'
-    icon: {fileID: 21300000, guid: 23e7a42f67b04a39a27fb3d89f1afaf1, type: 3}
   - id: 14
     title: Armored Strike
     description: 'Attack hits deal extra physical damage: (5 (+1 per upgrade)) +
@@ -124,12 +58,6 @@ MonoBehaviour:
     amount: 1
     unit: '%'
     icon: {fileID: 21300000, guid: 97395e36892e40629cec89e3f46cb318, type: 3}
-  - id: 18
-    title: Projectile Size
-    description: Increase projectile size and impact area
-    amount: 5
-    unit: '%'
-    icon: {fileID: 0}
   - id: 19
     title: Shield
     description: 'Gain a shield on acquisition, upgrade or respawn: 15% maximum health
@@ -142,13 +70,6 @@ MonoBehaviour:
     title: Airborne
     description: 10 hits within 3s launch an enemy 4 m upward. Landing deals 1% enemy
       maximum health + (5 (+5 per upgrade)) physical damage.
-    amount: 1
-    unit:
-    icon: {fileID: 0}
-  - id: 21
-    title: Aura
-    description: An aura beneath you deals (1 (+1 per upgrade)) magic damage every
-      0.5s to enemies within (3 (+0.5 per upgrade)) m.
     amount: 1
     unit:
     icon: {fileID: 0}
@@ -187,32 +108,11 @@ MonoBehaviour:
     amount: 1
     unit:
     icon: {fileID: 0}
-  - id: 32
-    title: Double Choice
-    description: Receive 2 stat-card choices. Each choice can offer sparkling stat
-      cards.
-    amount: 1
-    unit:
-    icon: {fileID: 0}
   - id: 33
     title: Orb Barrage
     description: Every 5 damage hits summon 5 homing orbs at random enemies within
       7 m, each dealing 1 (+1 per upgrade) physical damage. With one enemy, all orbs
       target it. Orb hits cannot trigger another barrage.
-    amount: 1
-    unit:
-    icon: {fileID: 0}
-  - id: 34
-    title: Triple Choice
-    description: Receive 3 stat-card choices; each can be sparkling. While owned,
-      gain +10 percentage points to stat-card drop chance (does not stack with levels).
-    amount: 1
-    unit:
-    icon: {fileID: 0}
-  - id: 36
-    title: Card Fortune
-    description: Gain 5 (+1 per upgrade) percentage points to both stat-card and
-      ability-card drop chances. Combined drop chance cannot exceed 100%.
     amount: 1
     unit:
     icon: {fileID: 0}
@@ -244,12 +144,6 @@ MonoBehaviour:
     amount: 1
     unit:
     icon: {fileID: 21300000, guid: 9f6220470379419f89b456ec9ae9839b, type: 3}
-  - id: 41
-    title: Card Magnet
-    description: Automatically pull dropped cards toward you.
-    amount: 1
-    unit:
-    icon: {fileID: 21300000, guid: 15593fcaa5d4412182a183e226758152, type: 3}
   - id: 43
     title: Giant Bomb
     description: Lob a giant bomb after dealing damage 100 times.
@@ -293,6 +187,9 @@ MonoBehaviour:
       rarePercent: 3
       uncommonPercent: 17
     legendary:
+    - id: 91
+      weight: 1
+      amountMultiplier: 1
     - id: 89
       weight: 1
       amountMultiplier: 1

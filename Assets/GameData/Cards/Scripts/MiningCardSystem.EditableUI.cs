@@ -134,7 +134,7 @@ namespace MiningSimulator.Ores
         {
             bool fallback = offer.item == SurvivorUpgradeId.Count;
             bool blessing = BlessingData.IsBlessing(offer.item);
-            int cap = blessing ? BlessingData.LevelCap : WeaponData.LevelCap;
+            int cap = blessing ? BlessingData.LevelCap : player.WeaponLevelCap;
             int weaponLevel = fallback ? 0 : player.LoadoutLevel(offer.item);
             UpgradePanelView.Text(slot.name, DraftItemName(offer.item));
             UpgradePanelView.Text(slot.description, OrbDetail(offer));

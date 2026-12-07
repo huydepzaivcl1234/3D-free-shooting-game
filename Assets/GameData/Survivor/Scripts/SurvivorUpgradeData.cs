@@ -89,7 +89,8 @@ namespace GameData.Player.Script
         EndlessStamina = 88,
         Appetite = 89,
         MoneyMoney = 90,
-        Count = 91
+        ToxicGas = 91,
+        Count = 92
     }
     [CreateAssetMenu(menuName="Survivor/Upgrade Cards")]
     public sealed class SurvivorUpgradeData : ScriptableObject
@@ -103,11 +104,13 @@ namespace GameData.Player.Script
             public string unit="%";
             public Sprite icon;
             public bool Ability=>id>=SurvivorUpgradeId.ArmorStrike&&id!=SurvivorUpgradeId.ProjectileSize;
-            public bool Retired=>id is SurvivorUpgradeId.Magazine or SurvivorUpgradeId.ReloadSpeed or SurvivorUpgradeId.Aura or SurvivorUpgradeId.DoubleBasics or SurvivorUpgradeId.TripleBasics or SurvivorUpgradeId.CardFortune or SurvivorUpgradeId.CardMagnet or SurvivorUpgradeId.FlyingSword;
+            public bool Retired => IsRetired(id);
         }
+        internal static bool IsRetired(SurvivorUpgradeId id) => id is SurvivorUpgradeId.Magazine or SurvivorUpgradeId.ReloadSpeed or SurvivorUpgradeId.Aura or SurvivorUpgradeId.DoubleBasics or SurvivorUpgradeId.TripleBasics or SurvivorUpgradeId.CardFortune or SurvivorUpgradeId.CardMagnet or SurvivorUpgradeId.FlyingSword;
         [Serializable] public struct Offer { public SurvivorUpgradeId id; public int rarity; public float amount; public bool shiny; public SurvivorUpgradeId secondStat; public float secondAmount; public SurvivorUpgradeId thirdStat; public float thirdAmount; public SurvivorUpgradeId item; }
         public SurvivorAbilityData abilityData;
-        public string Title(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.MoneyMoney
+        public string Title(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.ToxicGas
+            ? MiningLocalization.TextKey("ABILITY_TOXIC_GAS_TITLE", "Toxic Gas") : id==SurvivorUpgradeId.MoneyMoney
             ? MiningLocalization.TextKey("ABILITY_MONEY_MONEY_TITLE", "Money,Money") : id==SurvivorUpgradeId.EndlessStamina
             ? MiningLocalization.TextKey("ABILITY_STAMINA_TITLE", "Endless Stamina") : id==SurvivorUpgradeId.Appetite
             ? MiningLocalization.TextKey("ABILITY_APPETITE_TITLE", "Appetite") : id==SurvivorUpgradeId.OrbitalRobot
@@ -120,42 +123,28 @@ namespace GameData.Player.Script
         [Min(0)] public float commonWeight=80,uncommonWeight=17,rareWeight=3;
         public Color commonColor=new(.65f,.70f,.66f),uncommonColor=new(.45f,.83f,.69f),rareColor=new(.70f,.60f,.93f);
         public Definition[] definitions={
+            new(){id=SurvivorUpgradeId.ToxicGas,title="Toxic Gas",amount=1,unit=""},
+            new(){id=SurvivorUpgradeId.OrbitalRobot,title="Orbital Robot Summon",amount=1,unit=""},
+            new(){id=SurvivorUpgradeId.EndlessStamina,title="Endless Stamina",amount=1,unit=""},
+            new(){id=SurvivorUpgradeId.Appetite,title="Appetite",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.MoneyMoney,title="Money,Money",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.LegendaryBomb,title="Giant Bomb",description="Lob a giant bomb after dealing damage 100 times.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.MissingHealthArmor,title="Last Stand",description="Gain armor and magic resistance for every 10 missing health",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.CardMagnet,title="Card Magnet",description="Automatically pull nearby dropped cards toward you.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.ChargedCube,title="Arcane Cube",description="Charge a growing cube for 10 seconds, then launch it at the nearest enemy",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.TitanBlessing,title="Titan's Blessing",description="Gain maximum health, body size and physical damage. Flat health increases with each upgrade.",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.PhysicalDamage,title="Attack Damage",description="Increase attack damage",amount=1,unit=" damage"},
-            new(){id=SurvivorUpgradeId.AttackSpeed,title="Attack Speed",description="Increase attacks per second",amount=5},
-            new(){id=SurvivorUpgradeId.ReloadSpeed,title="Quick Reload",description="Reduce automatic reload time",amount=10},
-            new(){id=SurvivorUpgradeId.AttackRange,title="Attack Range",description="Increase automatic targeting range",amount=5},
-            new(){id=SurvivorUpgradeId.ProjectileSpeed,title="Projectile Speed",description="Increase homing projectile speed",amount=5},
-            new(){id=SurvivorUpgradeId.Armor,title="Armor",description="Increase base physical armor",amount=5,unit="%"},
-            new(){id=SurvivorUpgradeId.MagicResistance,title="Magic Resistance",description="Increase base magic resistance",amount=5,unit="%"},
-            new(){id=SurvivorUpgradeId.MoveSpeed,title="Movement Speed",description="Increase walking and running speed",amount=3},
-            new(){id=SurvivorUpgradeId.Magazine,title="Magazine",description="Gain attacks before reloading",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.LifeSteal,title="Life Steal",description="Heal for a percentage of attack damage dealt",amount=5},
-            new(){id=SurvivorUpgradeId.Regeneration,title="Regeneration",description="Increase base health restored per regeneration tick",amount=5,unit="%"},
-            new(){id=SurvivorUpgradeId.MaxHealth,title="Vitality",description="Increase maximum health",amount=5},
             new(){id=SurvivorUpgradeId.ArmorStrike,title="Armored Strike",description="Hits deal an extra 5 + 2% of armor and magic resistance. +1 damage per additional level.",amount=1},
             new(){id=SurvivorUpgradeId.LifeSpring,title="Life Spring",description="Every 5 seconds, heal 1 + 5% maximum health. +5 healing per additional level.",amount=1},
             new(){id=SurvivorUpgradeId.PowerSurge,title="Power Surge",description="Gain 1 attack damage, plus 0.5 per additional level; increase bonus attack damage by 20%.",amount=1},
             new(){id=SurvivorUpgradeId.Burn,title="Ignite",description="Weapon hits burn enemies for 3 seconds.",amount=1},
-            new(){id=SurvivorUpgradeId.ProjectileSize,title="Projectile Size",description="Increase projectile size and impact area",amount=5,unit="%"},
             new(){id=SurvivorUpgradeId.Shield,title="Shield",description="Gain a shield on acquisition, upgrade or respawn: 15% maximum health + 10 per level. Fully recharges 15 seconds after breaking.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.Airborne,title="Airborne",description="10 hits within 3 seconds launch an enemy 4 m high. Landing deals 1% of enemy maximum health + 5 per level.",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.Aura,title="Aura",description="Deal 1 magic damage every 0.5 seconds. Each additional level adds 1 damage and 0.25 m radius.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.Invulnerability,title="Invulnerability",description="Become invulnerable for 1 second every 50 seconds. Each additional level reduces cooldown by 0.25 seconds.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.ReactiveArmor,title="Reactive Armor",description="Each distinct enemy that hits you grants 1 armor and magic resistance. Stacks decay after 2 seconds without taking hits.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.Weaken,title="Weaken",description="Hits reduce enemy damage by 1 per level for 3 seconds. Does not stack or refresh while active.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.EmergencyHeal,title="Emergency Heal",description="At 30% health or less, recover 50% maximum health over 3 seconds. 70-second cooldown; -0.3 seconds per additional level.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.Retaliate,title="Retaliate",description="Every 5 enemy hits, strike the nearest enemy within 6 m for 15% armor + 15% magic resistance + 1 damage per level.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.OrbBarrage,title="Orb Barrage",description="Every 5 damage hits summon 5 homing orbs within 7 m.",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.TripleBasics,title="Triple Choice",description="Receive 3 stat-card choices and increase stat-card drop chance.",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.CardFortune,title="Card Fortune",description="Increase stat-card and ability-card drop chances.",amount=1,unit=""},
             new(){id=SurvivorUpgradeId.TrueBarrage,title="True Barrage",description="Fire extra projectiles dealing true damage.",amount=1,unit=""},
-            new(){id=SurvivorUpgradeId.DoubleBasics,title="Double Choice",description="Immediately receive two stat-card choices, each with a chance to be sparkling.",amount=1,unit=""}
         };
         public Definition Find(SurvivorUpgradeId id)
         {

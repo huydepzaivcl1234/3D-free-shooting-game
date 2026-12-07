@@ -192,10 +192,13 @@ namespace GameData.Player.Script
                     saveBlocked = true;
                     return;
                 }
+                saved.queuedFreeRewards = Mathf.Max(0, saved.queuedFreeRewards);
                 if (saved.pendingSupportReward > 0 &&
                     PlayerSupportUpgrades.Find((SupportUpgradeId)(saved.pendingSupportReward - 1)) == null)
+                {
                     saved.pendingSupportReward = 0;
-                saved.queuedFreeRewards = Mathf.Max(0, saved.queuedFreeRewards);
+                    if (saved.queuedFreeRewards < int.MaxValue) saved.queuedFreeRewards++;
+                }
                 progress = saved;
             }
             catch (ArgumentException)

@@ -13,12 +13,6 @@ MonoBehaviour:
   m_Name: SurvivorAbilityBalance
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.SurvivorAbilityData
   common:
-    cardMagnet:
-      title: Card Magnet
-      radius:
-        baseValue: 2
-        perLevel: 0.25
-      pullSpeed: 8
     armoredStrike:
       title: Armored Strike
       flatDamage:
@@ -55,8 +49,8 @@ MonoBehaviour:
       flatDamage:
         baseValue: 0.25
         perLevel: 1
-      enemyMaxHealthPercent: 1
-      tickInterval: 1
+      enemyMaxHealthPercent: 0.5
+      tickInterval: 0.25
       duration: 3
     orbBarrage:
       title: Orb Barrage
@@ -92,22 +86,6 @@ MonoBehaviour:
       landingDamage:
         baseValue: 1
         perLevel: 2
-    aura:
-      title: Aura
-      visual:
-        prefab: {fileID: 1989504373915734711, guid: 264c70bcffc353549990227373b796b2, type: 3}
-        followBodyBounds: 0
-        worldSpace: 1
-        offset: {x: 0, y: 0.05, z: 0}
-        scale: {x: 1, y: 1, z: 1}
-        referenceRadius: 1.4438
-      tickInterval: 0.5
-      damage:
-        baseValue: 1
-        perLevel: 1
-      radius:
-        baseValue: 1
-        perLevel: 0.5
     invulnerability:
       title: Invulnerability
       cooldown:
@@ -146,19 +124,7 @@ MonoBehaviour:
       flatDamage:
         baseValue: 1
         perLevel: 1
-    doubleChoice:
-      title: Double Choice
-      choices: 2
   epic:
-    tripleChoice:
-      title: Triple Choice
-      choices: 3
-      basicDropBonus: 15
-    cardFortune:
-      title: Card Fortune
-      dropBonus:
-        baseValue: 5
-        perLevel: 1
     trueBarrage:
       title: True Barrage
       projectileCount:
@@ -235,6 +201,12 @@ MonoBehaviour:
       explosionVolume: 1
       shakeDistance: 0.12
       shakeSeconds: 0.28
+  toxicGas:
+    title: Toxic Gas
+    enemyMaxHealthPercent: 1
+    flatDamage:
+      baseValue: 1
+      perLevel: 1
   regenerationVisual:
     prefab: {fileID: 7986504087968017091, guid: 12a56ee4630040c4eb17ae9707ed4cef, type: 3}
     scale: 0.45

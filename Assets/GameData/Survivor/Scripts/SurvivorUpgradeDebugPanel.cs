@@ -321,8 +321,8 @@ namespace GameData.Player.Script
 
         private void MaxUpgrade(Entry entry) => ApplyLevel(entry, LevelCap(entry));
 
-        private static int LevelCap(Entry entry) => entry.IsSupport
-            ? PlayerSupportUpgrades.LevelCap : PlayerStats.DebugUpgradeLevelCap(entry.SurvivorId);
+        private int LevelCap(Entry entry) => entry.IsSupport
+            ? PlayerSupportUpgrades.LevelCap : stats.DebugUpgradeLevelCap(entry.SurvivorId);
 
         private void ApplyLevel(Entry entry, int level)
         {

@@ -265,6 +265,12 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 Died?.Invoke();
                 AnyDied?.Invoke(this,source);
             }
+            else if (weaponHit && health > 0f && dealt > 0f)
+            {
+                float poison = CombatDamage.ToxicGasDamage(attackerStats, MaxHealth);
+                if (poison > 0f)
+                    DealDamageWithTrueBonus(poison, CombatDamageType.True, source, 0f, periodic: true, abilityProc: true);
+            }
             return dealt;
         }
 
@@ -508,8 +514,6 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             bool previous=IsBurnDamage;IsBurnDamage=true;
             try
             {
-                var support = IsMonster ? PlayerSupportUpgrades.For(burnSource ? burnSource.transform : null) : null;
-                if (support) amount += MaxHealth * support.Scaled(SupportUpgradeId.Burn, 1f, .05f) * .01f;
                 DealPeriodicDamage(amount, CombatDamageType.Magic, burnSource);
             }
             finally{IsBurnDamage=previous;}

@@ -14,7 +14,6 @@ namespace MiningSimulator.Ores
         public PlayerSupportUpgrades Support { get; private set; }
         public float OvertimeMultiplier => Support ? Support.OvertimeMultiplier : 1f;
         public SurvivorAbilityData AbilityData=>coreData&&coreData.abilities?coreData.abilities:SurvivorAbilityData.Fallback;
-        public float CardAttractionRadius=>UpgradeLevel(SurvivorUpgradeId.CardMagnet)>0?Mathf.Max(0,AbilityData.common.cardMagnet.radius.At(UpgradeLevel(SurvivorUpgradeId.CardMagnet))):0;
         private int[] upgradeLevels=new int[(int)SurvivorUpgradeId.Count];
         private float[] upgradeTotals=new float[(int)SurvivorUpgradeId.Count];
         private float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
@@ -73,15 +72,17 @@ namespace MiningSimulator.Ores
         internal int LoadoutLevel(SurvivorUpgradeId id) =>
             id == SurvivorUpgradeId.OrbRank ? EnergyOrbLevel : UpgradeLevel(id);
 
+        public int WeaponLevelCap => WeaponData.LevelCap + (Support ? Support.Level(SupportUpgradeId.WeaponOfMaster) : 0);
+
         internal bool CanDraftLoadout(SurvivorUpgradeId id)
         {
             if (OrbBanned(id)) return false;
-            if (id == SurvivorUpgradeId.OrbRank) return coreData.energyOrb && EnergyOrbLevel < WeaponData.LevelCap;
-            if (id == SurvivorUpgradeId.AuraRank) return coreData.aura && AuraLevel < WeaponData.LevelCap &&
+            if (id == SurvivorUpgradeId.OrbRank) return coreData.energyOrb && EnergyOrbLevel < WeaponLevelCap;
+            if (id == SurvivorUpgradeId.AuraRank) return coreData.aura && AuraLevel < WeaponLevelCap &&
                 (AuraLevel > 0 || WeaponCount < WeaponSlotLimit);
-            if (id == SurvivorUpgradeId.RapierRank) return coreData.magicRapier && RapierLevel < WeaponData.LevelCap &&
+            if (id == SurvivorUpgradeId.RapierRank) return coreData.magicRapier && RapierLevel < WeaponLevelCap &&
                 (RapierLevel > 0 || WeaponCount < WeaponSlotLimit);
-            if (id == SurvivorUpgradeId.RocketRank) return coreData.rocket && RocketLevel < WeaponData.LevelCap &&
+            if (id == SurvivorUpgradeId.RocketRank) return coreData.rocket && RocketLevel < WeaponLevelCap &&
                 (RocketLevel > 0 || WeaponCount < WeaponSlotLimit);
             int level = UpgradeLevel(id);
             return BlessingData.IsBlessing(id) && level < BlessingData.LevelCap &&
@@ -157,15 +158,15 @@ namespace MiningSimulator.Ores
         public bool ApplySurvivorUpgrade(SurvivorUpgradeId id,float amount)
         {
             EnsureUpgradeCapacity();
-            if(saveBlocked||id==SurvivorUpgradeId.FlyingSword||(uint)id>=(uint)SurvivorUpgradeId.Count||UpgradeLevel(id)>=SurvivorUpgradeData.MaxLevel(id)||amount<=0||float.IsNaN(amount)||float.IsInfinity(amount))return false;
+            if(saveBlocked||SurvivorUpgradeData.IsRetired(id)||(uint)id>=(uint)SurvivorUpgradeId.Count||UpgradeLevel(id)>=SurvivorUpgradeData.MaxLevel(id)||amount<=0||float.IsNaN(amount)||float.IsInfinity(amount))return false;
             float total=UpgradeBonus(id)+amount;if(float.IsInfinity(total))return false;
             upgradeLevels[(int)id]++;upgradeTotals[(int)id]=total;dirty=true;ApplyBodySize();SaveProgress();return true;
         }
-        internal static int DebugUpgradeLevelCap(SurvivorUpgradeId id) => id switch
+        internal int DebugUpgradeLevelCap(SurvivorUpgradeId id) => id switch
         {
-            SurvivorUpgradeId.OrbRank => WeaponData.LevelCap - 1,
+            SurvivorUpgradeId.OrbRank => WeaponLevelCap - 1,
             SurvivorUpgradeId.AuraRank or SurvivorUpgradeId.RapierRank or SurvivorUpgradeId.RocketRank
-                => WeaponData.LevelCap,
+                => WeaponLevelCap,
             _ => SurvivorUpgradeData.MaxLevel(id)
         };
 
@@ -174,7 +175,7 @@ namespace MiningSimulator.Ores
             EnsureUpgradeCapacity();
             int current = UpgradeLevel(id);
             if (!Application.isPlaying || saveBlocked || (uint)id >= (uint)SurvivorUpgradeId.Count ||
-                targetLevel < current || targetLevel > DebugUpgradeLevelCap(id) || amountPerLevel <= 0f ||
+                SurvivorUpgradeData.IsRetired(id) || targetLevel < current || targetLevel > DebugUpgradeLevelCap(id) || amountPerLevel <= 0f ||
                 float.IsNaN(amountPerLevel) || float.IsInfinity(amountPerLevel)) return false;
             if (targetLevel == current) return true;
 
@@ -427,7 +428,7 @@ namespace MiningSimulator.Ores
                 orbBanishesUsed = Mathf.Max(0, saved.orbBanishesUsed);
                 for(int i=0;i<upgradeLevels.Length;i++)
                 {
-                    upgradeLevels[i]=saved.upgradeLevels!=null&&i<saved.upgradeLevels.Length?Mathf.Clamp(saved.upgradeLevels[i],0,SurvivorUpgradeData.LevelCap):0;
+                    upgradeLevels[i]=saved.upgradeLevels!=null&&i<saved.upgradeLevels.Length?Mathf.Clamp(saved.upgradeLevels[i],0,DebugUpgradeLevelCap((SurvivorUpgradeId)i)):0;
                     upgradeTotals[i]=saved.upgradeTotals!=null&&i<saved.upgradeTotals.Length?SafeBonus(saved.upgradeTotals[i]):0;
                 }
                 // Clear the retired card slots without shifting any saved upgrade IDs.
@@ -436,8 +437,6 @@ namespace MiningSimulator.Ores
                     upgradeLevels[removed] = 0;
                     upgradeTotals[removed] = 0f;
                 }
-                upgradeLevels[(int)SurvivorUpgradeId.FlyingSword] = 0;
-                upgradeTotals[(int)SurvivorUpgradeId.FlyingSword] = 0f;
                 // Older saves granted Chaos bonuses at XP gain, before pending drafts were spent.
                 legacyChaosDrafts = saved.version < 9 && UpgradeLevel(SurvivorUpgradeId.BlessChaos) > 0
                     ? orbDrafts : Mathf.Clamp(saved.legacyChaosDrafts, 0, orbDrafts);
@@ -446,6 +445,12 @@ namespace MiningSimulator.Ores
                     for (int i = 0; i < Mathf.Min(chaosTotals.Length, saved.chaosTotals.Length); i++)
                         chaosTotals[i] = SafeBonus(saved.chaosTotals[i]);
                 RestoreLoadout(saved.blessingSlots);
+                for (int i = 0; i < upgradeLevels.Length; i++)
+                {
+                    if (!SurvivorUpgradeData.IsRetired((SurvivorUpgradeId)i)) continue;
+                    upgradeLevels[i] = 0;
+                    upgradeTotals[i] = 0f;
+                }
                 legacyPhysicalPercent=SafeBonus(saved.legacyPhysicalPercent);legacyArmorFlat=SafeBonus(saved.legacyArmorFlat);legacyMagicFlat=SafeBonus(saved.legacyMagicFlat);legacyRegenFlat=SafeBonus(saved.legacyRegenFlat);
                 // Migrate the units used by the original stat cards in older saves.
                 if(saved.version<8){legacyPhysicalPercent=upgradeTotals[(int)SurvivorUpgradeId.PhysicalDamage];legacyArmorFlat=upgradeTotals[(int)SurvivorUpgradeId.Armor];legacyMagicFlat=upgradeTotals[(int)SurvivorUpgradeId.MagicResistance];legacyRegenFlat=upgradeTotals[(int)SurvivorUpgradeId.Regeneration];foreach(var id in new[]{SurvivorUpgradeId.PhysicalDamage,SurvivorUpgradeId.Armor,SurvivorUpgradeId.MagicResistance,SurvivorUpgradeId.Regeneration})upgradeTotals[(int)id]=0;}

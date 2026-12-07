@@ -34,12 +34,10 @@ namespace GameData.Player.Script
         {
             get
             {
-                float radius = stats && stats.CoreData && stats.CoreData.aura
-                    ? (stats.CoreData.aura.radius + stats.UpgradeBonus(SurvivorUpgradeId.AuraSize)) * stats.WeaponSizeMultiplier
-                    : Mathf.Max(0, Settings.uncommon.aura.radius.At(Level(SurvivorUpgradeId.Aura)));
-                if (!combat) return radius;
-                return stats && stats.CoreData && stats.CoreData.aura
-                    ? radius * combat.AttackRangeMultiplier : combat.WeaponReach(radius);
+                var weapon = stats && stats.CoreData ? stats.CoreData.aura : null;
+                if (!weapon) return 0f;
+                float radius = (weapon.radius + stats.UpgradeBonus(SurvivorUpgradeId.AuraSize)) * stats.WeaponSizeMultiplier;
+                return combat ? radius * combat.AttackRangeMultiplier : radius;
             }
         }
         private int Level(SurvivorUpgradeId id)=>stats?stats.UpgradeLevel(id):0;
@@ -120,31 +118,31 @@ namespace GameData.Player.Script
         private void TickAura(float dt)
         {
             var weapon = stats && stats.CoreData ? stats.CoreData.aura : null;
-            int level = weapon ? stats.AuraLevel : Level(SurvivorUpgradeId.Aura);
-            var visual = weapon ? weapon.visual : Settings.uncommon.aura.visual;
+            if (!weapon) return;
+            int level = stats.AuraLevel;
+            var visual = weapon.visual;
             float radius = AuraRadius;
             if (level > 0)
             {
-                float interval = Mathf.Max(.01f, weapon ? weapon.tickSeconds /
-                    (1f + stats.UpgradeBonus(SurvivorUpgradeId.BlessAttackSpeed) * .01f) : Settings.uncommon.aura.tickInterval);
+                float interval = Mathf.Max(.01f, weapon.tickSeconds /
+                    (1f + stats.UpgradeBonus(SurvivorUpgradeId.BlessAttackSpeed) * .01f));
                 auraTimer += dt;
                 if (auraTimer >= interval)
                 {
                     auraTimer -= interval;
-                    float damage = weapon ? weapon.damage + stats.UpgradeBonus(SurvivorUpgradeId.AuraDamage)
-                        : Settings.uncommon.aura.damage.At(level);
-                    var damageType = weapon ? weapon.damageType : CombatDamageType.Magic;
+                    float damage = weapon.damage + stats.UpgradeBonus(SurvivorUpgradeId.AuraDamage);
+                    var damageType = weapon.damageType;
                     var point = transform.position;
-                    if (weapon) ForestPots.Active?.Strike(point, point, radius);
+                    ForestPots.Active?.Strike(point, point, radius);
                     Targets(scratch, point, radius, true);
                     foreach (var target in scratch)
-                        if (target && target.IsTargetable) target.DealPeriodicDamage(damage, damageType, gameObject, weaponHit: weapon);
+                        if (target && target.IsTargetable) target.DealPeriodicDamage(damage, damageType, gameObject, weaponHit: true);
                     var native = NativeHordeRuntime.ActiveRun;
                     if (native) native.DamageArea(point, radius, damage, damageType, gameObject,
-                        planar: true, rollCrit: true, weaponHit: weapon);
+                        planar: true, rollCrit: true, weaponHit: true);
                 }
             }
-            bool showPrefab = level > 0 && (!weapon || auraRing == null) && visual != null;
+            bool showPrefab = level > 0 && auraRing == null && visual != null;
             SurvivorLoopVfx.Set(ref auraEffect, visual, transform, showPrefab,
                 visual != null ? radius / Mathf.Max(.01f, visual.referenceRadius) : 1f);
         }

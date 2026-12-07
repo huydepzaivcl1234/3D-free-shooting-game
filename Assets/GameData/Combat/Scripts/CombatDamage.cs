@@ -17,6 +17,14 @@ namespace MiningSimulator.Ores
             return damage > 0f;
         }
 
+        internal static float ToxicGasDamage(PlayerStats attacker, float targetMaxHealth)
+        {
+            int level = attacker ? attacker.UpgradeLevel(SurvivorUpgradeId.ToxicGas) : 0;
+            if (level <= 0) return 0f;
+            var poison = attacker.AbilityData.toxicGas;
+            return poison.flatDamage.At(level) + targetMaxHealth * poison.enemyMaxHealthPercent * .01f;
+        }
+
         internal static PlayerStats AttackerStats(GameObject source) =>
             !source ? null : source.TryGetComponent<PlayerStats>(out var stats) ? stats :
                 source.transform.parent ? source.GetComponentInParent<PlayerStats>() : null;
