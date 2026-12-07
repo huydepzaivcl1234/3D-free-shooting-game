@@ -6,14 +6,14 @@ namespace GameData.Player.Script
 {
     public sealed partial class SurvivorAutoCombat
     {
-        [Serializable] public sealed class SavedBolt {public string target;public Vector3 position,scale;public Quaternion rotation;public float damage,remaining;public int critTier;public bool secondary,canBounce,abilityProc,giant;public CombatDamageType type;public ProjectileElement element;}
-        public List<SavedBolt> CaptureBolts(){var list=new List<SavedBolt>();foreach(var b in bolts)if(b!=null&&b.target&&b.target.PoolLease==b.targetLease)list.Add(new(){target=RunStateFields.Id(b.target),position=b.transform.position,rotation=b.transform.rotation,scale=b.transform.localScale,damage=b.damage,remaining=b.remaining,critTier=b.critTier,secondary=b.secondary,canBounce=b.canBounce,abilityProc=b.abilityProc,giant=b.giant,type=b.type,element=b.element});return list;}
+        [Serializable] public sealed class SavedBolt {public string target;public Vector3 position,scale;public Quaternion rotation;public float damage,remaining;public int critTier;public bool secondary,canBounce,abilityProc,giant;public CombatDamageType type;}
+        public List<SavedBolt> CaptureBolts(){var list=new List<SavedBolt>();foreach(var b in bolts)if(b!=null&&b.target&&b.target.PoolLease==b.targetLease)list.Add(new(){target=RunStateFields.Id(b.target),position=b.transform.position,rotation=b.transform.rotation,scale=b.transform.localScale,damage=b.damage,remaining=b.remaining,critTier=b.critTier,secondary=b.secondary,canBounce=b.canBounce,abilityProc=b.abilityProc,giant=b.giant,type=b.type});return list;}
         public void RestoreBolts(List<SavedBolt> saved,Dictionary<string,CharacterHealth> actors){
             ClearBolts();if(saved==null)return;
             foreach(var s in saved){if(string.IsNullOrEmpty(s.target)||!actors.TryGetValue(s.target,out var target))continue;
                 // Rent through the normal factory; do not play launch sounds or apply damage during load.
                 int before=bolts.Count;
-                LaunchBolt(target,s.damage,s.secondary,s.type,s.canBounce,s.position,s.abilityProc,s.element,s.giant,s.critTier);
+                LaunchBolt(target,s.damage,s.secondary,s.type,s.canBounce,s.position,s.abilityProc,s.giant,s.critTier);
                 var b=bolts.Count>before?bolts[bolts.Count-1]:null;
                 if(b!=null){b.remaining=s.remaining;b.transform.SetPositionAndRotation(s.position,s.rotation);b.transform.localScale=s.scale;}
             }
@@ -23,13 +23,14 @@ namespace GameData.Player.Script
     {
         [Serializable] public sealed class SavedCube {public string target;public Vector3 position,scale,destination;public Quaternion rotation;public float remaining,damage,radius;public int repeatLevel;public CombatDamageType type;}
         [Serializable] public sealed class TimedAttacker {public string id;public float age;}
-        [Serializable] public sealed class SavedAbilityVisuals {public bool charging;public int bombRepeatLevel;public Quaternion chargeRotation;public List<SavedCube> shots=new();public List<TimedAttacker> attackers=new();}
+        [Serializable] public sealed class SavedAbilityVisuals {public bool charging;public float moneyCredit;public int bombRepeatLevel;public Quaternion chargeRotation;public List<SavedCube> shots=new();public List<TimedAttacker> attackers=new();}
         public SavedAbilityVisuals CaptureRuntimeVisuals(){
-            var s=new SavedAbilityVisuals{charging=chargingCube&&chargingCube.activeSelf,bombRepeatLevel=bombRepeatLevel,chargeRotation=chargingCube?chargingCube.transform.rotation:Quaternion.identity};
+            var s=new SavedAbilityVisuals{moneyCredit=moneyCredit,charging=chargingCube&&chargingCube.activeSelf,bombRepeatLevel=bombRepeatLevel,chargeRotation=chargingCube?chargingCube.transform.rotation:Quaternion.identity};
             foreach(var shot in cubeShots)if(shot.active&&shot.visual)s.shots.Add(new(){target=shot.target&&shot.target.PoolLease==shot.targetLease?RunStateFields.Id(shot.target):null,position=shot.visual.transform.position,rotation=shot.visual.transform.rotation,scale=shot.visual.transform.localScale,destination=shot.destination,remaining=shot.remaining,damage=shot.damage,radius=shot.radius,repeatLevel=shot.repeatLevel,type=shot.type});
             foreach(var a in attackers)s.attackers.Add(new(){id=RunStateFields.Id(a.Key),age=Time.time-a.Value});return s;
         }
         public void RestoreRuntimeVisuals(SavedAbilityVisuals s,Dictionary<string,CharacterHealth> actors){
+            moneyCredit = CombatDamage.NonNegative(s?.moneyCredit ?? 0f);
             bombRepeatLevel = Mathf.Clamp(s?.bombRepeatLevel ?? 0, 0, PlayerSupportUpgrades.LevelCap);
             RestoreBombVisuals();
             if(s==null)return;attackers.Clear();foreach(var a in s.attackers)if(a.id!=null&&actors.TryGetValue(a.id,out var h))attackers[h]=Time.time-a.age;

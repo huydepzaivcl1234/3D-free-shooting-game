@@ -86,11 +86,13 @@ namespace MiningSimulator.Ores
                                 var stats = tuning[speciesIds[i]];
                                 float combined = radius + stats.radius * scales[i];
                                 if (point.y >= ceiling || point.y + stats.height * scales[i] <= root.y ||
-                                    damages[i] <= 0f || math.any(math.abs(root.xz - point.xz) > combined)) continue;
+                                    math.any(math.abs(root.xz - point.xz) > combined)) continue;
                                 float distance = math.distancesq(root.xz, point.xz);
                                 if (distance >= best || distance > combined * combined) continue;
+                                float damage = AttackDamage(i);
+                                if (damage <= 0f) continue;
                                 best = distance;
-                                amount = damages[i];
+                                amount = damage;
                                 type = species[speciesIds[i]].rewards.attackDamageType;
                             } while (cells.TryGetNextValue(out i, ref iterator));
             }

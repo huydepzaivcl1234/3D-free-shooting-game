@@ -343,7 +343,6 @@ namespace MiningSimulator.Ores
             else questEncounter.completedQuestIds.Add(quest.objective);
             if (hard) questEncounter.hard = null;
             else questEncounter.easy = null;
-            TryAwardBonusReward(launch, position, -side);
             questDialogue?.ShowCompletion(QuestStatus(quest));
             return true;
         }
@@ -359,18 +358,6 @@ namespace MiningSimulator.Ores
                     return ground.point;
             }
             return position;
-        }
-
-        private void TryAwardBonusReward(Vector3 launch, Vector3 position, Vector3 side)
-        {
-            var support = PlayerSupportUpgrades.For(player);
-            int level = support?.Level(SupportUpgradeId.QuestReward) ?? 0;
-            if (level <= 0 || UnityEngine.Random.value >= (.05f + .0025f * (level - 1))) return;
-
-            if (UnityEngine.Random.value < .5f && support.TryGrantRandom(out _)) return;
-            if (!questCards.CanOfferAbilities ||
-                !questCards.TryDropQuestReward(true, launch + side * .25f, QuestRewardLanding(position, side)))
-                support.TryGrantRandom(out _);
         }
 
         private void AddQuestProgress(QuestGoal goal, float amount, MonsterRewardData species = null)

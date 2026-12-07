@@ -23,6 +23,7 @@ namespace MiningSimulator.Ores
         public GameEconomyData GameData => gameData;
         internal bool GoldFromQuestsOnly => gameData && gameData.GoldFromQuestsOnly;
         public event Action<float> MoneyChanged;
+        internal event Action<float> MoneyEarned;
         public event Action<float> MoneySpent;
         public event Action<float> GemsChanged;
         public event Action<float> GemsSpent;
@@ -54,8 +55,10 @@ namespace MiningSimulator.Ores
                 return;
             }
 
+            float previous = currentMoney;
             currentMoney = Mathf.Min(float.MaxValue, currentMoney + amount);
             MoneyChanged?.Invoke(currentMoney);
+            if (currentMoney > previous) MoneyEarned?.Invoke(currentMoney - previous);
         }
 
         public bool TrySpend(float amount)

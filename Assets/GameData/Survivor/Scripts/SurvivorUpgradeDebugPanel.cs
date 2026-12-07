@@ -91,9 +91,12 @@ namespace GameData.Player.Script
                 TextAlignmentOptions.MidlineLeft);
             MakeButton(MakeRect(panel, "Close", Vector2.one, Vector2.one, Vector2.one,
                 new Vector2(-12f, -10f), new Vector2(72f, 38f)), "Close", 16f, MaxColor, ClosePanel);
+            MakeButton(MakeRect(panel, "Spawn Final Boss", Vector2.up, Vector2.up, Vector2.up,
+                new Vector2(18f, -76f), new Vector2(250f, 34f)),
+                MiningLocalization.Text("Spawn Final Boss", "Gọi Boss Cuối"), 17f, MaxColor, SpawnFinalBoss);
 
             var scrollRoot = MakeRect(panel, "Upgrade Scroll View", Vector2.up, Vector2.up, Vector2.up,
-                new Vector2(12f, -80f), new Vector2(PanelWidth - 24f, PanelHeight - 124f));
+                new Vector2(12f, -120f), new Vector2(PanelWidth - 24f, PanelHeight - 164f));
             scroll = scrollRoot.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
@@ -131,24 +134,82 @@ namespace GameData.Player.Script
             EnsureEventSystem();
         }
 
+        private void SpawnFinalBoss()
+        {
+            if (!panelOpen || !stats) return;
+            if (MonsterSpawnZone.DebugSpawnFinalBoss(stats))
+                ClosePanel();
+            else
+                status.text = MiningLocalization.Text("Final boss is unavailable or has already spawned.",
+                    "Boss cuối chưa sẵn sàng hoặc đã xuất hiện.");
+        }
+
         private void BuildEntries()
         {
-            AddSection("SURVIVOR UPGRADES");
-            foreach (SurvivorUpgradeId id in Enum.GetValues(typeof(SurvivorUpgradeId)))
+            AddSection("ABILITIES");
+            var listed = new HashSet<SurvivorUpgradeId>();
+            if (upgradeData && upgradeData.abilityCards != null)
             {
-                if (id == SurvivorUpgradeId.Count) continue;
-                var definition = upgradeData ? upgradeData.Find(id) : null;
-                if (definition != null && definition.Retired) continue;
-                if (definition == null && (id == SurvivorUpgradeId.Magazine || id == SurvivorUpgradeId.ReloadSpeed)) continue;
-                string name = definition != null && upgradeData ? upgradeData.Title(id) : FormatName(id.ToString());
-                if (string.IsNullOrWhiteSpace(name)) name = FormatName(id.ToString());
-                float amount = definition != null && !definition.Ability ? Mathf.Max(.01f, definition.amount) : 1f;
-                AddEntry(name, false, id, default, amount);
+                for (int rarity = 4; rarity >= 0; rarity--)
+                {
+                    var pool = upgradeData.abilityCards.Entries(rarity);
+                    if (pool == null) continue;
+                    foreach (var card in pool)
+                    {
+                        if (upgradeData.IsAvailableAbilityCard(card) && listed.Add(card.id))
+                            AddRunEntry(card.id, upgradeData.Title(card.id), 1f);
+                    }
+                }
+            }
+
+            var data = stats.CoreData;
+            if (data)
+            {
+                AddSection("WEAPONS");
+                if (data.energyOrb)
+                {
+                    AddRunEntry(SurvivorUpgradeId.OrbRank, EnergyOrbWeaponData.Name, 1f);
+                    for (var id = SurvivorUpgradeId.OrbDamage; id < SurvivorUpgradeId.OrbRank; id++)
+                        AddRunEntry(id, FormatName(id.ToString()), data.energyOrb.Gain(id, 0));
+                }
+                if (data.aura)
+                {
+                    AddRunEntry(SurvivorUpgradeId.AuraRank, "Aura", 1f);
+                    AddRunEntry(SurvivorUpgradeId.AuraDamage, "Aura Damage", data.aura.damagePerUpgrade);
+                    AddRunEntry(SurvivorUpgradeId.AuraSize, "Aura Size", data.aura.sizePerUpgrade);
+                }
+                if (data.magicRapier)
+                {
+                    AddRunEntry(SurvivorUpgradeId.RapierRank, MagicRapierWeaponData.DisplayName, 1f);
+                    for (var id = SurvivorUpgradeId.RapierDamage; id <= SurvivorUpgradeId.RapierAttackSpeed; id++)
+                        AddRunEntry(id, FormatName(id.ToString()), data.magicRapier.Gain(id, 0));
+                }
+                if (data.rocket)
+                {
+                    AddRunEntry(SurvivorUpgradeId.RocketRank, RocketWeaponData.DisplayName, 1f);
+                    for (var id = SurvivorUpgradeId.RocketDamage; id <= SurvivorUpgradeId.RocketCritDamage; id++)
+                        AddRunEntry(id, FormatName(id.ToString()), data.rocket.Gain(id, 0));
+                }
+                if (data.blessings != null)
+                {
+                    AddSection("BLESSINGS");
+                    foreach (var blessing in data.blessings)
+                        if (blessing && BlessingData.IsBlessing(blessing.stat) && listed.Add(blessing.stat))
+                            AddRunEntry(blessing.stat, blessing.DisplayName,
+                                blessing.stat == SurvivorUpgradeId.BlessChaos ? 1f : blessing.amount);
+                }
             }
 
             AddSection("SUPPORT UPGRADES");
             foreach (var definition in PlayerSupportUpgrades.Definitions)
                 AddEntry(definition.Name, true, default, definition.Id, 1f);
+        }
+
+        private void AddRunEntry(SurvivorUpgradeId id, string label, float amount)
+        {
+            if (float.IsFinite(amount) && amount > 0f)
+                AddEntry(string.IsNullOrWhiteSpace(label) ? FormatName(id.ToString()) : label,
+                    false, id, default, amount);
         }
 
         private void AddSection(string title)
@@ -258,8 +319,10 @@ namespace GameData.Player.Script
 
         private void GrantOne(Entry entry) => ApplyLevel(entry, CurrentLevel(entry) + 1);
 
-        private void MaxUpgrade(Entry entry) => ApplyLevel(entry, entry.IsSupport
-            ? PlayerSupportUpgrades.LevelCap : SurvivorUpgradeData.LevelCap);
+        private void MaxUpgrade(Entry entry) => ApplyLevel(entry, LevelCap(entry));
+
+        private static int LevelCap(Entry entry) => entry.IsSupport
+            ? PlayerSupportUpgrades.LevelCap : PlayerStats.DebugUpgradeLevelCap(entry.SurvivorId);
 
         private void ApplyLevel(Entry entry, int level)
         {
@@ -281,8 +344,9 @@ namespace GameData.Player.Script
             foreach (var entry in entries)
             {
                 int level = CurrentLevel(entry);
-                entry.Level.text = $"Lv {level}";
-                bool available = level < (entry.IsSupport ? PlayerSupportUpgrades.LevelCap : SurvivorUpgradeData.LevelCap);
+                int displayLevel = !entry.IsSupport && entry.SurvivorId == SurvivorUpgradeId.OrbRank ? level + 1 : level;
+                entry.Level.text = $"Lv {displayLevel}";
+                bool available = level < LevelCap(entry);
                 entry.Grant.interactable = available;
                 entry.Max.interactable = available;
             }

@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections.Generic;
+using GameData.Player.Script;
 
 namespace MiningSimulator.Ores
 {
@@ -608,6 +609,12 @@ namespace MiningSimulator.Ores
             if (RuneStation.PlayerUsesRuneTime) return;
             if (health.Health <= 0f || IsDespawning) return;
             if (health.CombatStunned) { if (animator) animator.speed = 0f; return; }
+            var robot = OrbitalRobotSummon.Active;
+            if (!IsSupportAlly && zone && zone.PlayerHuntMode && robot && robot.DrawsAggro(transform.position))
+            {
+                PursueRobot(robot);
+                return;
+            }
             if (IsOvertimeGhost)
             {
                 TickGhostFlight(Time.deltaTime);
@@ -766,7 +773,29 @@ namespace MiningSimulator.Ores
             }
         }
 
-        private void MoveMotor(Vector3 movement)
+        private void PursueRobot(OrbitalRobotSummon robot)
+        {
+            if (Time.deltaTime <= 0f || !motor || !motor.enabled) return;
+            Vector3 targetPosition = robot.Position;
+            Vector3 offset = Vector3.ProjectOnPlane(targetPosition - transform.position, Vector3.up);
+            float distance = offset.magnitude;
+            float reach = motor.radius * HitScale + robot.HurtRadius;
+            if (distance > .05f)
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(offset),
+                    chaseTurnSpeed * Time.deltaTime);
+            float speed = Mathf.Clamp((distance - reach * .85f) / Time.deltaTime, 0f, moveSpeed);
+            Vector3 movement = terrainMotor?.IsKnockedBack == true ? Vector3.zero : offset.normalized * speed;
+            if (animator)
+            {
+                animator.speed = baseAnimatorSpeed;
+                Play(movement.sqrMagnitude > .001f ? "Walk" : "Idle");
+            }
+            if (distance <= reach && Mathf.Abs(targetPosition.y - transform.position.y) <= 2f)
+                ApplyHitHealing(robot.ReceiveEnemyHit(scaledDamage, rewards ? rewards.attackDamageType : CombatDamageType.Physical));
+            MoveMotor(movement, targetPosition);
+        }
+
+        private void MoveMotor(Vector3 movement, Vector3? pursuitGoal = null)
         {
                 float pursuitSpeed = movement.magnitude;
                 var performance=GameplayPerformanceData.Current;
@@ -781,7 +810,7 @@ namespace MiningSimulator.Ores
                     }
                     movement=Vector3.ClampMagnitude(movement+crowdOffset,movement.magnitude);
                 }
-                Vector3? goal = target && target.IsTargetable && playerDetected ? target.transform.position : null;
+                Vector3? goal = pursuitGoal ?? (target && target.IsTargetable && playerDetected ? target.transform.position : null);
                 if (TerrainMotor.TryMove(movement, Time.deltaTime, goal,
                     crowd && movement.sqrMagnitude > .0001f ? crowdSupport : 0f, pursuitSpeed)) return;
                 verticalSpeed = motor.isGrounded ? -2f : verticalSpeed + Physics.gravity.y * Time.deltaTime;

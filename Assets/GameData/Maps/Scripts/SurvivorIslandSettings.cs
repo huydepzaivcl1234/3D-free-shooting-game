@@ -10,6 +10,9 @@ namespace MiningSimulator.Ores
         public sealed class Layout
         {
             [Header("Footprint and terraces")]
+            [HideInInspector] public bool flatGround; // Read checkpoints made with the old flat layout.
+            [Tooltip("Keep terrace surfaces from dipping below their base height.")]
+            public bool fillSurfaceDips;
             [Tooltip("Length of each side of the island, in metres.")]
             [Range(80f, 480f)] public float worldSize = 320f;
             [Range(4, 32)] public int tilesPerSide = 20;

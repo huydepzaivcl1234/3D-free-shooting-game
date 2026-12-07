@@ -12,12 +12,15 @@ namespace MiningSimulator.Ores
         private static readonly ProfilerMarker SpawnMarker = new("Horde.DamagePopup.Spawn");
         private static readonly ProfilerMarker AnimateMarker = new("Horde.DamagePopup.Animate");
         private static readonly Vector2 ParkedPosition = new(-99999f, -99999f);
-        private static readonly Color32[] Colors =
+        private static readonly Color32[] PhysicalColors =
         {
-            new(247, 247, 247, 255), new(255, 190, 26, 255), new(255, 85, 20, 255),
-            new(56, 189, 248, 255), new(192, 132, 252, 255), new(244, 63, 94, 255),
-            Color.white
+            new(255, 149, 77, 255), new(255, 190, 26, 255), new(255, 85, 20, 255)
         };
+        private static readonly Color32[] MagicColors =
+        {
+            new(56, 189, 248, 255), new(192, 132, 252, 255), new(215, 111, 255, 255)
+        };
+        private static readonly Color32 PlayerHitColor = new(255, 55, 85, 255);
         private static readonly Color32 DodgeColor = new(112, 233, 255, 255);
         private static readonly float[] Peaks = { 1f, 1.15f, 1.35f, 1.35f, 1.2f };
 
@@ -169,22 +172,27 @@ namespace MiningSimulator.Ores
             entry.age = 0f;
             entry.style = style;
             entry.active = true;
-            int tier = Mathf.Min(style, 2);
             var targetOutline = type == CombatDamageType.True ? trueDamageOutline : standardOutline;
             if (entry.outline != targetOutline)
             {
                 entry.outline = targetOutline;
                 entry.text.fontSharedMaterial = targetOutline;
             }
-            var color = playerHit ? new Color32(255, 55, 85, 255) : style == 4 ? DodgeColor : style >= 2 ? Colors[2] : style == 1 ? Colors[1] : Colors[type switch
-            {
-                CombatDamageType.Magic => 3 + tier,
-                CombatDamageType.True => 6,
-                _ => tier
-            }];
+            var color = playerHit ? PlayerHitColor : style == 4 ? DodgeColor : DamageColor(type, style);
             entry.renderer.SetAlpha(1f);
             entry.rect.localScale = Vector3.one * Peaks[style];
             glyphs.Draw(entry.text, amount, style, color);
+        }
+
+        private static Color32 DamageColor(CombatDamageType type, int critTier)
+        {
+            int tier = Mathf.Min(critTier, 2);
+            return type switch
+            {
+                CombatDamageType.True => Color.white,
+                CombatDamageType.Magic => MagicColors[tier],
+                _ => PhysicalColors[tier]
+            };
         }
 
         private Vector2 ChooseHitLane(Vector3 point)

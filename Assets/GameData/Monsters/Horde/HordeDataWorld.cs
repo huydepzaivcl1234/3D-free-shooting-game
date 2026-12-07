@@ -20,6 +20,7 @@ namespace MiningSimulator.Ores
         private struct Status
         {
             public float burnTime, burnDamage, burnInterval, nextBurn, slowTime, slowMultiplier, damageTaken, shockTime, hitFlash, stunTime;
+            public float weakenTime, weakenDamage;
             public float airDuration, airElapsed, airHeight, airBaseY, airCooldown, airCooldownOnLanding, airDamage;
             public int airComboCount, airComboHead;
         }
@@ -239,6 +240,8 @@ namespace MiningSimulator.Ores
             resistance[i] = CombatDamage.NonNegative(species[speciesId].startingMagicResistance) * inherit * elite + bonus;
             if (species[speciesId].skullBoss is { } skull && skull)
             {
+                activeSkull = handle;
+                skullHealth = skull.health;
                 currentHPs[i] = maxHPs[i] = skull.health;
                 armor[i] = skull.armor;
                 resistance[i] = skull.magicResistance;
@@ -304,6 +307,7 @@ namespace MiningSimulator.Ores
             burnTicks.Clear();
             airborneLandings.Clear();
             skullDeathSpecies = skullRecycleSlot = -1;
+            activeSkull = default;
             Array.Clear(airborneSources, 0, airborneSources.Length);
             damagedBars.Clear();
             VisibleCount = 0;
@@ -321,9 +325,23 @@ namespace MiningSimulator.Ores
             var skull = species[speciesIds[dense]].skullBoss;
             if (skull && attackerStats) amount *= 1f - .01f * (type == CombatDamageType.True
                 ? skull.reduceTruePercent : skull.reducePhysicalMagicPercent);
-            float dealt = math.min(currentHPs[dense],
-                CombatDamage.Resolve(amount * (1f + (statuses[dense].slowTime > 0f ? statuses[dense].damageTaken : 0f)),
-                    type, armor[dense], resistance[dense], 100f));
+            double previous = skull ? skullHealth : currentHPs[dense];
+            float vulnerability = 1f + (statuses[dense].slowTime > 0f ? statuses[dense].damageTaken : 0f);
+            float resolved = CombatDamage.Resolve(amount * vulnerability, type, armor[dense], resistance[dense], 100f);
+            if (weaponHit && attackerStats)
+            {
+                int armoredStrikeLevel = attackerStats.UpgradeLevel(GameData.Player.Script.SurvivorUpgradeId.ArmorStrike);
+                if (armoredStrikeLevel > 0)
+                {
+                    var strike = attackerStats.AbilityData.common.armoredStrike;
+                    float bonus = strike.flatDamage.At(armoredStrikeLevel) +
+                        (strike.armorPercent * attackerStats.Armor + strike.magicResistancePercent * attackerStats.MagicResistance) * .01f;
+                    resolved += CombatDamage.Resolve(bonus * vulnerability, CombatDamageType.Physical,
+                        armor[dense], resistance[dense], 100f);
+                }
+            }
+            double applied = math.min(previous, resolved);
+            float dealt = (float)applied;
             if (dealt <= 0f) return 0f;
             CombatDamage.ApplyBlessingLeech(attackerStats, dealt);
             var popup = FloatingDamagePoolManager.Instance;
@@ -336,14 +354,28 @@ namespace MiningSimulator.Ores
             knockback[dense] += new float3(impulse.x, 0f, impulse.z) * impulseMultiplier;
             var hitStatus = statuses[dense];
             hitStatus.hitFlash = skull ? .09f : .1f;
+            if (attackerStats && !abilityProc && hitStatus.weakenTime <= 0f)
+            {
+                int weakenLevel = attackerStats.UpgradeLevel(GameData.Player.Script.SurvivorUpgradeId.Weaken);
+                if (weakenLevel > 0)
+                {
+                    var weaken = attackerStats.AbilityData.rare.weaken;
+                    hitStatus.weakenTime = weaken.duration * SkullControlMultiplier(dense);
+                    hitStatus.weakenDamage = weaken.damageReduction.At(weakenLevel);
+                }
+            }
             statuses[dense] = hitStatus;
-            float previous = currentHPs[dense];
-            currentHPs[dense] = previous - dealt;
+            double remaining = previous - applied;
+            if (skull) skullHealth = remaining;
+            currentHPs[dense] = (float)remaining;
             Vector3 point = positions[dense];
             bool hostile = affiliations[dense] == 0;
-            if (currentHPs[dense] > 0f)
+            if (remaining > 0d)
             {
-                TrackBarDamage(target.index, previous / maxHPs[dense]);
+                TrackBarDamage(target.index, (float)(previous / maxHPs[dense]));
+                if (weaponHit && hostile && CombatDamage.TryGetIgnite(attackerStats, maxHPs[dense], out var ignite, out float burnDamage))
+                    ApplyStatus(target, new ProjectileManager.Impact { burnDamage = burnDamage,
+                        burnInterval = ignite.tickInterval, burnDuration = ignite.duration }, source);
                 if (hostile && countAirborne && !abilityProc && attackerStats)
                     RecordAirborneHit(dense, target.index, attackerStats, source);
             }
@@ -580,8 +612,11 @@ namespace MiningSimulator.Ores
                 {
                     var source = burnSources[index];
                     int tier = CombatCritical.RollAbility(source);
-                    Damage(burned, CombatCritical.Scale(statuses[index].burnDamage, CombatCritical.AbilityMultiplier(source), tier),
-                        CombatDamageType.Magic, source, float3.zero, tier, countAirborne: false);
+                    float damage = statuses[index].burnDamage;
+                    var support = CombatDamage.AttackerStats(source)?.Support;
+                    if (support) damage += maxHPs[index] * support.Scaled(SupportUpgradeId.Burn, 1f, .05f) * .01f;
+                    Damage(burned, CombatCritical.Scale(damage, CombatCritical.AbilityMultiplier(source), tier),
+                        CombatDamageType.Magic, source, float3.zero, tier, abilityProc: true, countAirborne: false);
                 }
             }
             ResolveAirborneLandings();
@@ -611,10 +646,10 @@ namespace MiningSimulator.Ores
                 {
                     int victim = Resolve(strike.target);
                     if (victim >= 0 && InRange(positions[victim] - positions[attacker], reach, hitHeight))
-                        Damage(strike.target, damages[attacker], type, null, float3.zero);
+                        Damage(strike.target, AttackDamage(attacker), type, null, float3.zero);
                 }
                 else if (affiliations[attacker] == 0 && playerAlive && InRange((float3)player.transform.position - positions[attacker], reach, hitHeight))
-                    player.DealDamage(damages[attacker], type);
+                    player.DealDamage(AttackDamage(attacker), type);
             }
         }
 
@@ -656,6 +691,20 @@ namespace MiningSimulator.Ores
         }
 
         internal float HitRadius(int index) => tuning[speciesIds[index]].radius * scales[index];
+
+        internal float AttackDamage(int index)
+        {
+            var status = statuses[index];
+            return math.max(0f, damages[index] - (status.weakenTime > 0f ? status.weakenDamage : 0f));
+        }
+
+        internal float SkullBiteDamage(EnemyHandle handle, float damage)
+        {
+            int i = Resolve(handle);
+            if (i < 0) return 0f;
+            var status = statuses[i];
+            return math.max(0f, damage - (status.weakenTime > 0f ? status.weakenDamage : 0f));
+        }
 
         internal int CopyChallengeMarkerTargets(MonsterSpawnZone.ChallengeMarker[] output)
         {
@@ -1040,6 +1089,7 @@ namespace MiningSimulator.Ores
                 status.hitFlash = math.max(0f, status.hitFlash - dt);
                 bool stunned = status.stunTime > 0f;
                 status.stunTime = math.max(0f, status.stunTime - dt);
+                status.weakenTime = math.max(0f, status.weakenTime - dt);
                 float size = scales[i];
                 if (status.airDuration > 0f)
                 {
@@ -1065,9 +1115,11 @@ namespace MiningSimulator.Ores
                 statuses[i] = status;
                 if (stats.skull)
                 {
-                    float2 skullOffset = goal.xz - point.xz;
+                    bool taunted = robotRadius > 0f && RobotInAggroRange(point, robotPosition, robotAggro);
+                    float2 skullOffset = (taunted ? robotPosition : goal).xz - point.xz;
                     float distance = math.length(skullOffset);
-                    if (playerAlive && !stunned && distance > .1f)
+                    bool canChase = !stunned && (taunted || playerAlive);
+                    if (canChase && distance > .1f)
                     {
                         yaw[i] = math.atan2(skullOffset.x, skullOffset.y);
                         point.xz = math.clamp(point.xz + math.normalizesafe(skullOffset) *
@@ -1078,7 +1130,7 @@ namespace MiningSimulator.Ores
                     }
                     nextPositions[i] = point;
                     gpu[i] = SkullPose(point, yaw[i], clock, handles[i].index, stats.modelScale * size, status.hitFlash,
-                        !stunned && playerAlive && distance > stats.range);
+                        canChase && distance > stats.range);
                     return;
                 }
                 if (stunned)
@@ -1124,15 +1176,7 @@ namespace MiningSimulator.Ores
                         best = d; chosen = candidate;
                     }
                 }
-                bool targetsRobot = false;
-                if (!ally && robotRadius > 0f)
-                {
-                    float2 robotOffset = point.xz - robotPosition.xz;
-                    bool insideBox = math.all(math.abs(robotOffset) <= robotAggro);
-                    float playerDistance = playerAlive ? math.distancesq(point.xz, goal.xz) : float.PositiveInfinity;
-                    float robotDistance = math.lengthsq(robotOffset);
-                    targetsRobot = (insideBox && robotDistance <= robotAggro * robotAggro) || robotDistance < playerDistance;
-                }
+                bool targetsRobot = !ally && robotRadius > 0f && RobotInAggroRange(point, robotPosition, robotAggro);
                 if (targetsRobot) target = robotPosition;
                 else if (chosen >= 0) target = positions[chosen];
 

@@ -73,6 +73,8 @@ namespace MiningSimulator.Ores
         internal Vector3 Position => motionRoot.position;
         internal float HurtRadius => config.robotHurtRadius;
         internal float AggroRadius => config.aggroRadius;
+        internal bool DrawsAggro(Vector3 enemyPosition) => IsFighting && hp > 0f &&
+            HordeDataWorld.RobotInAggroRange(enemyPosition, Position, AggroRadius);
         internal int HitCount => hits;
         internal int RequiredHits => config ? Mathf.Max(1, config.hitsRequiredToSummon) : 0;
         internal int Rank => stats ? stats.UpgradeLevel(SurvivorUpgradeId.OrbitalRobot) : 0;
@@ -390,14 +392,7 @@ namespace MiningSimulator.Ores
                 if (flash <= 0f) SetFlash(false);
             }
             if (invulnerability <= 0f && world.TryContact(Position, HurtRadius, out float amount, out var type, out _))
-            {
-                invulnerability = config.contactInvulnerability;
-                ghostStart = hp / maximum;
-                ghostTime = Time.time;
-                hp = Mathf.Max(0f, hp - Mathf.Max(1f, CombatDamage.Resolve(amount, type, armor, resistance, 100f)));
-                flash = .10f;
-                SetFlash(true);
-            }
+                ReceiveEnemyHit(amount, type);
             if (hp <= 0f)
             {
                 shotDelay = 0f;
@@ -464,6 +459,19 @@ namespace MiningSimulator.Ores
             SetAnimation(moved ? Run : Idle);
         }
 
+        internal float ReceiveEnemyHit(float amount, CombatDamageType type)
+        {
+            if (!IsFighting || hp <= 0f || invulnerability > 0f || amount <= 0f) return 0f;
+            float dealt = Mathf.Min(hp, Mathf.Max(1f, CombatDamage.Resolve(amount, type, armor, resistance, 100f)));
+            invulnerability = config.contactInvulnerability;
+            ghostStart = hp / maximum;
+            ghostTime = Time.time;
+            hp -= dealt;
+            flash = .10f;
+            SetFlash(true);
+            return dealt;
+        }
+
         private bool RefreshLockedTarget(HordeDataWorld world, Vector3 position)
         {
             if (lockedTarget.boss)
@@ -479,7 +487,10 @@ namespace MiningSimulator.Ores
                 if (index < 0) return false;
                 lockedTarget.point = world.positions[index];
             }
-            lockedTarget.distance = (lockedTarget.point - position).sqrMagnitude;
+            int skull = world.ActiveSkullIndex;
+            lockedTarget.distance = !lockedTarget.boss && skull >= 0 && world.handles[skull].Equals(lockedTarget.handle)
+                ? world.SkullBodyDistanceSquared(skull, position, planar: true)
+                : (lockedTarget.point - position).sqrMagnitude;
             return true;
         }
 
@@ -491,6 +502,13 @@ namespace MiningSimulator.Ores
                 ? new Target { handle = handle, point = world.positions[index],
                     distance = math.distancesq(world.positions[index], position) }
                 : new Target { distance = config.searchRadius * config.searchRadius };
+            int skull = world.ActiveSkullIndex;
+            if (skull >= 0)
+            {
+                float distance = world.SkullBodyDistanceSquared(skull, position, planar: true);
+                if (distance < lockedTarget.distance)
+                    lockedTarget = new Target { handle = world.handles[skull], point = world.positions[skull], distance = distance };
+            }
             foreach (var boss in CharacterHealth.ActiveLegacyMonsters)
             {
                 if (!IsBoss(boss) || !boss.TryGetBossContact(out var bounds, out _, out _)) continue;

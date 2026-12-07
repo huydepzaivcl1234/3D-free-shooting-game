@@ -29,6 +29,7 @@ Shader "Survivor/Horde/Energy Orb"
                 float4 position : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 nointerpolation float tail : TEXCOORD1;
+                nointerpolation float opacity : TEXCOORD2;
             };
 
             Varyings Vert(float3 vertex : POSITION, uint instance : SV_InstanceID)
@@ -42,6 +43,7 @@ Shader "Survivor/Horde/Energy Orb"
                 float3 view = GetWorldSpaceNormalizeViewDir(center);
                 Varyings output;
                 output.tail = vertex.z >= 0 ? 1 : 0;
+                output.opacity = 1 - orb.pose.z;
                 float3 worldPos;
                 if (output.tail == 0)
                 {
@@ -69,11 +71,11 @@ Shader "Survivor/Horde/Energy Orb"
                 if (input.tail > 0)
                 {
                     half crossSection = 1 - saturate(abs(input.uv.x));
-                    half alpha = crossSection * (1 - input.uv.y) * .85h;
+                    half alpha = crossSection * (1 - input.uv.y) * .85h * input.opacity;
                     return half4(lerp(cyan, half3(.72,1,1), crossSection * crossSection) * alpha, alpha);
                 }
                 half d = length(input.uv);
-                half alpha = 1 - smoothstep(.52,1.0,d);
+                half alpha = (1 - smoothstep(.52,1.0,d)) * input.opacity;
                 half core = 1 - smoothstep(.42h,.55h,d);
                 half3 color = lerp(cyan, half3(1,1,1), core);
                 return half4(color * alpha * 1.12h, alpha);

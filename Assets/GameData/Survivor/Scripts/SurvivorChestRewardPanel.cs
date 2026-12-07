@@ -12,8 +12,9 @@ namespace GameData.Player.Script
     public sealed partial class SurvivorChestRewardPanel : MonoBehaviour
     {
         private const float RevealSeconds = .65f;
-        private const float ReelEntranceSeconds = .18f, RollSeconds = 1.45f, ReelPitch = 104f;
-        private const int ReelSteps = 18, ReelSlots = 7;
+        private const float ReelEntranceSeconds = .18f, RollSeconds = 1.45f;
+        private const int ReelSteps = 18;
+        private static readonly Vector2 RollCenter = new(0f, -39f);
         private static readonly Color Ink = new Color32(12, 23, 32, 255);
         private static readonly Color FrameEdge = new Color32(103, 115, 121, 255);
         private static readonly Color SlotFill = new Color32(22, 35, 45, 255);
@@ -28,9 +29,7 @@ namespace GameData.Player.Script
         private RawImage rarityRays;
         private RectTransform chest, reel;
         private Button chestButton;
-        private readonly Image[] reelIcons = new Image[ReelSlots];
-        private readonly Image[] reelBorders = new Image[ReelSlots];
-        private readonly RectTransform[] reelSlots = new RectTransform[ReelSlots];
+        private Image reelIcon, reelBorder;
         private int lastReelStep, rewardIndex;
         private bool rolling;
         private DraftRevealAnimator openingFx;
@@ -212,6 +211,7 @@ namespace GameData.Player.Script
                 color.a = rise * (.25f + .55f * Mathf.Pow(Mathf.Sin(elapsed * 2.6f + i * .9f), 2f));
                 glints[i].color = color;
             }
+            rarityRays.rectTransform.anchoredPosition = icon.rectTransform.anchoredPosition;
             rarityRays.rectTransform.localRotation = Quaternion.Euler(0f, 0f, elapsed * 15f % 360f);
             rarityRays.rectTransform.localScale = Vector3.one * Mathf.Lerp(.48f, 1f, rise);
             if (t >= 1f && !action.interactable && !failed)
@@ -262,9 +262,7 @@ namespace GameData.Player.Script
         {
             committed = true;
             failed = false;
-            var definitions = PlayerSupportUpgrades.Definitions;
-            if ((uint)id < (uint)definitions.Length)
-                reward = definitions[(int)id];
+            reward = PlayerSupportUpgrades.Find(id);
 
             icon.sprite = reward?.Icon;
             icon.enabled = icon.sprite;
@@ -303,9 +301,7 @@ namespace GameData.Player.Script
             float entrance = Mathf.Clamp01(elapsed / ReelEntranceSeconds);
             float settle = 1f - Mathf.Pow(1f - entrance, 3f);
             reel.localScale = Vector3.one * Mathf.Lerp(.38f, 1f, settle);
-            if (entrance < 1f) return;
-
-            float t = Mathf.Clamp01((elapsed - ReelEntranceSeconds) / RollSeconds);
+            float t = Mathf.Clamp01(elapsed / RollSeconds);
             float remainder = 1f - t;
             PaintReel(ReelSteps * (1f - remainder * remainder * remainder));
             if (t < 1f) return;
@@ -316,6 +312,7 @@ namespace GameData.Player.Script
             elapsed = 0f;
             reveal.alpha = 0f;
             reveal.gameObject.SetActive(true);
+            rarityRays.rectTransform.anchoredPosition = icon.rectTransform.anchoredPosition;
             rarityRays.gameObject.SetActive(true);
             banish.gameObject.SetActive(true);
             RefreshText();
@@ -324,21 +321,18 @@ namespace GameData.Player.Script
         private void PaintReel(float position)
         {
             int step = Mathf.FloorToInt(position);
-            float fraction = position - step;
+            float pop = 1f - Mathf.Clamp01((position - step) * 2f);
+            reelIcon.rectTransform.localScale = Vector3.one * (1f + .12f * pop);
+            if (step == lastReelStep) return;
+
             var definitions = PlayerSupportUpgrades.Definitions;
-            for (int i = 0; i < ReelSlots; i++)
-            {
-                int offset = i - ReelSlots / 2;
-                var slot = reelSlots[i];
-                slot.anchoredPosition = Vector2.right * ((offset - fraction) * ReelPitch);
-                if (step == lastReelStep) continue;
-                int item = step + offset;
-                var preview = definitions[item == ReelSteps ? rewardIndex :
-                    ((item + 4) * 7 + rewardIndex + 1) % definitions.Length];
-                reelIcons[i].sprite = preview.Icon;
-                reelIcons[i].enabled = preview.Icon;
-                reelBorders[i].color = RewardTint(preview.Rarity);
-            }
+            int index = (step * 7 + rewardIndex) % definitions.Length;
+            var preview = definitions[index];
+            if (step == ReelSteps && reward != null) preview = reward;
+            else if (preview == reward) preview = definitions[(index + 1) % definitions.Length];
+            reelIcon.sprite = preview.Icon;
+            reelIcon.enabled = reelIcon.sprite;
+            reelBorder.color = RewardTint(preview.Rarity);
             lastReelStep = step;
         }
 
@@ -488,7 +482,7 @@ namespace GameData.Player.Script
             var art = MakeImage(chestContent, "Reward Stage", new Vector2(0, 39), new Vector2(590, 550), Ink);
             art.gameObject.AddComponent<RectMask2D>();
 
-            rarityRays = MakeArt(art.transform, "Rarity Rays", new Vector2(0, -55), new Vector2(470, 470));
+            rarityRays = MakeArt(art.transform, "Rarity Rays", RollCenter, new Vector2(470, 470));
 
             var preview = MakeRect(art.transform, "Chest Model Preview", new Vector2(0, -68), new Vector2(265, 218));
             var previewImage = preview.gameObject.AddComponent<RawImage>();
@@ -530,7 +524,7 @@ namespace GameData.Player.Script
                 new Color32(46, 58, 70, 255), out backLabel);
             action.onClick.AddListener(PressAction);
             back.onClick.AddListener(Close);
-            var fxRoot = MakeRect(art.transform, "Chest Opening Animation", new Vector2(0f, -39f), new Vector2(590, 550));
+            var fxRoot = MakeRect(art.transform, "Chest Opening Animation", RollCenter, new Vector2(590, 550));
             fxRoot.SetAsFirstSibling();
             openingFx = fxRoot.gameObject.AddComponent<DraftRevealAnimator>();
             openingFx.InitializeSingleChest(fxRoot, cards ? cards.GetComponent<DraftRevealAnimator>() : null);
@@ -551,20 +545,12 @@ namespace GameData.Player.Script
 
         private void BuildReel(Transform parent)
         {
-            reel = MakeRect(parent, "Upgrade Reel", new Vector2(0f, -39f), new Vector2(520, 134));
-            MakeFrame(reel, "Roll Frame", Vector2.zero, reel.sizeDelta);
-            var strip = MakeRect(reel, "Reel Mask", Vector2.zero, new Vector2(492, 102));
-            strip.gameObject.AddComponent<RectMask2D>();
-            for (int i = 0; i < ReelSlots; i++)
-            {
-                reelBorders[i] = MakeImage(strip, "Reel Slot", Vector2.zero, new Vector2(96, 96), FrameEdge);
-                reelSlots[i] = reelBorders[i].rectTransform;
-                MakeImage(reelSlots[i], "Reel Slot Inset", Vector2.zero, new Vector2(90, 90), SlotFill);
-                reelIcons[i] = MakeImage(reelSlots[i], "Upgrade Sprite", Vector2.zero, new Vector2(68, 68), Color.white);
-                reelIcons[i].preserveAspect = true;
-            }
-            MakeImage(reel, "Upper Selection Tick", new Vector2(0, 51), new Vector2(5, 15), Cream);
-            MakeImage(reel, "Lower Selection Tick", new Vector2(0, -51), new Vector2(5, 15), Cream);
+            reel = MakeRect(parent, "Upgrade Reel", RollCenter, new Vector2(156, 156));
+            var inset = MakeFrame(reel, "Roll Frame", Vector2.zero, reel.sizeDelta);
+            reelBorder = MakeImage(inset, "Rarity Border", Vector2.zero, new Vector2(132, 132), FrameEdge);
+            MakeImage(reelBorder.transform, "Slot Inset", Vector2.zero, new Vector2(126, 126), SlotFill);
+            reelIcon = MakeImage(reelBorder.transform, "Upgrade Sprite", Vector2.zero, new Vector2(102, 102), Color.white);
+            reelIcon.preserveAspect = true;
             reel.gameObject.SetActive(false);
         }
 

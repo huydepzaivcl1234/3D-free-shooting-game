@@ -75,7 +75,7 @@ namespace MiningSimulator.Ores
             drawCounts = new NativeArray<int>(2, Allocator.Persistent);
         }
 
-        private static Mesh BuildBillboard()
+        internal static Mesh BuildBillboard()
         {
             var mesh = new Mesh { name = "Pickup billboard" };
             mesh.vertices = new[] { new Vector3(-.5f,-.5f), new Vector3(.5f,-.5f),
@@ -149,7 +149,7 @@ namespace MiningSimulator.Ores
                 if (types[i] is (byte)PickupType.XP or (byte)PickupType.Gold) isMagnetized[i] = 1;
         }
 
-        public void Step(float dt, float3 player, float range, out float xpValue, out float goldValue, out float healValue, Func<bool> openFreeChest = null,
+        public void Step(float dt, float3 player, float range, out float xpValue, out float goldValue, out float healValue, Func<int, bool> openFreeChest = null,
             HordeEnvironmentGrid terrain = default)
         {
             xpValue = goldValue = healValue = 0f;
@@ -175,9 +175,8 @@ namespace MiningSimulator.Ores
                     case PickupType.Heal: healValue += values[i]; break;
                     case PickupType.MagnetAll: magnetize = true; break;
                     case PickupType.FreeChest:
-                        if (openedChest || openFreeChest?.Invoke() != true) continue;
+                        if (openedChest || openFreeChest?.Invoke(Mathf.Max(1, Mathf.FloorToInt(values[i]))) != true) continue;
                         openedChest = true;
-                        if (--values[i] > 0f) continue;
                         break;
                 }
                 Remove(i);

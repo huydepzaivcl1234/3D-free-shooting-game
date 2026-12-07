@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
+using UnityEngine.InputSystem;
 using MiningSimulator.Ores;
 namespace GameData.Player.Script
 {
@@ -21,7 +22,7 @@ namespace GameData.Player.Script
         private bool saveBlocked;
         private const string Key="Survivor.DailyLoot.v1";
         [Serializable] private sealed class BoxProgress {public bool shiny,collected,bonus;public SurvivorLootBox.SavedBox runtime;}
-        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount,pendingSupportReward;public uint supportBanishMask;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
+        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount,pendingSupportReward,queuedFreeRewards;public uint supportBanishMask;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
         private Progress progress=new();
         internal IReadOnlyList<SurvivorUpgradeId> ChestBanishes => progress.chestBanishes;
         internal void BanishChestAbility(SurvivorUpgradeId id)
@@ -59,7 +60,14 @@ namespace GameData.Player.Script
         public int SpawnedDay=>progress.day;
         public bool CollectedToday {get {if(progress.day<0)return false;foreach(var box in progress.boxes)if(!box.collected)return false;return true;}}
         public int BoxesSpawned{get;private set;}
-        private void Awake(){clock=GetComponent<DayNightSystem>();if(!clock)clock=FindAnyObjectByType<DayNightSystem>();cards=FindAnyObjectByType<MiningCardSystem>();Load();}
+        private void Awake()
+        {
+            clock = GetComponent<DayNightSystem>();
+            if (!clock) clock = FindAnyObjectByType<DayNightSystem>();
+            cards = FindAnyObjectByType<MiningCardSystem>();
+            Load();
+        }
+
         private void Start()
         {
             mapFeatures = FindAnyObjectByType<MapFeaturePopulator>();
@@ -69,7 +77,6 @@ namespace GameData.Player.Script
             abilityLoot = SurvivorAbilityLoot.Attach(this);
             if (Time.timeScale > 0f) RefreshMorning();
         }
-        private SurvivorLootBox approachedChest;
         private bool freeRewardNeedsSave;
         private void Update()
         {
@@ -77,6 +84,8 @@ namespace GameData.Player.Script
                 (progress.version < 4 || !CollectedToday || !progress.exhaustionRolled)) RefreshMorning();
 
             if (Time.timeScale <= 0f) return;
+            if (progress.queuedFreeRewards > 0 && TryPrepareFreeSupportReward(1))
+                progress.queuedFreeRewards--;
             if (HasPendingSupportReward)
             {
                 if (freeRewardNeedsSave)
@@ -88,17 +97,14 @@ namespace GameData.Player.Script
                 SurvivorChestRewardPanel.ShowPending(this);
                 return;
             }
-            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            var keyboard = Keyboard.current;
             if (abilityLoot) abilityLoot.CollectNearby();
             if (keyboard?.qKey.wasPressedThisFrame == true && cards && cards.CanOpenStoredAbility &&
                 cards.OpenQueued(true)) return;
 
-            bool interact = keyboard?.eKey.wasPressedThisFrame == true;
-
+            if (keyboard?.eKey.wasPressedThisFrame != true) return;
             var target = NearbyChest();
-            bool approached = target != approachedChest;
-            approachedChest = target;
-            if (!target || (!approached && !interact)) return;
+            if (!target) return;
             interactionFrame = Time.frameCount;
             SurvivorChestRewardPanel.Show(this, target);
         }
@@ -119,13 +125,14 @@ namespace GameData.Player.Script
                 upgrades.TryGrantReward(reward, pillarKey);
         }
 
-        internal bool TryPrepareFreeSupportReward()
+        internal bool TryPrepareFreeSupportReward(int rewards)
         {
             if (HasPendingSupportReward || saveBlocked || RunCheckpoint.IsRestoring || !cards || !cards.CanCollect ||
                 !RewardPlayer || !RewardPlayer.Support ||
                 !RewardPlayer.Support.TryRollReward(1.5f + Mathf.Max(0f, RewardPlayer.LuckBonus), progress.supportBanishMask, out var reward))
                 return false;
             progress.pendingSupportReward = (int)reward + 1;
+            progress.queuedFreeRewards = (int)Math.Min(int.MaxValue, (long)progress.queuedFreeRewards + Mathf.Max(0, rewards - 1));
             freeRewardNeedsSave = true;
             return true;
         }
@@ -157,18 +164,51 @@ namespace GameData.Player.Script
         {
             if (!HasSupportChestReward)
                 return MiningLocalization.Text("Maxed", "Đã tối đa");
-            return PriceLabel + " " + MiningLocalization.Text("gold", "vàng");
+            return "[E] " + PriceLabel + " " + MiningLocalization.Text("gold", "vàng");
         }
         private void Load()
         {
-            string json=GameSave.GetString(Key,"");if(string.IsNullOrEmpty(json))return;
-            try{var p=JsonUtility.FromJson<Progress>(json);if(p==null||p.version<1||p.version>5||p.day < -1 || (p.version==1 && p.day<0)){saveBlocked=true;return;}if(p.version==1){p.boxes=new List<BoxProgress>{new(){shiny=p.shiny,collected=p.collected}};p.version=2;}
-                if(p.pendingSupportReward<0||p.pendingSupportReward>PlayerSupportUpgrades.Definitions.Length||
-                    p.boxes==null||p.boxes.Count>51||p.boxes.Exists(b=>b==null)||
-                    (p.boxes.Count==51&&(!p.exhaustionRolled||!p.boxes[50].bonus))){saveBlocked=true;return;}progress=p;}
-            catch(ArgumentException){saveBlocked=true;}
+            string json = GameSave.GetString(Key, "");
+            if (string.IsNullOrEmpty(json)) return;
+
+            try
+            {
+                var saved = JsonUtility.FromJson<Progress>(json);
+                if (saved == null || saved.version < 1 || saved.version > 5 || saved.day < -1 ||
+                    (saved.version == 1 && saved.day < 0))
+                {
+                    saveBlocked = true;
+                    return;
+                }
+                if (saved.version == 1)
+                {
+                    saved.boxes = new List<BoxProgress> { new() { shiny = saved.shiny, collected = saved.collected } };
+                    saved.version = 2;
+                }
+                if (saved.pendingSupportReward < 0 || saved.pendingSupportReward > PlayerSupportUpgrades.SaveSlotCount ||
+                    saved.boxes == null || saved.boxes.Count > 51 || saved.boxes.Exists(box => box == null) ||
+                    (saved.boxes.Count == 51 && (!saved.exhaustionRolled || !saved.boxes[50].bonus)))
+                {
+                    saveBlocked = true;
+                    return;
+                }
+                if (saved.pendingSupportReward > 0 &&
+                    PlayerSupportUpgrades.Find((SupportUpgradeId)(saved.pendingSupportReward - 1)) == null)
+                    saved.pendingSupportReward = 0;
+                saved.queuedFreeRewards = Mathf.Max(0, saved.queuedFreeRewards);
+                progress = saved;
+            }
+            catch (ArgumentException)
+            {
+                saveBlocked = true;
+            }
         }
-        private void Save(){GameSave.SetString(Key,JsonUtility.ToJson(progress));GameSave.Save();}
+
+        private void Save()
+        {
+            GameSave.SetString(Key, JsonUtility.ToJson(progress));
+            GameSave.Save();
+        }
         private void ClearBoxes()
         {
             foreach (var box in boxes) if (box) { box.gameObject.SetActive(false); Destroy(box.gameObject); }

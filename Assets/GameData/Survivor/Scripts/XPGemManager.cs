@@ -48,7 +48,7 @@ namespace MiningSimulator.Ores
         private Material material, nearMaterial, farMaterial;
         private Camera view;
         private GameData.Player.Script.SurvivorDailyLoot chestLoot;
-        private Func<bool> openFreeChest;
+        private Func<int, bool> openFreeChest;
         private AudioSource pickupSound;
         private AudioClip pickupChime;
         private float lastChime = -10f;
@@ -104,7 +104,9 @@ namespace MiningSimulator.Ores
             return pickups.Spawn(type, point, value, floor, drop: true);
         }
 
-        private bool TryOpenFreeChest() => chestLoot && chestLoot.TryPrepareFreeSupportReward();
+        private bool TryOpenFreeChest(int rewards) =>
+            UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
+            chestLoot && !chestLoot.ClaimsInteract && chestLoot.TryPrepareFreeSupportReward(rewards);
 
         private void Store(Gem gem)
         {

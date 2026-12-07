@@ -37,7 +37,7 @@ namespace MiningSimulator.Ores
             var shot = new ThrownShot
             {
                 origin = point, lastPoint = point, target = target, playerTarget = playerTarget,
-                damage = world.damages[attacker], level = level, species = world.speciesIds[attacker], potion = -1
+                damage = world.AttackDamage(attacker), level = level, species = world.speciesIds[attacker], potion = -1
             };
             if (data is PotionMonsterData potion)
             {

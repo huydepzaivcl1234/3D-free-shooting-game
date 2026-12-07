@@ -109,7 +109,7 @@ namespace MiningSimulator.Ores
 
         private T RentEnemy<T>(T prefab, Vector3 point, Quaternion rotation, bool loading = false) where T : Component
         {
-            if (!prefab || !legacyPool) return null;
+            if (!prefab || !legacyPool || (!loading && SkullCutoffReached)) return null;
             var instance = legacyPool.Spawn(prefab.gameObject, point, rotation);
             if (!instance && loading)
             {

@@ -15,9 +15,9 @@ MonoBehaviour:
   species: {fileID: 11400000, guid: 87955aa4a90ed764cbce85a463317969, type: 2}
   triggerSeconds: 1800
   clearDelay: 5
-  health: 1000000
-  armor: 1000
-  magicResistance: 1000
+  health: 10000000
+  armor: 10000
+  magicResistance: 10000
   initialSpeed: 0.12
   speedPerSecond: 0.055
   chaseSpeedOverPlayer: 1.15

@@ -181,7 +181,11 @@ namespace MiningSimulator.Ores
         {
             var definitions = PlayerSupportUpgrades.Definitions;
             owned = 0;
-            foreach (var id in recent) AddOwned(definitions[(int)id]);
+            foreach (var id in recent)
+            {
+                var definition = PlayerSupportUpgrades.Find(id);
+                if (definition != null) AddOwned(definition);
+            }
             foreach (var definition in definitions)
                 if (!recent.Contains(definition.Id)) AddOwned(definition);
 
@@ -314,7 +318,8 @@ namespace MiningSimulator.Ores
             }
 
             var (id, level) = notices.Dequeue();
-            var definition = PlayerSupportUpgrades.Definitions[(int)id];
+            var definition = PlayerSupportUpgrades.Find(id);
+            if (definition == null) return;
             noticeIcon.sprite = definition.Icon;
             noticeId = id;
             noticeLevel = level;
@@ -326,7 +331,8 @@ namespace MiningSimulator.Ores
 
         private void RefreshNoticeText()
         {
-            var definition = PlayerSupportUpgrades.Definitions[(int)noticeId];
+            var definition = PlayerSupportUpgrades.Find(noticeId);
+            if (definition == null) return;
             noticeText.text = string.Format(
                 MiningLocalization.TextKey("SUPPORT_UPGRADES_RECEIVED", "Received {0}  x{1}"),
                 definition.Name, noticeLevel);

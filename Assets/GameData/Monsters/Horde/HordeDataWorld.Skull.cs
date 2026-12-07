@@ -10,6 +10,34 @@ namespace MiningSimulator.Ores
         private int skullDeathSpecies = -1, skullRecycleSlot = -1;
         private float skullDeathTime, skullDeathYaw, skullDeathScale, skullResistance;
         private float3 skullDeathPoint;
+        private EnemyHandle activeSkull;
+        // Small hits must still subtract from a boss with millions of HP.
+        private double skullHealth;
+
+        internal int ActiveSkullIndex => Resolve(activeSkull);
+
+        internal float SkullBodyDistanceSquared(int index, float3 point, bool planar = false)
+        {
+            float radius = HitRadius(index);
+            float3 offset = SkullAimPoint(index, point.y) - point;
+            float distance = planar ? math.length(offset.xz) : math.length(offset);
+            float gap = math.max(0f, distance - radius);
+            return gap * gap;
+        }
+
+        internal float3 SkullAimPoint(int index, float height)
+        {
+            float3 center = HitCenter(index);
+            float spine = math.max(0f, center.y - positions[index].y - HitRadius(index));
+            center.y = math.clamp(height, center.y - spine, center.y + spine);
+            return center;
+        }
+
+        internal static bool RobotInAggroRange(float3 enemy, float3 robot, float radius)
+        {
+            float2 offset = enemy.xz - robot.xz;
+            return math.all(math.abs(offset) <= radius) && math.lengthsq(offset) <= radius * radius;
+        }
 
         private float SkullControlMultiplier(int dense) => tuning[speciesIds[dense]].skull ? 1f - skullResistance : 1f;
 
@@ -24,20 +52,21 @@ namespace MiningSimulator.Ores
         internal void HealSkull(EnemyHandle handle, float amount)
         {
             int i = Resolve(handle);
-            if (i >= 0) currentHPs[i] = math.min(maxHPs[i], currentHPs[i] + math.max(0f, amount));
+            if (i < 0 || !handle.Equals(activeSkull)) return;
+            skullHealth = math.min(maxHPs[i], skullHealth + math.max(0f, amount));
+            currentHPs[i] = (float)skullHealth;
         }
 
-        internal void RestoreSkullHealth(EnemyHandle handle, float health)
+        internal void RestoreSkullHealth(EnemyHandle handle, double health)
         {
             int i = Resolve(handle);
-            if (i >= 0) currentHPs[i] = math.clamp(health, 1f, maxHPs[i]);
+            if (i < 0 || !handle.Equals(activeSkull)) return;
+            skullHealth = math.clamp(health, double.Epsilon, maxHPs[i]);
+            currentHPs[i] = (float)skullHealth;
         }
 
-        internal float SkullHealth(EnemyHandle handle)
-        {
-            int i = Resolve(handle);
-            return i < 0 ? 0f : currentHPs[i];
-        }
+        internal double SkullHealth(EnemyHandle handle) =>
+            handle.Equals(activeSkull) && Resolve(handle) >= 0 ? skullHealth : 0d;
 
         internal bool CanSkullAttack(EnemyHandle handle)
         {

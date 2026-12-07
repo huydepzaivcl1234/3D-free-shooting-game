@@ -30,6 +30,7 @@ namespace GameData.Player.Script
 
         private void LateUpdate()
         {
+            DrawMoneyCoins();
             if (auraRing == null || !stats || stats.AuraLevel <= 0 || !health || health.Health <= 0) return;
             var point = transform.position;
             var native = NativeHordeRuntime.ActiveRun;

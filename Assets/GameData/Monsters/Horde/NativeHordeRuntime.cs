@@ -119,7 +119,7 @@ namespace MiningSimulator.Ores
 
         public EnemyHandle SpawnHordeEnemy(HordeSpeciesData data, float3 point, float yaw, float hpMultiplier, float speedMultiplier)
         {
-            if (enemies == null || !data) return default;
+            if (enemies == null || !data || data.skullBoss || (owner && owner.SkullCutoffReached)) return default;
             RecycleAtCapacity();
             return enemies.Spawn(point, data: data, healthFactor: hpMultiplier, yRotation: yaw, speedMultiplier: speedMultiplier);
         }
@@ -152,10 +152,12 @@ namespace MiningSimulator.Ores
                 RecycledSlotsAvailable + enemies.RecycleOutOfRange(player.transform.position, DespawnRadius));
         }
 
-        public EnemyHandle Spawn(Vector3 point) => enemies?.Spawn(point) ?? default;
+        public EnemyHandle Spawn(Vector3 point) =>
+            owner && owner.SkullCutoffReached ? default : enemies?.Spawn(point) ?? default;
 
         internal EnemyHandle Spawn(Vector3 point, HordeSpeciesData data, float size, int level, float health, float damage, bool summon = false, StageEnemyVariant variant = StageEnemyVariant.Normal, byte ghostAppearance = 0, int challengeId = 0)
         {
+            if (owner && owner.SkullCutoffReached && (!data || !data.skullBoss)) return default;
             RecycleAtCapacity();
             var result = enemies.Spawn(point, data: data, size: size, level: level, healthFactor: health, damageFactor: damage, summon: summon, variant: variant, ghostAppearance: ghostAppearance, challengeId: challengeId);
             if (!summon && result.generation != 0 && RecycledSlotsAvailable > 0) RecycledSlotsAvailable--;
@@ -189,10 +191,15 @@ namespace MiningSimulator.Ores
         }
 
         internal void DamageArea(Vector3 center, float radius, float amount, CombatDamageType type, GameObject source,
-            bool planar = false, bool rollCrit = false, bool abilityProc = false, float targetMaxHealthFraction = 0f, bool weaponHit = false)
+            bool planar = false, bool rollCrit = false, bool abilityProc = false, float targetMaxHealthFraction = 0f,
+            bool weaponHit = false, float radialKnockback = 0f)
         {
             if (enemies == null) return;
             enemies.QuerySphere(center, radius, areaTargets, planar);
+            int skull = weaponHit && planar ? enemies.ActiveSkullIndex : -1;
+            if (skull >= 0 && enemies.SkullBodyDistanceSquared(skull, center, planar: true) <= radius * radius &&
+                !areaTargets.Contains(enemies.handles[skull]))
+                areaTargets.Add(enemies.handles[skull]);
             var stats = rollCrit ? CombatDamage.AttackerStats(source) : null;
             float chance = stats ? stats.CriticalChance : 0f;
             float multiplier = stats ? stats.CriticalMultiplier : 2f;
@@ -202,7 +209,13 @@ namespace MiningSimulator.Ores
                 int index = enemies.Resolve(handle);
                 if (index < 0) continue;
                 float damage = amount + targetMaxHealthFraction * enemies.maxHPs[index];
-                enemies.Damage(handle, CombatCritical.Scale(damage, multiplier, tier), type, source, float3.zero, tier, abilityProc, weaponHit);
+                float3 impulse = float3.zero;
+                if (radialKnockback > 0f)
+                {
+                    float2 away = enemies.positions[index].xz - ((float3)center).xz;
+                    impulse.xz = math.normalizesafe(away) * radialKnockback;
+                }
+                enemies.Damage(handle, CombatCritical.Scale(damage, multiplier, tier), type, source, impulse, tier, abilityProc, weaponHit);
             }
             areaTargets.Clear();
         }
@@ -334,6 +347,7 @@ namespace MiningSimulator.Ores
 
         internal void SpawnCompanion(Vector3 point, int level, MonsterSpawnSettings.AllySettings settings, HordeSpeciesData data = null)
         {
+            if (owner && owner.SkullCutoffReached) return;
             float inherit = Mathf.Clamp01(settings.inheritedCombatPercent * .01f);
             enemies.Spawn(point, true, inherit, level * Mathf.Max(0f, settings.flatPointsPerLevel), data);
         }

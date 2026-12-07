@@ -237,11 +237,16 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             var popup = FloatingDamagePoolManager.Instance;
             if (IsMonster && popup && popup.CanPresent)
                 popup.SpawnDamage(transform.position + Vector3.up * 1.15f, dealt, type, critTier);
-            if (dealt > 0f && health > 0f && support) support.RecordDamageTaken();
+            if (dealt > 0f && health > 0f && support) support.RecordDamageTaken(dealt);
             // A damage listener may apply a separate lethal proc. Only the hit that
             // actually crossed zero owns death notification (avoid nested double Died).
             bool killedByThisHit = health <= 0f;
-            if (weaponHit && IsMonster && !IsSupportAlly && dealt > 0f) OrbitalRobotSummon.RecordWeaponHit(source);
+            if (weaponHit && IsMonster && !IsSupportAlly && dealt > 0f)
+            {
+                OrbitalRobotSummon.RecordWeaponHit(source);
+                if (!killedByThisHit && CombatDamage.TryGetIgnite(attackerStats, MaxHealth, out var ignite, out float burnDamage))
+                    ApplyBurn(burnDamage, ignite.tickInterval, ignite.duration, source);
+            }
             Refresh(false, previous);
             bool previousProc=IsAbilityProcDamage;IsAbilityProcDamage=abilityProc;
             bool previousPeriodic = IsPeriodicDamage;

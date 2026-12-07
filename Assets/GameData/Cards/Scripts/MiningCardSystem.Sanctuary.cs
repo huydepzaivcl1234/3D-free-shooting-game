@@ -20,8 +20,8 @@ namespace MiningSimulator.Ores
         {
             if(!sanctuarySkin)return null;
             return id switch {SurvivorUpgradeId.PhysicalDamage=>sanctuarySkin.sword,SurvivorUpgradeId.MaxHealth or SurvivorUpgradeId.LifeSpring or SurvivorUpgradeId.EmergencyHeal=>sanctuarySkin.heart,
-                SurvivorUpgradeId.ProjectileSpeed or SurvivorUpgradeId.AttackSpeed or SurvivorUpgradeId.MoveSpeed or SurvivorUpgradeId.Quickening=>sanctuarySkin.speed,
-                SurvivorUpgradeId.Burn=>sanctuarySkin.fire,SurvivorUpgradeId.Ricochet or SurvivorUpgradeId.SplitShot=>sanctuarySkin.ricochet,SurvivorUpgradeId.ChargedCube=>sanctuarySkin.cube,_=>null};
+                SurvivorUpgradeId.ProjectileSpeed or SurvivorUpgradeId.AttackSpeed or SurvivorUpgradeId.MoveSpeed=>sanctuarySkin.speed,
+                SurvivorUpgradeId.Burn=>sanctuarySkin.fire,SurvivorUpgradeId.ChargedCube=>sanctuarySkin.cube,_=>null};
         }
         void PanelAudio(bool open)
         {if(!Application.isPlaying)return;if(!panelAudio)panelAudio=FindAnyObjectByType<MiningAudioManager>();if(!panelAudio)return;if(open)panelAudio.BeginUpgradePanelAudio();else panelAudio.EndUpgradePanelAudio();}

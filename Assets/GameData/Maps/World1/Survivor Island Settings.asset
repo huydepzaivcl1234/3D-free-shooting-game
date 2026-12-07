@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: Survivor Island Settings
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.SurvivorIslandSettings
   layout:
+    fillSurfaceDips: 1
     worldSize: 320
     tilesPerSide: 20
     terraceSteps: 4

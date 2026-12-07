@@ -1,3 +1,4 @@
+using GameData.Player.Script;
 using UnityEngine;
 
 namespace MiningSimulator.Ores
@@ -7,6 +8,15 @@ namespace MiningSimulator.Ores
     /// <summary>Shared resistance rule; callers supply the receiving actor's stats.</summary>
     public static class CombatDamage
     {
+        internal static bool TryGetIgnite(PlayerStats attacker, float targetMaxHealth,
+            out SurvivorAbilityData.Ignite ignite, out float damage)
+        {
+            int level = attacker ? attacker.UpgradeLevel(SurvivorUpgradeId.Burn) : 0;
+            ignite = level > 0 ? attacker.AbilityData.common.ignite : null;
+            damage = ignite != null ? ignite.flatDamage.At(level) + targetMaxHealth * ignite.enemyMaxHealthPercent * .01f : 0f;
+            return damage > 0f;
+        }
+
         internal static PlayerStats AttackerStats(GameObject source) =>
             !source ? null : source.TryGetComponent<PlayerStats>(out var stats) ? stats :
                 source.transform.parent ? source.GetComponentInParent<PlayerStats>() : null;

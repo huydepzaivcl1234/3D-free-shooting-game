@@ -225,6 +225,11 @@ namespace MiningSimulator.Ores
                         saved.quest.origin = terrain.RegroundActor(saved.quest.origin);
                         if (saved.quest.placed) saved.quest.location = terrain.RegroundActor(saved.quest.location);
                     }
+                    if (saved.skullFight != null)
+                    {
+                        saved.skullFight.position = terrain.RegroundActor(saved.skullFight.position);
+                        saved.skullFight.meteorTarget = terrain.RegroundActor(saved.skullFight.meteorTarget);
+                    }
                     RunCheckpoint.RegroundOnNewTerrain(saved.runtime, terrain);
                 }
                 ClearHordeTrial(dispose: false);

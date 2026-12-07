@@ -257,7 +257,11 @@ namespace GameData.Player.Script
             var record = progress.boxes[index];
             if (record.collected) return;
 
-            var go = Instantiate(woodLoot.data.abilityBoxPrefab, record.position,
+            Vector3 position = record.position;
+            if (features && features.Arena is TerrainGenerator terrain &&
+                terrain.TrySample(position, out var ground, out _))
+                position.y = ground.y + (record.reward ? .04f : 0f);
+            var go = Instantiate(woodLoot.data.abilityBoxPrefab, position,
                 Quaternion.Euler(0f, record.yaw, 0f), transform);
             if (!go.TryGetComponent(out SurvivorLootBox box)) box = go.AddComponent<SurvivorLootBox>();
             box.Configure(woodLoot, record.shiny);

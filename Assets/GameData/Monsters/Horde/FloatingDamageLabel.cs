@@ -134,7 +134,8 @@ namespace MiningSimulator.Ores
             }
             else
             {
-                amount.TryFormat(digits, out int length, amount < 1f ? "0.##" : "F0", CultureInfo.InvariantCulture);
+                amount.TryFormat(digits, out int length, amount < .01f ? "0.####" : amount < 1f ? "0.##" : "F0",
+                    CultureInfo.InvariantCulture);
                 count = length + style;
                 float width = numerals[10].advance * style;
                 for (int i = 0; i < length; i++) width += numerals[digits[i] == '.' ? 11 : digits[i] - '0'].advance;

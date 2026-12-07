@@ -17,6 +17,8 @@ namespace MiningSimulator.Ores
         private Collider playerBody;
         private bool landingIgnoresPlayer, originalPlayerIgnore;
         private CharacterHealth health, player, originalPlayer, priorityAlly;
+        private OrbitalRobotSummon robotTarget;
+        private Vector3 TargetPosition => robotTarget && robotTarget.IsFighting ? robotTarget.Position : player.transform.position;
         private int knownAllyCount;
         private float nextAllyScan;
         private PlayerController1 playerMotor;
@@ -87,6 +89,7 @@ namespace MiningSimulator.Ores
             zone = null;
             Defeated = null;
             player = originalPlayer = priorityAlly = null;
+            robotTarget = null;
             playerBody = null;
             playerMotor = null;
         }
@@ -131,9 +134,11 @@ namespace MiningSimulator.Ores
             if (landingIgnoresPlayer && CurrentAction != Action.Jump &&
                 (!playerBody || !motor.bounds.Intersects(playerBody.bounds))) RestorePlayerCollision();
             if (CurrentAction is Action.Chase or Action.Punch or Action.Swipe) SelectCombatTarget();
+            var robot = OrbitalRobotSummon.Active;
+            robotTarget = robot && robot.DrawsAggro(transform.position) ? robot : null;
             TickWave();
             if (CurrentAction == Action.Dead) return;
-            if (!player || player.Health <= 0) { SetAnimation("Idle", 1); return; }
+            if (!robotTarget && (!player || player.Health <= 0)) { SetAnimation("Idle", 1); return; }
             elapsed += Time.deltaTime;
             if (CurrentAction == Action.Chase) Chase();
             else if (CurrentAction == Action.Windup)
@@ -167,7 +172,7 @@ namespace MiningSimulator.Ores
                 {
                     var strike = CurrentAction == Action.Punch ? data.punch : data.swipe;
                     float hitAt = duration * strike.hitTime;
-                    Face(player.transform.position);
+                    Face(TargetPosition);
                     Pursue(false);
                     if (!impacted && elapsed >= hitAt) { impacted = true; Melee(strike); }
                 }
@@ -181,7 +186,7 @@ namespace MiningSimulator.Ores
                 if (elapsed >= duration + data.recovery) Begin(Action.Chase, "Idle", 1, 0);
             }
             if (CurrentAction != Action.Jump && !movedOnTerrain &&
-                !terrainMotor.TryMove(Vector3.zero, Time.deltaTime, player.transform.position))
+                !terrainMotor.TryMove(Vector3.zero, Time.deltaTime, TargetPosition))
             {
                 gravity = motor.isGrounded ? -2 : Mathf.Max(-30, gravity + Physics.gravity.y * Time.deltaTime);
                 motor.Move(Vector3.up * gravity * Time.deltaTime);
@@ -231,9 +236,9 @@ namespace MiningSimulator.Ores
 
         private void Chase()
         {
-            if(!player.IsTargetable){SetAnimation("Idle",1);return;}
+            if(!robotTarget && !player.IsTargetable){SetAnimation("Idle",1);return;}
             if (terrainMotor.IsTraversing) { Pursue(true); return; }
-            float distance = FlatDistance(player.transform.position);
+            float distance = FlatDistance(TargetPosition);
             if (health.Health < health.MaxHealth && Time.time >= nextRoar && Time.time >= nextRoarCheck)
             {
                 nextRoarCheck = Time.time + data.roarCheckSeconds;
@@ -246,7 +251,7 @@ namespace MiningSimulator.Ores
             if (distance > data.jumpRange && Time.time >= nextJump)
             {
                 // Commit now, including destination: dodging during the tell remains useful.
-                jumpTarget = player.transform.position;
+                jumpTarget = TargetPosition;
                 var grid = WorldNavigationGrid.Instance;
                 if (grid && grid.TryProject(jumpTarget, 5, out var ground)) jumpTarget = ground;
                 else if (Physics.Raycast(jumpTarget + Vector3.up * data.height, Vector3.down,
@@ -254,7 +259,7 @@ namespace MiningSimulator.Ores
                     jumpTarget = landing.point;
                 Begin(Action.Windup, "Idle", 1, data.jumpWindup); return;
             }
-            if (distance <= data.meleeRange && !terrainMotor.DifferentTier(player.transform.position))
+            if (distance <= data.meleeRange && !terrainMotor.DifferentTier(TargetPosition))
             {
                 bool punch = Random.value < .5f;
                 var strike = punch ? data.punch : data.swipe;
@@ -265,26 +270,26 @@ namespace MiningSimulator.Ores
         }
         private void Pursue(bool animate)
         {
-            float distance=FlatDistance(player.transform.position);
-            if(distance<=motor.radius+.75f&&!terrainMotor.DifferentTier(player.transform.position))return;
+            float distance=FlatDistance(TargetPosition);
+            if(distance<=motor.radius+.75f&&!terrainMotor.DifferentTier(TargetPosition))return;
             if (distance >= data.startRunningDistance) running = true;
             else if (distance <= data.stopRunningDistance) running = false;
             if(animate)SetAnimation(running ? "Run" : "Walk", 1);
             float speed = (running ? data.runSpeed : data.walkSpeed) *
                 (health.EnemyStatus ? health.EnemyStatus.MovementMultiplier : 1f);
-            if (terrainMotor.TryPursue(player.transform.position, data.meleeRange, false, out var direct))
+            if (terrainMotor.TryPursue(TargetPosition, data.meleeRange, false, out var direct))
             {
-                Face(player.transform.position);
-                movedOnTerrain = terrainMotor.TryMove(direct * speed, Time.deltaTime, player.transform.position);
+                Face(TargetPosition);
+                movedOnTerrain = terrainMotor.TryMove(direct * speed, Time.deltaTime, TargetPosition);
                 if (movedOnTerrain) return;
             }
             var navigation = WorldNavigationGrid.Instance;
             if (!MonsterTerrainController.UsesBlockTerrain && navigation && navigation.HasBaked && !pathPending && Time.time >= nextPath)
             {
                 pathPending = true; nextPath = Time.time + .75f;
-                navigation.RequestPath(this, transform.position, player.transform.position, OnPath, motor.radius, motor.height);
+                navigation.RequestPath(this, transform.position, TargetPosition, OnPath, motor.radius, motor.height);
             }
-            Vector3 destination = player.transform.position;
+            Vector3 destination = TargetPosition;
             if (path.Count > 0)
             {
                 while (pathIndex < path.Count - 1 && FlatDistance(path[pathIndex]) < 1) pathIndex++;
@@ -323,11 +328,16 @@ namespace MiningSimulator.Ores
         }
         private void Melee(GodBossData.Strike strike)
         {
-            Vector3 delta = player.transform.position - transform.position;
-            if (Mathf.Abs(delta.y) > data.height || FlatDistance(player.transform.position) > data.meleeRange) return;
+            Vector3 delta = TargetPosition - transform.position;
+            if (Mathf.Abs(delta.y) > data.height || FlatDistance(TargetPosition) > data.meleeRange) return;
             delta.y = 0;
             if (Vector3.Angle(transform.forward, delta) > data.attackHalfAngle) return;
-            if (player.DealDamage(strike.damage*DamageMultiplier, CombatDamageType.Physical, gameObject) <= 0) return;
+            if (robotTarget)
+            {
+                robotTarget.ReceiveEnemyHit(strike.damage * DamageMultiplier, CombatDamageType.Physical);
+                return;
+            }
+            if (player.DealDamage(strike.damage * DamageMultiplier, CombatDamageType.Physical, gameObject) <= 0) return;
             if (playerMotor && strike.knockback > 0) playerMotor.ApplyKnockback(delta.normalized * strike.knockback, .3f);
             if (CurrentAction == Action.Swipe)
             {
@@ -360,14 +370,15 @@ namespace MiningSimulator.Ores
                 ring[i] = waveCenter + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * waveDistance;
             }
             wave.SetPositions(ring);
-            if (!waveHit && player && player.Health > 0)
+            if (!waveHit && (robotTarget || (player && player.Health > 0)))
             {
-                Vector3 delta = player.transform.position - waveCenter;
+                Vector3 delta = TargetPosition - waveCenter;
                 float y = delta.y; delta.y = 0; float distance = delta.magnitude;
                 if (Mathf.Abs(y) < 1.5f && distance >= previous - data.waveThickness && distance <= waveDistance + data.waveThickness)
                 {
                     waveHit = true;
-                    if (player.DealDamage(data.jumpDamage*DamageMultiplier, CombatDamageType.Physical, gameObject) > 0 && playerMotor)
+                    if (robotTarget) robotTarget.ReceiveEnemyHit(data.jumpDamage * DamageMultiplier, CombatDamageType.Physical);
+                    else if (player.DealDamage(data.jumpDamage*DamageMultiplier, CombatDamageType.Physical, gameObject) > 0 && playerMotor)
                         playerMotor.ApplyKnockback(delta.normalized * data.jumpKnockback + Vector3.up * 3, .7f);
                 }
             }

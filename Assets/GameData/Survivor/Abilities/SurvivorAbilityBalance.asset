@@ -19,18 +19,6 @@ MonoBehaviour:
         baseValue: 2
         perLevel: 0.25
       pullSpeed: 8
-    chainShot:
-      title: Chain Shot
-      baseDamagePercent: 20
-      flatDamage:
-        baseValue: 1
-        perLevel: 1
-    momentum:
-      title: Momentum
-      bonusSpeedPerStack: 20
-      damagePerStack:
-        baseValue: 1
-        perLevel: 1
     armoredStrike:
       title: Armored Strike
       flatDamage:
@@ -66,7 +54,7 @@ MonoBehaviour:
       volume: 0.65
       flatDamage:
         baseValue: 0.25
-        perLevel: 0.25
+        perLevel: 1
       enemyMaxHealthPercent: 1
       tickInterval: 1
       duration: 3
@@ -120,12 +108,6 @@ MonoBehaviour:
       radius:
         baseValue: 1
         perLevel: 0.5
-    ricochet:
-      title: Ricochet
-      baseDamagePercent: 15
-      flatDamage:
-        baseValue: 1
-        perLevel: 1
     invulnerability:
       title: Invulnerability
       cooldown:
@@ -133,21 +115,7 @@ MonoBehaviour:
         perLevel: -0.25
       minimumCooldown: 1
       duration: 1
-    quickening:
-      title: Quickening
-      bonus:
-        baseValue: 15
-        perLevel: 1
-    flatPower:
-      title: Flat Power
-      bonus:
-        baseValue: 1
-        perLevel: 1
   rare:
-    twinMagic:
-      title: Twin Magic
-      flatDamage: 1
-      baseDamagePercent: 10
     reactiveArmor:
       title: Reactive Armor
       armorPerEnemy: 1
@@ -178,12 +146,6 @@ MonoBehaviour:
       flatDamage:
         baseValue: 1
         perLevel: 1
-    bossVitality:
-      title: Boss Vitality
-      killsPerReward: 10
-      maxHealthReward:
-        baseValue: 1
-        perLevel: 1
     doubleChoice:
       title: Double Choice
       choices: 2
@@ -192,17 +154,6 @@ MonoBehaviour:
       title: Triple Choice
       choices: 3
       basicDropBonus: 15
-    frostbite:
-      title: Frostbite
-      sound: {fileID: 8300000, guid: b2eb8733a7418e247aa1871950890fd6, type: 3}
-      volume: 0.65
-      soundInterval: 0.25
-      slowPercent: 30
-      damageTakenPercent:
-        baseValue: 1
-        perLevel: 1
-      duration: 3
-      tint: {r: 0.25, g: 0.65, b: 1, a: 1}
     cardFortune:
       title: Card Fortune
       dropBonus:
@@ -306,3 +257,12 @@ MonoBehaviour:
     thresholdHealth: 500
     healingBonus: 25
     defenseBonus: 15
+  moneyMoney:
+    title: Money,Money
+    goldPerRing: 10
+    damagePerLevel: 1
+    attackDamagePercent: 10
+    radius: 2.2
+    turnsPerSecond: 0.65
+    hitRadius: 0.45
+    flightSpeed: 18

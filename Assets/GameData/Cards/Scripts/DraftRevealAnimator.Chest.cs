@@ -20,6 +20,10 @@ namespace MiningSimulator.Ores
             chestEventOwner = hooks;
             CreateArtwork();
             BuildChestIntro();
+            halo.rectTransform.offsetMin = new Vector2(-75f, -107f);
+            halo.rectTransform.offsetMax = new Vector2(75f, 107f);
+            sunburst.rectTransform.offsetMin = new Vector2(-125f, -157f);
+            sunburst.rectTransform.offsetMax = new Vector2(125f, 157f);
         }
 
         internal Texture2D ChestSparkTexture => sparkTexture;
@@ -32,6 +36,8 @@ namespace MiningSimulator.Ores
             BeginChestIntro(showChest: false);
             chestTier = (int)rarity;
             chestTint = DraftRarity.Color(chestTier);
+            sunburst.color = Color.clear;
+            halo.color = Color.clear;
         }
 
         internal void StopSingleChest()
@@ -55,7 +61,6 @@ namespace MiningSimulator.Ores
         private void SettleSingleChest(float settle)
         {
             chestDim.color = Color.clear;
-            chestIntro.anchoredPosition = Vector2.down * (164f * settle);
             chestIntro.localScale = Vector3.one * Mathf.Lerp(1f, 1.12f, settle);
             chestIntro.localRotation = Quaternion.identity;
             chestLid.rectTransform.localRotation = Quaternion.Euler(-115f, 0, 0);
@@ -179,7 +184,7 @@ namespace MiningSimulator.Ores
             float beat = charge * (2f + charge * 5f);
             float shake = Mathf.Sin(beat * 2f * Mathf.PI) * charge * (1f - pop);
             chestGroup.alpha = 1f - fan * .53f;
-            chestIntro.anchoredPosition = Vector2.down * (152f * fan);
+            if (!singleChest) chestIntro.anchoredPosition = Vector2.down * (152f * fan);
             chestIntro.localRotation = Quaternion.Euler(0, 0, shake * 7f);
             chestIntro.localScale = new Vector3(1f + shake * .14f, 1f - shake * .12f, 1f);
             chestLid.rectTransform.localRotation = Quaternion.Euler(-115f * OutBack(pop), 0, 0);
@@ -206,7 +211,7 @@ namespace MiningSimulator.Ores
                 if (shockwave)
                     shockwave.Emit(new ParticleSystem.EmitParams
                     {
-                        position = Vector3.up * 16f, startColor = chestTint, startSize = 290f, startLifetime = .53f
+                        position = singleChest ? Vector3.zero : Vector3.up * 16f, startColor = chestTint, startSize = 290f, startLifetime = .53f
                     }, 1);
                 if (chestSparks)
                     for (int i = 0; i < 48; i++)

@@ -4,7 +4,6 @@ using MiningSimulator.Ores;
 
 namespace GameData.Player.Script
 {
-    public enum ProjectileElement { None, Fire, Ice }
     [DisallowMultipleComponent,RequireComponent(typeof(SurvivorAbilities))]
     public sealed partial class SurvivorAutoCombat : MonoBehaviour
     {
@@ -18,16 +17,6 @@ namespace GameData.Player.Script
         public int ShotSoundsPlayed{get;private set;}
         public int ImpactSoundsPlayed{get;private set;}
         public int IgniteSoundsPlayed{get;private set;}
-        private AudioSource frostVoice;
-        private float nextFrostSound;
-        public int FrostSoundsPlayed{get;private set;}
-        public void PlayFrostbite(Vector3 position)
-        {
-            var rule=Stats?Stats.AbilityData.epic.frostbite:SurvivorAbilityData.Fallback.epic.frostbite;
-            if(!audioManager||!rule.sound||Time.time<nextFrostSound||frostVoice&&frostVoice.isPlaying)return;
-            if(!frostVoice){var go=new GameObject("Frostbite SFX - single voice");go.transform.SetParent(pool.transform,false);frostVoice=go.AddComponent<AudioSource>();frostVoice.playOnAwake=false;frostVoice.loop=false;}
-            frostVoice.transform.position=position;audioManager.RegisterWorldSfxSource(frostVoice,rule.volume);frostVoice.clip=rule.sound;frostVoice.pitch=1;frostVoice.Play();nextFrostSound=Time.time+rule.soundInterval;FrostSoundsPlayed++;
-        }
         public void PlayIgnite(Vector3 position)
         {
             var rule=Stats?Stats.AbilityData.common.ignite:SurvivorAbilityData.Fallback.common.ignite;
@@ -101,12 +90,11 @@ namespace GameData.Player.Script
             return rate * (data && data.energyOrb ? Mathf.Max(.01f, data.energyOrb.fireRateMultiplier) : 1f);
         }
         public int TrueProjectileCount=>Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.TrueBarrage)>0?Mathf.Clamp(Mathf.RoundToInt(Stats.AbilityData.epic.trueBarrage.projectileCount.At(Stats.UpgradeLevel(SurvivorUpgradeId.TrueBarrage))),0,SurvivorUpgradeData.LevelCap):0;
-        private int ElementalProjectileCount=>(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.Burn)>0?1:0)+(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.Frostbite)>0?1:0);
-        public int ProjectileCount=>OrbProjectileCount+ElementalProjectileCount+(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.TwinMagic)>0?1:0)+TrueProjectileCount;
+        public int ProjectileCount => OrbProjectileCount + TrueProjectileCount;
         private int PoolLimit=>Mathf.Max(data.poolCapacity,ProjectileCount*Mathf.CeilToInt(AttackRange/Mathf.Max(.1f,ProjectileSpeed)/AttackInterval+2)+(Stats?Mathf.Clamp(Stats.AbilityData.common.orbBarrage.orbCount,1,99):5));
         public float ProjectileSpeed=>BaseProjectileSpeed*(Stats?Stats.GunBulletSpeedMultiplier:1);
         public bool CanAttack=>enabled&&data&&health&&health.Health>0&&Time.timeScale>0&&!(cards&&cards.IsChoosing)&&!(ui&&ui.BlocksGameplay)&&!(menu&&menu.IsOpen);
-        private sealed class Bolt {public GameObject go,visual,prefab;public Transform transform;public Renderer renderer;public Color color;public TrailRenderer trail;public CharacterHealth target;public float damage,remaining;public bool secondary,canBounce,abilityProc,giant;public CombatDamageType type;public ProjectileElement element;public int spawnFrame,critTier;public uint targetLease;}
+        private sealed class Bolt {public GameObject go,visual,prefab;public Transform transform;public Renderer renderer;public Color color;public TrailRenderer trail;public CharacterHealth target;public float damage,remaining;public bool secondary,canBounce,abilityProc,giant;public CombatDamageType type;public int spawnFrame,critTier;public uint targetLease;}
 
         private float ProjectileCriticalChance(PlayerSupportUpgrades support) =>
             (Stats ? Stats.CriticalChance : (data ? data.criticalChancePercent : 0f) * .01f) +
@@ -189,18 +177,14 @@ namespace GameData.Player.Script
             VolleysFired++;
             if(audioManager&&shotSfx){audioManager.PlayWorldSfx(shotSfx,Origin,shotVolume);ShotSoundsPlayed++;}
             volleyTargets.Sort((a,b)=>(a.transform.position-transform.position).sqrMagnitude.CompareTo((b.transform.position-transform.position).sqrMagnitude));CurrentTarget=volleyTargets[0];
-            int twin=Stats?Stats.UpgradeLevel(SurvivorUpgradeId.TwinMagic):0;
-            int extras=TrueProjectileCount+(twin>0?1:0)+ElementalProjectileCount;
-            Launch(CurrentTarget,EffectiveDamage,origin:Origin);
-            if(twin>0)Launch(volleyTargets.Count>1?volleyTargets[1]:CurrentTarget,Stats.AbilityData.rare.twinMagic.flatDamage+Stats.AbilityData.rare.twinMagic.baseDamagePercent*.01f*BaseDamage,true,CombatDamageType.Magic,false,BonusProjectileOrigin(0,extras,CurrentTarget));
-            int extra=TrueProjectileCount;
-            for(int i=0;i<extra;i++){
-                var target=volleyTargets.Count>1?volleyTargets[1+i%(volleyTargets.Count-1)]:CurrentTarget;
-                Launch(target,EffectiveDamage*Stats.AbilityData.epic.trueBarrage.attackDamagePercent*.01f,true,CombatDamageType.True,false,BonusProjectileOrigin(i+(twin>0?1:0),extras,CurrentTarget));
+            Launch(CurrentTarget, EffectiveDamage, origin: Origin);
+            int extra = TrueProjectileCount;
+            for (int i = 0; i < extra; i++)
+            {
+                var target = volleyTargets.Count > 1 ? volleyTargets[1 + i % (volleyTargets.Count - 1)] : CurrentTarget;
+                Launch(target, EffectiveDamage * Stats.AbilityData.epic.trueBarrage.attackDamagePercent * .01f,
+                    true, CombatDamageType.True, false, BonusProjectileOrigin(i, extra, CurrentTarget));
             }
-            int elementIndex=TrueProjectileCount+(twin>0?1:0);
-            if(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.Burn)>0)Launch(CurrentTarget,EffectiveDamage,true,origin:BonusProjectileOrigin(elementIndex++,extras,CurrentTarget),element:ProjectileElement.Fire);
-            if(Stats&&Stats.UpgradeLevel(SurvivorUpgradeId.Frostbite)>0)Launch(CurrentTarget,EffectiveDamage,true,origin:BonusProjectileOrigin(elementIndex,extras,CurrentTarget),element:ProjectileElement.Ice);
         }
         private bool FireNativeVolley(NativeHordeRuntime native, float range, float best)
         {
@@ -226,20 +210,10 @@ namespace GameData.Player.Script
                 support.Scaled(SupportUpgradeId.ProjectileKnockback, 1f, .25f) * .01f : 0f;
             Vector3 direction = NativeAimPoint.Value - origin;
             float lifetime = Mathf.Max(.04f, range / ProjectileSpeed);
-            var balance = Stats ? Stats.AbilityData : SurvivorAbilityData.Fallback;
-            int ricochet = Stats ? Stats.UpgradeLevel(SurvivorUpgradeId.Ricochet) : 0;
-            int split = Stats ? Stats.UpgradeLevel(SurvivorUpgradeId.SplitShot) : 0;
-            var bounce = ricochet > 0 ? balance.uncommon.ricochet : balance.common.chainShot;
-            var impact = new ProjectileManager.Impact
-            {
-                bounceRange = range,
-                attackRange = range,
-                bounceDamage = bounce.baseDamagePercent * .01f * BaseDamage + bounce.flatDamage.At(Mathf.Max(ricochet, split))
-            };
-            int bounces = ricochet > 0 || split > 0 ? 1 : 0;
             if (!native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius, EffectiveDamage, lifetime,
-                    gameObject, critChance: crit, critMult: Stats ? Stats.CriticalMultiplier : 2f, knockback: impulse, bounces: bounces, impact: impact, visual: ProjectilePrefab)) return false;
-            FireNativeExtras(native, origin, direction, lifetime, balance, impact, ricochet);
+                    gameObject, critChance: crit, critMult: Stats ? Stats.CriticalMultiplier : 2f, knockback: impulse,
+                    impact: new ProjectileManager.Impact { weaponHit = true }, visual: ProjectilePrefab)) return false;
+            FireNativeExtras(native, origin, direction, lifetime);
             float interval = AttackInterval;
             nextAttack = Time.time - nextAttack > interval ? Time.time + interval : nextAttack + interval;
             VolleysFired++;
@@ -247,42 +221,14 @@ namespace GameData.Player.Script
             return true;
         }
 
-        private void FireNativeExtras(NativeHordeRuntime native, Vector3 origin, Vector3 direction, float lifetime,
-            SurvivorAbilityData balance, ProjectileManager.Impact impact, int ricochet)
+        private void FireNativeExtras(NativeHordeRuntime native, Vector3 origin, Vector3 direction, float lifetime)
         {
-            if (Stats)
-            {
-                int twin = Stats.UpgradeLevel(SurvivorUpgradeId.TwinMagic);
-                if (twin > 0)
-                    native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius, balance.rare.twinMagic.flatDamage +
-                        balance.rare.twinMagic.baseDamagePercent * .01f * BaseDamage, lifetime, gameObject, CombatDamageType.Magic, visual: ProjectilePrefab);
-                for (int i = 0; i < TrueProjectileCount; i++)
-                    native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius, EffectiveDamage *
-                        balance.epic.trueBarrage.attackDamagePercent * .01f, lifetime, gameObject, CombatDamageType.True, visual: ProjectilePrefab);
-                int burn = Stats.UpgradeLevel(SurvivorUpgradeId.Burn);
-                if (burn > 0)
-                {
-                    var rule = balance.common.ignite;
-                    var fire = impact;
-                    fire.burnDamage = rule.flatDamage.At(burn);
-                    fire.burnMaxHealth = rule.enemyMaxHealthPercent * .01f;
-                    fire.burnInterval = rule.tickInterval;
-                    fire.burnDuration = rule.duration;
-                    native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius, EffectiveDamage, lifetime,
-                        gameObject, bounces: ricochet > 0 ? 1 : 0, impact: fire, visual: data.fireProjectilePrefab ? data.fireProjectilePrefab : ProjectilePrefab);
-                }
-                int frost = Stats.UpgradeLevel(SurvivorUpgradeId.Frostbite);
-                if (frost > 0)
-                {
-                    var rule = balance.epic.frostbite;
-                    var ice = impact;
-                    ice.slowDuration = rule.duration;
-                    ice.slowMultiplier = 1f - rule.slowPercent * .01f;
-                    ice.damageTaken = rule.damageTakenPercent.At(frost) * .01f;
-                    native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius, EffectiveDamage, lifetime,
-                        gameObject, bounces: ricochet > 0 ? 1 : 0, impact: ice, visual: data.iceProjectilePrefab ? data.iceProjectilePrefab : ProjectilePrefab);
-                }
-            }
+            if (!Stats) return;
+            var rule = Stats.AbilityData.epic.trueBarrage;
+            for (int i = 0; i < TrueProjectileCount; i++)
+                native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius,
+                    EffectiveDamage * rule.attackDamagePercent * .01f, lifetime, gameObject,
+                    CombatDamageType.True, visual: ProjectilePrefab);
         }
 
         public Vector3 BonusProjectileOrigin(int index,int count,CharacterHealth target)
@@ -335,7 +281,7 @@ namespace GameData.Player.Script
                 return style==ProjectileAppearance.Ice?data.iceProjectilePrefab:style==ProjectileAppearance.Fire?data.fireProjectilePrefab:style==ProjectileAppearance.Toxic?data.toxicProjectilePrefab:data.normalProjectilePrefab;
             }
         }
-        public void Launch(CharacterHealth target,float damage,bool secondary=false,CombatDamageType type=CombatDamageType.Physical,bool canBounce=true,Vector3? origin=null,bool abilityProc=false,ProjectileElement element=ProjectileElement.None)
+        public void Launch(CharacterHealth target,float damage,bool secondary=false,CombatDamageType type=CombatDamageType.Physical,bool canBounce=true,Vector3? origin=null,bool abilityProc=false)
         {
             if (!target || !target.IsTargetable || !pool) return;
             var support = Stats ? Stats.Support : null;
@@ -348,14 +294,14 @@ namespace GameData.Player.Script
             }
             float chance = ProjectileCriticalChance(support);
             int tier = chance > 0f ? CombatCritical.RollTier(chance, Random.value) : 0;
-            LaunchBolt(target, CombatCritical.Scale(damage, Stats ? Stats.CriticalMultiplier : 2f, tier), secondary, type, canBounce, origin, abilityProc, element, giant, tier);
+            LaunchBolt(target, CombatCritical.Scale(damage, Stats ? Stats.CriticalMultiplier : 2f, tier), secondary, type, canBounce, origin, abilityProc, giant, tier);
         }
 
         private void LaunchBolt(CharacterHealth target, float damage, bool secondary, CombatDamageType type,
-            bool canBounce, Vector3? origin, bool abilityProc, ProjectileElement element, bool giant, int critTier)
+            bool canBounce, Vector3? origin, bool abilityProc, bool giant, int critTier)
         {
             if (!target || !target.IsTargetable || !pool) return;
-            var prefab=element==ProjectileElement.Fire?data.fireProjectilePrefab:element==ProjectileElement.Ice?data.iceProjectilePrefab:ProjectilePrefab;
+            var prefab = ProjectilePrefab;
             int limit = PoolLimit;
             Bolt bolt=RentBolt(prefab, limit);
             if(bolt==null)
@@ -385,7 +331,7 @@ namespace GameData.Player.Script
             bolt.renderer.enabled=!prefab;bolt.trail.enabled=!prefab;
             Vector3 start=origin??Origin;
             bolt.spawnFrame=Time.frameCount;bolt.go.SetActive(true);bolt.transform.position=start;var direction=Point(target)-start;if(direction.sqrMagnitude>.0001f)bolt.transform.rotation=Quaternion.LookRotation(direction);
-            bolt.target=target;bolt.targetLease=target.PoolLease;bolt.damage=damage;bolt.secondary=secondary;bolt.type=type;bolt.canBounce=canBounce;bolt.abilityProc=abilityProc;bolt.element=element;
+            bolt.target=target;bolt.targetLease=target.PoolLease;bolt.damage=damage;bolt.secondary=secondary;bolt.type=type;bolt.canBounce=canBounce;bolt.abilityProc=abilityProc;
             bolt.giant = giant;
             bolt.critTier = critTier;
             float radius = ProjectileRadius * (giant ? 1.35f : 1f);
@@ -445,13 +391,13 @@ namespace GameData.Player.Script
                 if(b.remaining>0 && Vector3.SqrMagnitude(b.transform.position-destination)>radius*radius)continue;
                 Vector3 hitPoint=b.transform.position;Vector3 flashPoint=ImpactSurface(target,destination,incoming);
                 // Damage/death callbacks may remove the victim; release the slot before spawning a bounce.
-                float damage=b.damage;int critTier=b.critTier;bool secondary=b.secondary,canBounce=b.canBounce,proc=b.abilityProc;var type=b.type;var element=b.element;var impactColor=b.color;
+                float damage=b.damage;int critTier=b.critTier;bool secondary=b.secondary,canBounce=b.canBounce,proc=b.abilityProc;var type=b.type;var impactColor=b.color;
                 ReleaseBolt(index);
-                float dealt=target.DealDamageWithTrueBonus(damage,type,gameObject,0,!secondary,false,proc,critTier, weaponHit: data.energyOrb && !secondary && !proc);
+                float dealt=target.DealDamageWithTrueBonus(damage,type,gameObject,0,!secondary,false,proc,critTier, weaponHit: !secondary && !proc);
                 if(dealt>0)
                 {
                     HitsLanded++;PlayContactImpact(flashPoint,incoming,impactColor);
-                    if(abilities)abilities.ProjectileHit(target,damage,dealt,secondary,canBounce,hitPoint,element);
+                    if(abilities)abilities.ApplyProjectileLeech(dealt, secondary);
                     var support = Stats ? Stats.Support : null;
                     if (support && target && target.IsTargetable)
                     {
@@ -578,7 +524,7 @@ namespace GameData.Player.Script
             Gizmos.color=previous;
         }
         private void ClearBolts(){foreach(var effect in impactParticles)if(effect.go)effect.go.SetActive(false);foreach(var flash in impacts)if(flash.go)flash.go.SetActive(false);for(int i=0;i<bolts.Count;i++)if(bolts[i]!=null)ReleaseBolt(i);bolts.Clear();}
-        private void OnDisable(){rockets?.Clear();ClearRapier();CurrentTarget=null;ClearBolts();if(frostVoice)frostVoice.Stop();}
+        private void OnDisable(){rockets?.Clear();ClearRapier();CurrentTarget=null;ClearBolts();}
         private void OnDestroy(){rockets?.Dispose();DisposeRapier();if(pool)Destroy(pool);if(material)Destroy(material);if(impactMaterial)Destroy(impactMaterial);}
     }
 }

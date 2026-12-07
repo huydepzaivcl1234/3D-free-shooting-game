@@ -31,7 +31,6 @@ namespace GameData.Player.Script
             float impulse = weapon.knockback + (support ? MonsterTerrainRules.StandardImpactSpeed *
                 support.Scaled(SupportUpgradeId.ProjectileKnockback, 1f, .25f) * .01f : 0f);
             Vector3 center = transform.position + Vector3.up * weapon.muzzleHeight;
-            bool hasExtras = Stats && (Stats.UpgradeLevel(SurvivorUpgradeId.TwinMagic) > 0 || TrueProjectileCount > 0 || ElementalProjectileCount > 0);
             float lifetime = OrbLifetime;
             int aimed = FindOrbTargets(native, center, count, radius, weapon.muzzleRadius, range, speed * lifetime, best);
             if (aimed == 0)
@@ -45,7 +44,7 @@ namespace GameData.Player.Script
             var impact = new ProjectileManager.Impact
             {
                 bounceRange = Mathf.Min(range, weapon.bounceRange * Mathf.Sqrt(speed / weapon.projectileSpeed * OrbSizeMultiplier)),
-                bounceDamage = damage, attackRange = range
+                bounceDamage = damage, attackRange = range, weaponHit = true
             };
             bool fired = false;
             for (int i = 0; i < count; i++)
@@ -58,9 +57,7 @@ namespace GameData.Player.Script
             float interval = AttackInterval;
             nextAttack = Time.time - nextAttack > interval ? Time.time + interval : nextAttack + interval;
             if (!fired) return false;
-            if (hasExtras)
-                FireNativeExtras(native, center, orbAim[0] - center, lifetime, Stats.AbilityData, impact,
-                    Stats.UpgradeLevel(SurvivorUpgradeId.Ricochet));
+            FireNativeExtras(native, center, orbAim[0] - center, lifetime);
             VolleysFired++;
             if (audioManager && shotSfx)
             {
@@ -79,20 +76,32 @@ namespace GameData.Player.Script
             var search = world.SearchTargets(root, range);
             float rangeSquared = range * range, travelSquared = travelReach * travelReach;
             int count = 0;
+            center = KeepOrbAboveGround(native, center, radius);
+            int skull = world.ActiveSkullIndex;
+            if (skull >= 0)
+                Consider(world.SkullAimPoint(skull, center.y), world.SkullBodyDistanceSquared(skull, center));
             while (search.Next(count == slots ? orbDistance[count - 1] : rangeSquared, out int index))
             {
+                if (index == skull) continue;
                 float distance = (root - (Vector3)world.positions[index]).sqrMagnitude;
-                if (distance > rangeSquared || count == 0 && distance > nearestLegacy) continue;
-                Vector3 target = world.HitCenter(index);
-                if (count == slots && distance >= orbDistance[count - 1]) continue;
+                Consider(world.HitCenter(index), distance);
+            }
+            return count;
+
+            void Consider(Vector3 target, float distance)
+            {
+                if (distance > rangeSquared || (count == 0 && distance > nearestLegacy) ||
+                    (count == slots && distance >= orbDistance[count - 1])) return;
+                target = KeepOrbAboveGround(native, target, radius);
                 Vector3 horizontal = target - center;
                 horizontal.y = 0f;
                 Vector3 muzzle = center + horizontal.normalized *
                     (horizontal.sqrMagnitude > muzzleRadius * muzzleRadius ? muzzleRadius : -muzzleRadius);
+                muzzle = KeepOrbAboveGround(native, muzzle, radius);
                 if ((muzzle - target).sqrMagnitude > travelSquared || !native.ClearShot(muzzle, target, radius))
                 {
                     muzzle = center;
-                    if ((muzzle - target).sqrMagnitude > travelSquared || !native.ClearShot(muzzle, target, radius)) continue;
+                    if ((muzzle - target).sqrMagnitude > travelSquared || !native.ClearShot(muzzle, target, radius)) return;
                 }
                 int at = Mathf.Min(count, slots - 1);
                 while (at > 0 && distance < orbDistance[at - 1])
@@ -107,7 +116,13 @@ namespace GameData.Player.Script
                 orbMuzzles[at] = muzzle;
                 count = Mathf.Min(count + 1, slots);
             }
-            return count;
+        }
+
+        private static Vector3 KeepOrbAboveGround(NativeHordeRuntime native, Vector3 point, float radius)
+        {
+            float ground = native.RocketGround(point);
+            if (float.IsFinite(ground)) point.y = Mathf.Max(point.y, ground + radius + .04f);
+            return point;
         }
     }
 }

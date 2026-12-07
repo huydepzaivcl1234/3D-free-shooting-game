@@ -13,7 +13,8 @@ namespace GameData.Player.Script
         private struct RapierLine
         {
             public Vector3 direction, offset, origin;
-            public float time, reach, radius, damage, critChance, critMult, knockback;
+            public EnemyHandle focusedSkull;
+            public float time, reach, radius, damage, critChance, critMult, knockback, lateralOffset;
             public CombatDamageType damageType;
         }
 
@@ -51,7 +52,21 @@ namespace GameData.Player.Script
             {
                 float size = (1f + Stats.UpgradeBonus(SurvivorUpgradeId.RapierSize) * .01f) * Stats.WeaponSizeMultiplier;
                 float reach = weapon.reach * size * AttackRangeMultiplier;
-                Vector3 forward = FindRapierDirection(native, weapon.baseAcquireRange * size * AttackRangeMultiplier);
+                var world = native ? native.Enemies : null;
+                int skull = world?.ActiveSkullIndex ?? -1;
+                EnemyHandle focusedSkull = default;
+                Vector3 forward;
+                float acquireRange = weapon.baseAcquireRange * size * AttackRangeMultiplier;
+                if (skull >= 0)
+                {
+                    float range = Mathf.Min(acquireRange, reach);
+                    if (world.SkullBodyDistanceSquared(skull, transform.position, planar: true) > range * range)
+                        return;
+                    focusedSkull = world.handles[skull];
+                    forward = Vector3.ProjectOnPlane((Vector3)world.positions[skull] - transform.position, Vector3.up);
+                }
+                else
+                    forward = FindRapierDirection(native, acquireRange);
                 if (forward.sqrMagnitude < .0001f)
                 {
                     forward = rapierBody ? rapierBody.linearVelocity : Vector3.zero;
@@ -59,7 +74,7 @@ namespace GameData.Player.Script
                     if (forward.sqrMagnitude < .09f)
                         forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
                 }
-                ScheduleRapier(weapon, forward.normalized, now, size, reach);
+                ScheduleRapier(weapon, forward.normalized, now, size, reach, focusedSkull);
             }
 
             while (rapierPending > 0 && rapierQueue[rapierHead].time <= now)
@@ -68,6 +83,16 @@ namespace GameData.Player.Script
                 rapierHead = (rapierHead + 1) % RapierCapacity;
                 rapierPending--;
                 line.origin = transform.position + Vector3.up * RapierHeight + line.offset;
+                if (line.focusedSkull.generation != 0)
+                {
+                    if (!native || !native.TryPosition(line.focusedSkull, out var boss)) continue;
+                    Vector3 root = transform.position + Vector3.up * RapierHeight;
+                    Vector3 towardBoss = Vector3.ProjectOnPlane(boss - root, Vector3.up).normalized;
+                    if (towardBoss == Vector3.zero) towardBoss = line.direction;
+                    line.origin = root + Vector3.Cross(Vector3.up, towardBoss) * line.lateralOffset;
+                    Vector3 aim = Vector3.ProjectOnPlane(boss - line.origin, Vector3.up);
+                    line.direction = aim.sqrMagnitude > .0001f ? aim.normalized : towardBoss;
+                }
                 if (native) FitRapierToTerrain(native, ref line);
                 if (line.reach <= 0f) continue;
                 HitRapierLine(native, line);
@@ -97,7 +122,8 @@ namespace GameData.Player.Script
             return direction;
         }
 
-        private void ScheduleRapier(MagicRapierWeaponData weapon, Vector3 forward, float now, float size, float reach)
+        private void ScheduleRapier(MagicRapierWeaponData weapon, Vector3 forward, float now, float size, float reach,
+            EnemyHandle focusedSkull)
         {
             int count = Mathf.Min(RapierThrustCount, RapierCapacity);
             int front = Mathf.Min(count, 6), rear = count - front;
@@ -109,12 +135,17 @@ namespace GameData.Player.Script
                 damage = stats.CalculateSurvivorDamage(weapon.damage + stats.UpgradeBonus(SurvivorUpgradeId.RapierDamage)),
                 critChance = stats.CriticalChance + stats.UpgradeBonus(SurvivorUpgradeId.RapierCritChance) * .01f,
                 critMult = stats.CriticalMultiplier + 2f * stats.UpgradeBonus(SurvivorUpgradeId.RapierCritDamage) * .01f,
-                damageType = weapon.damageType, knockback = weapon.knockback
+                damageType = weapon.damageType, knockback = weapon.knockback, focusedSkull = focusedSkull
             };
             for (int i = 0; i < count; i++)
             {
                 float angle, offset;
-                if (i < front)
+                if (focusedSkull.generation != 0)
+                {
+                    angle = 0f;
+                    offset = i == 0 ? 0f : ((i & 1) == 1 ? -1f : 1f) * Mathf.Min(.45f, .06f * ((i + 1) / 2));
+                }
+                else if (i < front)
                 {
                     // Fire the precise center thrust first, then alternate left and right.
                     int pairs = (front - 1) / 2;
@@ -133,6 +164,7 @@ namespace GameData.Player.Script
                 }
                 line.direction = Quaternion.AngleAxis(angle, Vector3.up) * forward;
                 line.offset = right * offset;
+                line.lateralOffset = offset;
                 line.time = now + i * RapierStagger;
                 rapierQueue[(rapierHead + i) % RapierCapacity] = line;
             }

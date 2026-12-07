@@ -29,12 +29,16 @@ namespace MiningSimulator.Ores
         {
             public float bounceDamage, bounceRange, burnDamage, burnDuration, burnInterval, burnMaxHealth,
                 slowMultiplier, slowDuration, damageTaken, attackRange;
-            public bool abilityProc;
+            public bool abilityProc, weaponHit;
             public EnemyHandle homingTarget;
         }
         private NativeArray<int> meshTypeIds;
         private NativeArray<HordeGpuInstance> fallbackGpu, orbGpu;
         private readonly HordeIndirectBatch orbRenderer;
+        private const int OrbImpactCapacity = 128;
+        private const float OrbImpactDuration = .12f;
+        private readonly OrbImpact[] orbImpacts = new OrbImpact[OrbImpactCapacity];
+        private int orbImpactCount;
         private readonly HordeProjectileVisuals visuals = new();
         private NativeArray<uint> sequence;
         private NativeArray<CombatDamageType> damageTypes;
@@ -56,14 +60,21 @@ namespace MiningSimulator.Ores
             public float3 impulse;
         }
 
+        private struct OrbImpact
+        {
+            public HordeGpuInstance instance;
+            public float expires;
+        }
+
         public ProjectileManager(int capacity)
         {
             renderer = new HordeIndirectBatch(HordeEffectMesh.Octahedron("Horde bolt"), capacity, null,
                 new Color(.35f, .78f, 1f), ownMesh: true);
             var orbShader = Resources.Load<Shader>("HordeEnergyOrb");
             if (orbShader && orbShader.isSupported)
-                orbRenderer = new HordeIndirectBatch(HordeEffectMesh.EnergyOrb(), capacity, null, Color.white, ownMesh: true, shaderOverride: orbShader);
-            orbGpu = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+                orbRenderer = new HordeIndirectBatch(HordeEffectMesh.EnergyOrb(), capacity + OrbImpactCapacity,
+                    null, Color.white, ownMesh: true, shaderOverride: orbShader);
+            orbGpu = new NativeArray<HordeGpuInstance>(capacity + OrbImpactCapacity, Allocator.Persistent);
             swirl = new NativeArray<float2>(capacity, Allocator.Persistent);
             InitializeThrows();
             positions = new NativeArray<float3>(capacity, Allocator.Persistent);
@@ -152,10 +163,17 @@ namespace MiningSimulator.Ores
             {
                 int slot = hit.slot;
                 var impact = impacts[slot];
-                if (enemies.Damage(hit.enemy, hit.damage, damageTypes[slot], sources[slot], hit.impulse, hit.critTier, impact.abilityProc, weaponHit: meshTypeIds[slot] == -1) > 0f)
+                if (enemies.Damage(hit.enemy, hit.damage, damageTypes[slot], sources[slot], hit.impulse, hit.critTier, impact.abilityProc, weaponHit: impact.weaponHit) > 0f)
                 {
                     HitsApplied++;
                     enemies.ApplyStatus(hit.enemy, impact, sources[slot]);
+                    if (meshTypeIds[slot] == -1 && orbRenderer != null && orbImpactCount < orbImpacts.Length)
+                    {
+                        float3 direction = directions[slot];
+                        var instance = OrbPose(positions[slot] - direction * .18f, direction,
+                            math.clamp(radii[slot], .18f, .85f), 0f, math.clamp(speeds[slot] * .04f, .6f, 2.5f));
+                        orbImpacts[orbImpactCount++] = new OrbImpact { instance = instance, expires = Time.time + OrbImpactDuration };
+                    }
                 }
                 if (bounceRemaining[slot] <= 0 || remainingLifetimes[slot] <= 0f) continue;
                 bounceRemaining[slot]--;
@@ -219,6 +237,17 @@ namespace MiningSimulator.Ores
                 else if (visual <= 0) fallbackGpu[fallbackCount++] = gpu[i];
                 else visuals.Add(visual, positions[i], directions[i], radii[i] * 2f);
             }
+            float now = Time.time;
+            int retained = 0;
+            for (int i = 0; i < orbImpactCount; i++)
+            {
+                var impact = orbImpacts[i];
+                if (impact.expires <= now) continue;
+                orbImpacts[retained++] = impact;
+                impact.instance.pose.z = 1f - math.saturate((impact.expires - now) / OrbImpactDuration);
+                orbGpu[orbCount++] = impact.instance;
+            }
+            orbImpactCount = retained;
             renderer.Draw(fallbackGpu, fallbackCount, view, bounds);
             orbRenderer?.Draw(orbGpu, orbCount, view, bounds);
             fallbackCount = 0;
@@ -236,6 +265,7 @@ namespace MiningSimulator.Ores
         {
             Array.Clear(sources, 0, Count);
             Count = HitsApplied = 0;
+            orbImpactCount = 0;
             hits.Clear();
             throws.Clear();
         }

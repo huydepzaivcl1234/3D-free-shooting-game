@@ -66,7 +66,7 @@ namespace MiningSimulator.Ores
         private string SizeKey => SeedKey + "/World Size";
         private string TerraceVersionKey => SeedKey + "/Terrace Version";
         private string LayoutKey => SeedKey + "/Layout";
-        private bool legacyTerraces;
+        private bool legacyTerraces, fillSurfaceDips;
         private float terraceDescent, surfaceRelief;
 
         public int Seed => seed;
@@ -95,8 +95,18 @@ namespace MiningSimulator.Ores
                 string layoutJson = GameSave.GetString(LayoutKey);
                 if (!string.IsNullOrEmpty(layoutJson))
                 {
-                    try { ApplyLayout(JsonUtility.FromJson<SurvivorIslandSettings.Layout>(layoutJson)); }
+                    try
+                    {
+                        var savedLayout = JsonUtility.FromJson<SurvivorIslandSettings.Layout>(layoutJson);
+                        ApplyLayout(savedLayout);
+                        if (savedLayout != null && savedLayout.flatGround) MigratesLegacyRun = true;
+                    }
                     catch (ArgumentException exception) { Debug.LogWarning(exception.Message, this); }
+                }
+                if (islandSettings && fillSurfaceDips != islandSettings.layout.fillSurfaceDips)
+                {
+                    fillSurfaceDips = islandSettings.layout.fillSurfaceDips;
+                    MigratesLegacyRun = true;
                 }
                 GenerateCurrentLayout(nextSeed);
             }
@@ -111,6 +121,7 @@ namespace MiningSimulator.Ores
             GameSave.SetString(LayoutKey, JsonUtility.ToJson(new SurvivorIslandSettings.Layout
             {
                 worldSize = worldSize, tilesPerSide = tilesPerSide, terraceSteps = terraceSteps, maxHeight = maxHeight,
+                fillSurfaceDips = fillSurfaceDips,
                 hilliness = hilliness, cliffSharpness = cliffSharpness, noiseScale = noiseScale,
                 terraceDescent = terraceDescent, surfaceRelief = surfaceRelief,
                 rampHalfWidth = rampHalfWidth, rampHalfLength = rampHalfLength,
@@ -143,6 +154,7 @@ namespace MiningSimulator.Ores
         private void ApplyLayout(SurvivorIslandSettings.Layout layout)
         {
             if (layout == null) return;
+            fillSurfaceDips = layout.fillSurfaceDips;
             worldSize = Mathf.Clamp(layout.worldSize, 80f, 480f);
             tilesPerSide = Mathf.Clamp(layout.tilesPerSide, 4, 32);
             terraceSteps = Mathf.Clamp(layout.terraceSteps, 2, 7);
@@ -187,7 +199,16 @@ namespace MiningSimulator.Ores
                 dirt = new float[HeightResolution, HeightResolution];
                 relief = UsesBlocks && surfaceRelief > 0f ? BuildSurfaceRelief(tiers, slopes) : null;
                 RasterizeTiles(tiers, slopes, heights, dirt, relief);
-                if (PrepareSpawns(heights, dirt, cells, random)) break;
+                if (PrepareSpawns(heights, dirt, cells, random))
+                {
+                    if (!fillSurfaceDips || relief == null) break;
+                    // Validate the original terrain first so filling dips doesn't pick a different map for this seed.
+                    for (int z = 0; z < relief.GetLength(0); z++)
+                    for (int x = 0; x < relief.GetLength(1); x++)
+                        relief[z, x] = Mathf.Max(0f, relief[z, x]);
+                    RasterizeTiles(tiers, slopes, heights, dirt, relief);
+                    if (PrepareSpawns(heights, dirt, cells, new System.Random(seed))) break;
+                }
                 heights = null;
             }
             if (heights == null)

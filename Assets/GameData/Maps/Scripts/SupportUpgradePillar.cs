@@ -220,7 +220,7 @@ namespace MiningSimulator.Ores
             bool restoring = RunCheckpoint.IsRestoring || (stage && stage.IsRestoringWorld);
             bool live = !restoring && player.isActiveAndEnabled && player.Health > 0f && Time.deltaTime > 0f &&
                 (!coordinator || !coordinator.BlocksGameplay) && (!menu || !menu.IsOpen);
-            if (groundRing) groundRing.enabled = horizontalDistance <= 28f * 28f && Mathf.Abs(offset.y) <= 7f;
+            if (groundRing) groundRing.enabled = !claimed && horizontalDistance <= 28f * 28f && Mathf.Abs(offset.y) <= 7f;
 
             if (restoring)
             {
@@ -330,7 +330,7 @@ namespace MiningSimulator.Ores
         {
             if (!chargeLabel) return;
             if (!view || !view.isActiveAndEnabled) view = Camera.main;
-            bool visible = view && (player.transform.position-transform.position).sqrMagnitude <= 28f*28f;
+            bool visible = !claimed && view && (player.transform.position-transform.position).sqrMagnitude <= 28f*28f;
             if (chargeLabel.enabled != visible) chargeLabel.enabled = visible;
             if (!visible) return;
             int percent = ChargePercent;
@@ -361,6 +361,13 @@ namespace MiningSimulator.Ores
             claimed = value;
             ChargePercent = value ? 100 : 0;
             DrawGroundCharge(ChargePercent);
+            if (chargeRing) chargeRing.enabled = !value;
+            if (value)
+            {
+                if (chargeLabel) chargeLabel.enabled = false;
+                if (groundRing) groundRing.enabled = false;
+                ShowCharge(false);
+            }
             if (groundRing) groundRing.startColor = groundRing.endColor = value ? ClaimedColor : ShrineColor;
             if (!lantern) return;
 
