@@ -108,9 +108,15 @@ namespace DialogueEditor
         }
 
         [UnityEditor.Callbacks.OnOpenAsset(1)]
+#if UNITY_6000_6_OR_NEWER
+        public static bool OpenDialogue(EntityId assetId, int line)
+#else
         public static bool OpenDialogue(int assetInstanceID, int line)
+#endif
         {
-#if UNITY_6000_5_OR_NEWER
+#if UNITY_6000_6_OR_NEWER
+            NPCConversation conversation = EditorUtility.EntityIdToObject(assetId) as NPCConversation;
+#elif UNITY_6000_5_OR_NEWER
             NPCConversation conversation = EditorUtility.EntityIdToObject((EntityId)assetInstanceID) as NPCConversation;
 #else
             NPCConversation conversation = EditorUtility.InstanceIDToObject(assetInstanceID) as NPCConversation;

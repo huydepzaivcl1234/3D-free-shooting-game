@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace MiningSimulator.Ores
@@ -6,12 +7,14 @@ namespace MiningSimulator.Ores
     /// <summary>Plays the configured shared UI sound when this button is clicked.</summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Button))]
-    public sealed class MiningButtonSfx : MonoBehaviour
+    public sealed class MiningButtonSfx : MonoBehaviour, IPointerEnterHandler
     {
         [SerializeField] private MiningAudioManager audioManager;
 
         private Button button;
         internal bool UseMainMenuSounds { get; set; }
+        internal bool MainMenuOnly { get; set; }
+        internal bool HoverOnly { get; set; }
 
         private void Awake()
         {
@@ -38,6 +41,11 @@ namespace MiningSimulator.Ores
             button?.onClick.RemoveListener(Play);
         }
 
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (UseMainMenuSounds && button && button.IsInteractable()) PlayHover();
+        }
+
         internal void PlayHover()
         {
             var clip = UseMainMenuSounds && audioManager && audioManager.AudioData
@@ -48,10 +56,11 @@ namespace MiningSimulator.Ores
 
         private void Play()
         {
+            if (HoverOnly) return;
             var clip = UseMainMenuSounds && audioManager && audioManager.AudioData
                 ? audioManager.AudioData.MainMenuClickSfx : null;
-            if (clip) audioManager.PlaySfx(clip, .8f);
-            else audioManager?.PlayButtonSfx();
+            if (clip) audioManager.PlaySfx(clip, .4f);
+            else if (!MainMenuOnly) audioManager?.PlayButtonSfx();
         }
 
         /// <summary>Allows runtime-authored buttons to use the shared SFX source immediately.</summary>

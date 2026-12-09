@@ -30,6 +30,7 @@ namespace GameData.Player.Script
         private RectTransform chest, reel;
         private Button chestButton;
         private Image reelIcon, reelBorder;
+        private AudioSource rollTickSource;
         private int lastReelStep, rewardIndex;
         private bool rolling;
         private DraftRevealAnimator openingFx;
@@ -250,7 +251,15 @@ namespace GameData.Player.Script
         private void Resolve(bool discard)
         {
             if (!committed || rolling || closing || elapsed < RevealSeconds || !loot) return;
-            if (loot.TryResolveSupportReward(discard)) Close();
+            if (loot.TryResolveSupportReward(discard))
+            {
+                if (discard)
+                {
+                    var audio = FindAnyObjectByType<MiningAudioManager>();
+                    if (audio) audio.PlaySupportChestBanishSfx();
+                }
+                Close();
+            }
             else
             {
                 failed = true;
@@ -283,6 +292,11 @@ namespace GameData.Player.Script
             elapsed = 0f;
             rolling = true;
             lastReelStep = -1;
+            if (rollTickSource)
+            {
+                var audio = FindAnyObjectByType<MiningAudioManager>();
+                if (audio) audio.RegisterSfxSource(rollTickSource);
+            }
             chestButton.interactable = false;
             chest.gameObject.SetActive(false);
             back.gameObject.SetActive(false);
@@ -307,11 +321,14 @@ namespace GameData.Player.Script
             if (t < 1f) return;
 
             rolling = false;
+            if (rollTickSource) rollTickSource.Stop();
             openingFx.StopSingleChest();
             reel.gameObject.SetActive(false);
             elapsed = 0f;
             reveal.alpha = 0f;
             reveal.gameObject.SetActive(true);
+            var audio = FindAnyObjectByType<MiningAudioManager>();
+            if (audio && reward != null) audio.PlaySupportChestRevealSfx();
             rarityRays.rectTransform.anchoredPosition = icon.rectTransform.anchoredPosition;
             rarityRays.gameObject.SetActive(true);
             banish.gameObject.SetActive(true);
@@ -334,6 +351,8 @@ namespace GameData.Player.Script
             reelIcon.enabled = reelIcon.sprite;
             reelBorder.color = RewardTint(preview.Rarity);
             lastReelStep = step;
+            if (step > 0 && step < ReelSteps && rollTickSource && !rollTickSource.isPlaying)
+                rollTickSource.Play();
         }
 
         internal static Color RewardTint(SupportUpgradeRarity rarity) => rarity switch
@@ -382,7 +401,7 @@ namespace GameData.Player.Script
                 if (reward != null && loot && loot.RewardPlayer && loot.RewardPlayer.Support)
                 {
                     int level = loot.RewardPlayer.Support.Level(reward.Id);
-                    rewardLevel.SetText(L("SUPPORT_CHEST_RANK_UP", "LV. {0} TO {1}"), level, level + 1);
+                    rewardLevel.SetText(L("SUPPORT_CHEST_RANK_UP", "LV. {0} TO {1}"), (float)level, (float)(level + 1));
                 }
                 actionLabel.SetText(L("SUPPORT_CHEST_TAKE", "TAKE"));
                 action.interactable = elapsed >= RevealSeconds && !closing;
@@ -463,6 +482,17 @@ namespace GameData.Player.Script
 
         private void Build()
         {
+            // Toy Crank Tick Single by loganzsound (CC0): https://freesound.org/people/loganzsound/sounds/774640/
+            var tick = Resources.Load<AudioClip>("SurvivorSupportChestRollTick");
+            if (tick)
+            {
+                rollTickSource = gameObject.AddComponent<AudioSource>();
+                rollTickSource.playOnAwake = false;
+                rollTickSource.spatialBlend = 0f;
+                rollTickSource.volume = .24f;
+                rollTickSource.clip = tick;
+            }
+
             var style = UIStyle.Shared;
             font = style && style.bodyFont ? style.bodyFont : TMP_Settings.defaultFontAsset;
             cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);

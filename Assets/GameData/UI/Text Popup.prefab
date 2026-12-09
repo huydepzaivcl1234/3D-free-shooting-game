@@ -135,7 +135,7 @@ MonoBehaviour:
   m_isUsingLegacyAnimationComponent: 0
   m_isVolumetricText: 0
   m_hasFontAssetChanged: 0
-  m_baseMaterial: {fileID: 2100000, guid: 316f956b856b45c448987b5018ec3ef4, type: 2}
+  m_baseMaterial: {fileID: -3281335901812705902, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
 --- !u!1 &188050
 GameObject:

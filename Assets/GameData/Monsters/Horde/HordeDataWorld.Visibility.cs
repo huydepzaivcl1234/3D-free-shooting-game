@@ -43,13 +43,13 @@ namespace MiningSimulator.Ores
 
         private void DisposeVisibility()
         {
-            frustum.Dispose();
-            isVisible.Dispose();
-            movementDebt.Dispose();
-            visibleInstances.Dispose();
-            renderStarts.Dispose();
-            renderCounts.Dispose();
-            frustumCount.Dispose();
+            if (frustum.IsCreated) frustum.Dispose();
+            if (isVisible.IsCreated) isVisible.Dispose();
+            if (movementDebt.IsCreated) movementDebt.Dispose();
+            if (visibleInstances.IsCreated) visibleInstances.Dispose();
+            if (renderStarts.IsCreated) renderStarts.Dispose();
+            if (renderCounts.IsCreated) renderCounts.Dispose();
+            if (frustumCount.IsCreated) frustumCount.Dispose();
         }
 
         public void Draw(Camera camera, Bounds bounds, float maxRenderDistance = 120f)

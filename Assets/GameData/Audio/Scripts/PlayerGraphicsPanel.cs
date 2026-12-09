@@ -253,6 +253,7 @@ namespace MiningSimulator.Ores
             image.sprite=buttonSprite;image.type=UnityEngine.UI.Image.Type.Sliced;
             var button=rect.gameObject.AddComponent<UnityEngine.UI.Button>();button.targetGraphic=image;
             button.onClick.AddListener(()=>click());
+            MiningAudioSettingsPanel.ApplyButtonSounds(button);
             var text=Text(rect,en,vi,Vector2.zero,size-new Vector2(12,2),17);text.alignment=TextAlignmentOptions.Center;
             return button;
         }

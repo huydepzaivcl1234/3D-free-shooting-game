@@ -48,7 +48,18 @@ namespace MiningSimulator.Ores
         private Material material, nearMaterial, farMaterial;
         private Camera view;
         private GameData.Player.Script.SurvivorDailyLoot chestLoot;
+        private sealed class FreeChest
+        {
+            public Gem State;
+            public GameObject Visual;
+        }
+
+        private const float FreeChestRadiusSquared = .81f;
+        private const float PickupChimeVolume = .43f;
+        private readonly List<FreeChest> freeChests = new();
         private Func<int, bool> openFreeChest;
+        private bool nativePickupsUnavailable;
+        private MiningAudioManager pickupAudio;
         private AudioSource pickupSound;
         private AudioClip pickupChime;
         private float lastChime = -10f;
@@ -64,6 +75,7 @@ namespace MiningSimulator.Ores
             terrain = FindAnyObjectByType<TerrainGenerator>();
             wallet = GetComponent<PlayerWallet>();
             if (!wallet) wallet = FindAnyObjectByType<PlayerWallet>();
+            openFreeChest = TryOpenFreeChest;
             pickupChime = Resources.Load<AudioClip>("SurvivorItemPickupChime");
             if (pickupChime)
             {
@@ -71,7 +83,8 @@ namespace MiningSimulator.Ores
                 pickupSound.playOnAwake = false;
                 pickupSound.spatialBlend = 0f;
                 pickupSound.clip = pickupChime;
-                pickupSound.volume = .43f;
+                pickupSound.volume = PickupChimeVolume;
+                BindPickupAudio();
             }
         }
 
@@ -88,25 +101,132 @@ namespace MiningSimulator.Ores
         internal bool PrepareNativePickups()
         {
             if (pickups != null) return true;
-            if (!SystemInfo.supportsIndirectArgumentsBuffer || !Shader.Find("Survivor/Horde/Indirect") ||
-                !Shader.Find("Survivor/Horde/Indirect").isSupported) return false;
-            chestLoot = FindAnyObjectByType<GameData.Player.Script.SurvivorDailyLoot>(FindObjectsInactive.Include);
-            openFreeChest = TryOpenFreeChest;
-            pickups = new PickupManager(480, chestLoot && chestLoot.data ? chestLoot.data.abilityBoxPrefab : null);
-            return true;
+            if (nativePickupsUnavailable) return false;
+            var billboardShader = Resources.Load<Shader>("SurvivorPickupBillboard");
+            if (!HordeIndirectBatch.SupportsDefaultShader() || (billboardShader && !billboardShader.isSupported))
+            {
+                nativePickupsUnavailable = true;
+                return false;
+            }
+            try
+            {
+                pickups = new PickupManager(480);
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
+            {
+                nativePickupsUnavailable = true;
+                Debug.LogWarning($"Indirect pickups are unavailable; using CPU XP and support chests. {ex.Message}", this);
+                return false;
+            }
         }
 
         internal bool DropPickup(PickupType type, Vector3 point, float value)
         {
-            if (!PrepareNativePickups()) return false;
+            if (!float.IsFinite(value) || value <= 0f || !float.IsFinite(point.sqrMagnitude)) return false;
             float floor = terrain && terrain.TrySample(point, out var surface, out _) ? surface.y + Hover : point.y;
-            point.y = Mathf.Max(point.y, floor + (type == PickupType.FreeChest ? .65f : .08f));
+            if (type == PickupType.FreeChest)
+            {
+                // A progression reward must not be merged into a remote chest by a graphics buffer limit.
+                point.y = floor;
+                freeChests.Add(new FreeChest
+                {
+                    State = new Gem { pickupType = (byte)type, position = point, groundY = floor, xp = value }
+                });
+                return true;
+            }
+            if (!PrepareNativePickups()) return false;
+            point.y = Mathf.Max(point.y, floor + .08f);
             return pickups.Spawn(type, point, value, floor, drop: true);
         }
 
-        private bool TryOpenFreeChest(int rewards) =>
-            UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
-            chestLoot && !chestLoot.ClaimsInteract && chestLoot.TryPrepareFreeSupportReward(rewards);
+        private bool TryOpenFreeChest(int rewards)
+        {
+            if (!chestLoot)
+                chestLoot = FindAnyObjectByType<GameData.Player.Script.SurvivorDailyLoot>(FindObjectsInactive.Include);
+            return chestLoot && !chestLoot.ClaimsInteract && chestLoot.TryPrepareFreeSupportReward(rewards);
+        }
+
+        private bool TryConsumeFreeChest(Vector3 center, Func<int, bool> open)
+        {
+            int nearest = -1;
+            float best = FreeChestRadiusSquared;
+            for (int i = 0; i < freeChests.Count; i++)
+            {
+                float distance = (freeChests[i].State.position - center).sqrMagnitude;
+                if (distance > best) continue;
+                best = distance;
+                nearest = i;
+            }
+            if (nearest < 0) return false;
+            var chest = freeChests[nearest];
+            int rewards = (int)Math.Min(int.MaxValue, Math.Max(1d, Math.Floor(chest.State.xp)));
+            if (!open(rewards)) return false;
+            freeChests.RemoveAt(nearest);
+            ReleaseFreeChestVisual(chest);
+            return true;
+        }
+
+        private void ShowFreeChests()
+        {
+            if (freeChests.Count == 0) return;
+            foreach (var chest in freeChests)
+            {
+                if (chest.Visual) continue;
+                if (!chestLoot)
+                    chestLoot = FindAnyObjectByType<GameData.Player.Script.SurvivorDailyLoot>(FindObjectsInactive.Include);
+                var prefab = chestLoot && chestLoot.data ? chestLoot.data.abilityBoxPrefab : null;
+                var source = prefab ? prefab.GetComponentInChildren<MeshFilter>(true) : null;
+                var sourceRenderer = source ? source.GetComponent<MeshRenderer>() : null;
+                GameObject visual;
+                var point = chest.State.position - Vector3.up * Hover;
+                if (source && source.sharedMesh && sourceRenderer)
+                {
+                    visual = new GameObject("Free Support Chest");
+                    var chestMesh = source.sharedMesh;
+                    visual.AddComponent<MeshFilter>().sharedMesh = chestMesh;
+                    var renderer = visual.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterials = sourceRenderer.sharedMaterials;
+                    string colorProperty = sourceRenderer.sharedMaterial && sourceRenderer.sharedMaterial.HasProperty("_BaseColor")
+                        ? "_BaseColor" : "_Color";
+                    if (sourceRenderer.sharedMaterial && sourceRenderer.sharedMaterial.HasProperty(colorProperty))
+                    {
+                        var tint = new MaterialPropertyBlock();
+                        tint.SetColor(colorProperty, new Color(1f, .78f, .30f));
+                        renderer.SetPropertyBlock(tint);
+                    }
+                    renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                    var bounds = chestMesh.bounds;
+                    float scale = .95f / Mathf.Max(.01f, Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z));
+                    visual.transform.localScale = Vector3.one * scale;
+                    visual.transform.position = point - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z) * scale;
+                }
+                else
+                {
+                    visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    visual.name = "Free Support Chest";
+                    visual.GetComponent<Collider>().enabled = false;
+                    visual.transform.localScale = new Vector3(.65f, .45f, .55f);
+                    visual.transform.position = point + Vector3.up * .225f;
+                }
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(visual, gameObject.scene);
+                chest.Visual = visual;
+            }
+        }
+
+        private void ReleaseFreeChestVisual(FreeChest chest)
+        {
+            if (!chest.Visual) return;
+            chest.Visual.SetActive(false);
+            Destroy(chest.Visual);
+        }
+
+        private void ClearFreeChests()
+        {
+            foreach (var chest in freeChests) ReleaseFreeChestVisual(chest);
+            freeChests.Clear();
+        }
 
         private void Store(Gem gem)
         {
@@ -136,9 +256,18 @@ namespace MiningSimulator.Ores
                 gems[i].pullSpeed = Mathf.Max(gems[i].pullSpeed, 1.1f);
         }
 
+        private void BindPickupAudio()
+        {
+            if (pickupAudio || !pickupSound) return;
+            pickupAudio = FindAnyObjectByType<MiningAudioManager>();
+            if (pickupAudio) pickupAudio.RegisterSfxSource(pickupSound, PickupChimeVolume);
+        }
+
         private void PlayPickupChime()
         {
             if (!pickupSound) return;
+            BindPickupAudio();
+            if (pickupAudio && pickupAudio.SfxGain <= 0f) return;
             float interval = Time.time-lastChime;
             if (interval < .044f) return;
             pickupChain = interval > .33f ? 0 : Mathf.Min(9,pickupChain+1);
@@ -152,9 +281,12 @@ namespace MiningSimulator.Ores
             float dt = Time.deltaTime;
             if (dt <= 0f || RunCheckpoint.IsRestoring || (health && !health.IsTargetable)) return;
             Vector3 center = transform.position + Vector3.up * .8f;
+            if (freeChests.Count > 0 && UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
+                TryConsumeFreeChest(center, openFreeChest))
+                chestLoot.CommitFreeSupportPickup();
             if (pickups != null)
             {
-                pickups.Step(dt, center, MagnetRadius * stats.PickupRangeMultiplier, out float awardedXp, out float awardedGold, out float heal, openFreeChest,
+                pickups.Step(dt, center, MagnetRadius * stats.PickupRangeMultiplier, out float awardedXp, out float awardedGold, out float heal, terrain:
                     NativeHordeRuntime.ActiveRun ? NativeHordeRuntime.ActiveRun.PickupTerrain : default);
                 if (heal > 0f && health) health.Heal(health.MaxHealth * heal);
                 if (awardedXp > 0f)
@@ -203,6 +335,7 @@ namespace MiningSimulator.Ores
             {
                 stats.AddExperience(collected);
                 XpCollected?.Invoke(collected);
+                PlayPickupChime();
             }
         }
 
@@ -216,6 +349,7 @@ namespace MiningSimulator.Ores
 
         private void LateUpdate()
         {
+            ShowFreeChests();
             if (pickups != null && pickups.Count > 0)
             {
                 if (!view || !view.isActiveAndEnabled) view = Camera.main;
@@ -303,20 +437,39 @@ namespace MiningSimulator.Ores
         {
             var result = pickups != null ? pickups.Capture() : new List<Gem>(count);
             for (int i = 0; i < count; i++) result.Add(gems[i]);
+            foreach (var chest in freeChests) result.Add(chest.State);
             return result;
         }
 
         internal void Restore(List<Gem> saved)
         {
             count = 0;
-            if (pickups != null || (saved is { Count: > 0 } && PrepareNativePickups()))
+            ClearFreeChests();
+            List<Gem> nativeSaved = null;
+            if (saved != null)
             {
-                pickups.Restore(saved);
-                return;
+                foreach (var record in saved)
+                {
+                    var gem = record;
+                    if (gem.xp <= 0f || !float.IsFinite(gem.xp) || !float.IsFinite(gem.position.sqrMagnitude)) continue;
+                    if (gem.pickupType == (byte)PickupType.FreeChest)
+                    {
+                        // Old native saves use the same DTO; bring resting height and count forward.
+                        if (gem.nativeMotion && float.IsFinite(gem.groundY)) gem.position.y = gem.groundY;
+                        gem.falling = false;
+                        gem.nativeMotion = false;
+                        freeChests.Add(new FreeChest { State = gem });
+                    }
+                    else if (gem.pickupType != (byte)PickupType.OpenedChest && PrepareNativePickups())
+                        (nativeSaved ??= new List<Gem>()).Add(gem);
+                    else if (gem.pickupType == (byte)PickupType.XP)
+                    {
+                        if (gem.nativeMotion && gem.falling) gem.fallStartY = gem.position.y;
+                        Store(gem);
+                    }
+                }
             }
-            if (saved == null) return;
-            foreach (var gem in saved)
-                if (gem.xp > 0f && float.IsFinite(gem.xp) && gem.pickupType == (byte)PickupType.XP) Store(gem);
+            pickups?.Restore(nativeSaved);
         }
 
         internal static void Reground(List<Gem> saved, TerrainGenerator terrain)
@@ -336,7 +489,9 @@ namespace MiningSimulator.Ores
 
         private void OnDestroy()
         {
+            ClearFreeChests();
             pickups?.Dispose();
+            if (pickupSound) Destroy(pickupSound);
             if (material) Destroy(material);
             if (nearMaterial) Destroy(nearMaterial);
             if (farMaterial) Destroy(farMaterial);

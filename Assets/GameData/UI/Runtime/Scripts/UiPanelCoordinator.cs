@@ -44,19 +44,38 @@ namespace MiningSimulator.Ores
             set { currentModal=value; SyncGameplayPause(); }
         }
         private bool ownsGameplayPause;
+        private bool runeSessionPausesClock;
         private float timeScaleBeforeModal;
+        internal bool HoldsGameplayClock => BlocksGameplay || runeSessionPausesClock;
+
+        // The rune UI still allows player movement in unscaled time. It shares
+        // clock ownership with screen modals, but is not itself a blocking modal.
+        internal void SetRuneSessionPause(bool paused)
+        {
+            runeSessionPausesClock = paused;
+            SyncGameplayPause();
+        }
+
         private void SyncGameplayPause()
         {
-            if(isActiveAndEnabled && BlocksGameplay){
-                if(!ownsGameplayPause){timeScaleBeforeModal=Time.timeScale;ownsGameplayPause=true;}
-                Time.timeScale=0f;
-            }else if(ownsGameplayPause){
-                ownsGameplayPause=false;Time.timeScale=timeScaleBeforeModal;
+            if (isActiveAndEnabled && HoldsGameplayClock)
+            {
+                if (!ownsGameplayPause)
+                {
+                    timeScaleBeforeModal = Time.timeScale;
+                    ownsGameplayPause = true;
+                }
+                Time.timeScale = 0f;
+            }
+            else if (ownsGameplayPause)
+            {
+                ownsGameplayPause = false;
+                Time.timeScale = timeScaleBeforeModal;
             }
         }
         internal bool RestoreAfterDeathSlowMotion(float deathScale, float gameplayScale)
         {
-            if (!ownsGameplayPause || !BlocksGameplay) return false;
+            if (!ownsGameplayPause || !HoldsGameplayClock) return false;
             if (Mathf.Approximately(timeScaleBeforeModal, deathScale))
                 timeScaleBeforeModal = gameplayScale;
             return true;

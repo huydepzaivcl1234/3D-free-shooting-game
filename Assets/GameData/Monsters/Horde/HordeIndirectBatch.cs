@@ -25,45 +25,65 @@ namespace MiningSimulator.Ores
         private readonly bool ownMesh;
         private readonly int capacity;
 
+        internal static bool SupportsIndirectRendering =>
+            SystemInfo.supportsInstancing && SystemInfo.supportsComputeShaders && SystemInfo.supportsIndirectArgumentsBuffer;
+
+        internal static bool SupportsDefaultShader()
+        {
+            var shader = Shader.Find("Survivor/Horde/Indirect");
+            return SupportsIndirectRendering && shader && shader.isSupported;
+        }
+
         public HordeIndirectBatch(Mesh mesh, int capacity, Texture albedo, Color tint,
             HordeVatData vat = null, bool ownMesh = false, float cutoff = 0f, Shader shaderOverride = null,
             MonsterSpawnSettings.GhostSettings ghostSettings = null, SkullBossData skull = null)
         {
-            var shader = shaderOverride ? shaderOverride : vat && vat.shader ? vat.shader : Shader.Find("Survivor/Horde/Indirect");
-            if (!shader || !shader.isSupported || !SystemInfo.supportsIndirectArgumentsBuffer)
-                throw new NotSupportedException("Horde indirect rendering is unavailable.");
             this.mesh = mesh;
             this.ownMesh = ownMesh;
             this.capacity = capacity;
+            var shader = shaderOverride ? shaderOverride : vat && vat.shader ? vat.shader : Shader.Find("Survivor/Horde/Indirect");
+            if (!shader || !shader.isSupported || !SupportsIndirectRendering)
+            {
+                if (ownMesh && mesh) UnityEngine.Object.Destroy(mesh);
+                throw new NotSupportedException("Horde indirect rendering is unavailable.");
+            }
             var originals = vat ? vat.sourceMaterials : null;
             int count = originals is { Length: > 0 } ? originals.Length : 1;
-            materials = new Material[count];
-            command = new GraphicsBuffer.IndirectDrawIndexedArgs[count];
-            for (int sub = 0; sub < count; sub++)
+            try
             {
-                var source = originals != null && sub < originals.Length ? originals[sub] : null;
-                var material = materials[sub] = new Material(shader) { enableInstancing = true };
-                Configure(material, source, albedo, tint, cutoff, vat);
-                if (skull) material.SetVector("_JawPivot", skull.jawPivot);
-                if (ghostSettings != null)
+                materials = new Material[count];
+                command = new GraphicsBuffer.IndirectDrawIndexedArgs[count];
+                for (int sub = 0; sub < count; sub++)
                 {
-                    material.SetColor("_GhostWhite", ghostSettings.whiteColor);
-                    material.SetColor("_GhostBlack", ghostSettings.blackColor);
-                    material.SetColor("_GhostPurple", ghostSettings.purpleColor);
-                    material.SetColor("_GhostRed", ghostSettings.redColor);
-                    material.SetColor("_GhostGold", ghostSettings.goldColor);
+                    var source = originals != null && sub < originals.Length ? originals[sub] : null;
+                    var material = materials[sub] = new Material(shader) { enableInstancing = true };
+                    Configure(material, source, albedo, tint, cutoff, vat);
+                    if (skull) material.SetVector("_JawPivot", skull.jawPivot);
+                    if (ghostSettings != null)
+                    {
+                        material.SetColor("_GhostWhite", ghostSettings.whiteColor);
+                        material.SetColor("_GhostBlack", ghostSettings.blackColor);
+                        material.SetColor("_GhostPurple", ghostSettings.purpleColor);
+                        material.SetColor("_GhostRed", ghostSettings.redColor);
+                        material.SetColor("_GhostGold", ghostSettings.goldColor);
+                    }
+                    // Keep the horde out of the opaque depth used as Hi-Z history.
+                    if (vat && material.renderQueue <= (int)RenderQueue.GeometryLast)
+                        material.renderQueue = (int)RenderQueue.GeometryLast + 1;
+                    command[sub].indexCountPerInstance = mesh.GetIndexCount(sub);
+                    command[sub].startIndex = mesh.GetIndexStart(sub);
+                    command[sub].baseVertexIndex = mesh.GetBaseVertex(sub);
                 }
-                // Keep the horde out of the opaque depth used as Hi-Z history.
-                if (vat && material.renderQueue <= (int)RenderQueue.GeometryLast)
-                    material.renderQueue = (int)RenderQueue.GeometryLast + 1;
-                command[sub].indexCountPerInstance = mesh.GetIndexCount(sub);
-                command[sub].startIndex = mesh.GetIndexStart(sub);
-                command[sub].baseVertexIndex = mesh.GetBaseVertex(sub);
+                instances = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 80);
+                args = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, count, GraphicsBuffer.IndirectDrawIndexedArgs.size);
+                args.SetData(command);
+                properties.SetBuffer(Instances, instances);
             }
-            instances = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 80);
-            args = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, count, GraphicsBuffer.IndirectDrawIndexedArgs.size);
-            args.SetData(command);
-            properties.SetBuffer(Instances, instances);
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         private static void Configure(Material material, Material source, Texture albedo, Color tint, float cutoff, HordeVatData vat)
@@ -154,10 +174,12 @@ namespace MiningSimulator.Ores
         public void Dispose()
         {
             visible?.Dispose();
-            args.Dispose();
-            instances.Dispose();
-            foreach (var material in materials) UnityEngine.Object.Destroy(material);
-            if (ownMesh) UnityEngine.Object.Destroy(mesh);
+            args?.Dispose();
+            instances?.Dispose();
+            if (materials != null)
+                foreach (var material in materials)
+                    if (material) UnityEngine.Object.Destroy(material);
+            if (ownMesh && mesh) UnityEngine.Object.Destroy(mesh);
         }
     }
 }

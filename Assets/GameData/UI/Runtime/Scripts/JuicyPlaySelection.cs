@@ -85,6 +85,11 @@ namespace MiningSimulator.Ores
         {
             ResolveReferences();
             Refresh();
+            if (GameSave.WorldRestoreFailed)
+            {
+                if (!TryOpen()) mainMenu?.CanStartOrResume();
+                return true; // Never auto-start a new run after a failed restore.
+            }
             if (hasSaveData)
             {
                 return TryOpen();
@@ -128,7 +133,7 @@ namespace MiningSimulator.Ores
 
         private void HandleLoadGame()
         {
-            if (!hasSaveData) return;
+            if (!hasSaveData || GameSave.WorldRestoreFailed) return;
             if (!GameSave.Store.Writable)
             {
                 Debug.LogError("Save could not be loaded safely: " + GameSave.Store.LastError, this);
@@ -255,9 +260,14 @@ namespace MiningSimulator.Ores
             SetText(newGameDescriptionLabel, "Start a fresh mining journey",
                 "Bắt đầu hành trình khai mỏ mới");
 
+            bool restoreFailed = GameSave.WorldRestoreFailed;
             if (saveStatsLabel != null)
             {
-                if (hasSaveData)
+                if (restoreFailed)
+                {
+                    saveStatsLabel.text = GameSave.WorldRestoreError;
+                }
+                else if (hasSaveData)
                 {
                     int level = FindFirstObjectByType<PlayerStats>()?.Level ?? 1;
                     float gems = wallet != null ? wallet.CurrentGems : 0f;
@@ -272,10 +282,11 @@ namespace MiningSimulator.Ores
                 }
             }
 
-            if (loadGameButton != null) loadGameButton.interactable = hasSaveData;
+            bool canLoad = hasSaveData && !restoreFailed;
+            if (loadGameButton != null) loadGameButton.interactable = canLoad;
             if (loadGameButtonImage != null)
             {
-                loadGameButtonImage.color = hasSaveData
+                loadGameButtonImage.color = canLoad
                     ? Color.white
                     : new Color(0.52f, 0.52f, 0.52f, 0.72f);
             }

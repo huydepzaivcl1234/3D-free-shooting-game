@@ -194,17 +194,17 @@ MonoBehaviour:
   m_FontFeatureTable:
     m_MultipleSubstitutionRecords: []
     m_LigatureSubstitutionRecords:
-    - m_ComponentGlyphIDs: 490100005a010000
+    - m_ComponentGlyphIDs: 490100005a010000u
       m_LigatureGlyphID: 528
-    - m_ComponentGlyphIDs: 3a01000049010000
+    - m_ComponentGlyphIDs: 3a01000049010000u
       m_LigatureGlyphID: 526
-    - m_ComponentGlyphIDs: 3a01000061010000
+    - m_ComponentGlyphIDs: 3a01000061010000u
       m_LigatureGlyphID: 527
-    - m_ComponentGlyphIDs: 3a01000061010000
+    - m_ComponentGlyphIDs: 3a01000061010000u
       m_LigatureGlyphID: 529
-    - m_ComponentGlyphIDs: 5600000066000000
+    - m_ComponentGlyphIDs: 5600000066000000u
       m_LigatureGlyphID: 241
-    - m_ComponentGlyphIDs: 76000000770100005e030000
+    - m_ComponentGlyphIDs: 76000000770100005e030000u
       m_LigatureGlyphID: 922
     m_GlyphPairAdjustmentRecords:
     - m_FirstAdjustmentRecord:

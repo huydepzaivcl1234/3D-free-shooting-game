@@ -141,7 +141,7 @@ namespace MiningSimulator.Ores
                 if (clockIcon) clockIcon.enabled = !completed;
                 timerText.color = overtime ? new Color32(255, 66, 70, 255) : new Color32(250, 245, 231, 255);
                 if (completed) timerText.SetText(complete);
-                else timerText.SetText("{0:00}:{1:00}", seconds / 60, seconds % 60);
+                else timerText.SetText("{0:00}:{1:00}", (float)(seconds / 60), (float)(seconds % 60));
             }
             if (stage != director.CurrentStage)
             {
@@ -154,7 +154,7 @@ namespace MiningSimulator.Ores
             {
                 enemies = nowEnemies;
                 cap = nowCap;
-                enemyText.SetText(enemyFormat, enemies, cap);
+                enemyText.SetText(enemyFormat, (float)enemies, (float)cap);
             }
 
             float dt = Time.unscaledDeltaTime;

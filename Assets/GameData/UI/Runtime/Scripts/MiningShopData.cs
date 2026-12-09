@@ -59,10 +59,13 @@ namespace MiningSimulator.Ores
         public int ItemAmount => Mathf.Max(1, itemAmount);
         public Sprite Icon => icon != null ? icon : item != null ? item.InventoryIcon : null;
         public Color WheelColor => wheelColor;
-        public bool IsValid => Weight > 0f &&
-                               (rewardType == MiningShopWheelRewardType.Item
-                                   ? item != null && ItemAmount > 0
-                                   : CurrencyAmount > 0f);
+        public bool IsValid => Weight > 0f && (rewardType switch
+        {
+            MiningShopWheelRewardType.Item => item != null && ItemAmount > 0,
+            MiningShopWheelRewardType.Money or MiningShopWheelRewardType.Gems =>
+                float.IsFinite(currencyAmount) && currencyAmount > 0f,
+            _ => false
+        });
 
         public string GetDisplayName()
         {

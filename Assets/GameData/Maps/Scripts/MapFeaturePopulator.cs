@@ -138,6 +138,7 @@ namespace MiningSimulator.Ores
 
         private void OnDisable()
         {
+            StopForestChargeSounds();
             if (terrain != null) terrain.OnMapGenerated -= SchedulePopulation;
             if (population != null) StopCoroutine(population);
             population = null;
@@ -597,10 +598,20 @@ namespace MiningSimulator.Ores
             return x*x+z*z >= radius*radius;
         }
 
+        private void StopForestChargeSounds()
+        {
+            foreach (var shrine in forestShrines)
+                if (shrine) shrine.StopChargeSound();
+        }
+
         private void LateUpdate()
         {
             NearbyForestShrine = null;
-            if (!shrinePlayer || shrinePlayer.Health <= 0f) return;
+            if (!shrinePlayer || shrinePlayer.Health <= 0f)
+            {
+                StopForestChargeSounds();
+                return;
+            }
             Vector3 position = shrinePlayer.transform.position;
             float best = float.MaxValue;
             foreach (var shrine in forestShrines)

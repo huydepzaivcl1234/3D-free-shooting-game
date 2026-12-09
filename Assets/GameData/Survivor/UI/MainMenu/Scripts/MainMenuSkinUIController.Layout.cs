@@ -38,6 +38,9 @@ namespace MiningSimulator.Ores
 
         private void BindLayout(GameMainMenu menu)
         {
+            SetSubpageMenuSounds(selector);
+            SetSubpageMenuSounds(confirmation);
+            SetSubpageMenuSounds(questPage);
             authoredFrameScale = frame.localScale;
             authoredActionMargin = actionLabel.margin;
             authoredActionAlignment = actionLabel.alignment;
@@ -55,6 +58,13 @@ namespace MiningSimulator.Ores
             cancelButton.onClick.AddListener(CloseConfirmation);
             foreach (var entry in cards)
                 entry.button.onClick.AddListener(() => Choose(entry.skin));
+        }
+
+        private static void SetSubpageMenuSounds(CanvasGroup pageRoot)
+        {
+            if (!pageRoot) return;
+            foreach (var feedback in pageRoot.GetComponentsInChildren<PixelMenuButtonFeedback>(true))
+                feedback.UseMainMenuSounds();
         }
 
 #if UNITY_EDITOR

@@ -226,9 +226,18 @@ namespace MiningSimulator.Ores
         }
 
         /// <summary>Starts gameplay after the player chooses Load Game or New Game.</summary>
+        internal bool CanStartOrResume()
+        {
+            if (!GameSave.WorldRestoreFailed) return true;
+            var notifier = FindAnyObjectByType<MiningUnlockNotifier>();
+            if (notifier) notifier.ShowToast(GameSave.WorldRestoreError);
+            else Debug.LogWarning(GameSave.WorldRestoreError, this);
+            return false;
+        }
+
         internal void PlaySelectedGame()
         {
-            if (closing || data == null)
+            if (closing || data == null || !CanStartOrResume())
             {
                 return;
             }
@@ -278,7 +287,7 @@ namespace MiningSimulator.Ores
             openedFrame = Time.frameCount;
             gameObject.SetActive(true);
             ResolvePlaySelection();
-            playSelection?.MarkGameStarted();
+            if (!GameSave.WorldRestoreFailed) playSelection?.MarkGameStarted();
             PauseGameplay();
             GameSaveHost.RequestCheckpoint();
             if (simpleMenu)
@@ -321,7 +330,7 @@ namespace MiningSimulator.Ores
         internal void OpenShopFor(Button source)
         {
             if (IsOpen && !closing && (panelCoordinator == null || !panelCoordinator.HasOpenModal))
-                shopPanel?.Open(source);
+                shopPanel?.Open(source, !openedFromGameplay);
         }
 
         public void OpenQuest() => OpenQuestFor(questButton);
@@ -415,12 +424,21 @@ namespace MiningSimulator.Ores
 
         private void FinishPlay()
         {
+            if (!CanStartOrResume())
+            {
+                closing = false;
+                if (!simpleMenu) ResetPlayTransition();
+                SetMainButtonsInteractable(true);
+                return;
+            }
             ResolvePlaySelection();
             playSelection?.MarkGameStarted();
             audioManager?.PlayWorldAmbience();
             ReleaseGameplayPause();
             // Play explicitly starts the run even if a restored checkpoint was captured while paused.
-            if(simpleMenu && (!panelCoordinator || !panelCoordinator.BlocksGameplay) && Time.timeScale<=0f)Time.timeScale=1f;
+            if (simpleMenu && !RuneStation.PlayerUsesRuneTime &&
+                (!panelCoordinator || !panelCoordinator.HoldsGameplayClock) && Time.timeScale <= 0f)
+                Time.timeScale = 1f;
             gameObject.SetActive(false);
             respawn?.SetMenuOpen(false);
         }

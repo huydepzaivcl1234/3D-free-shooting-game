@@ -44,7 +44,7 @@ namespace MiningSimulator.Ores
         private NativeArray<CombatDamageType> damageTypes;
         private NativeArray<FixedList512Bytes<EnemyHandle>> history;
         private NativeArray<HordeGpuInstance> gpu;
-        private readonly NativeQueue<ProjectileHitEvent> hits;
+        private NativeQueue<ProjectileHitEvent> hits;
         private readonly GameObject[] sources;
         private readonly HordeIndirectBatch renderer;
         private uint spawnSequence;
@@ -68,35 +68,43 @@ namespace MiningSimulator.Ores
 
         public ProjectileManager(int capacity)
         {
-            renderer = new HordeIndirectBatch(HordeEffectMesh.Octahedron("Horde bolt"), capacity, null,
-                new Color(.35f, .78f, 1f), ownMesh: true);
-            var orbShader = Resources.Load<Shader>("HordeEnergyOrb");
-            if (orbShader && orbShader.isSupported)
-                orbRenderer = new HordeIndirectBatch(HordeEffectMesh.EnergyOrb(), capacity + OrbImpactCapacity,
-                    null, Color.white, ownMesh: true, shaderOverride: orbShader);
-            orbGpu = new NativeArray<HordeGpuInstance>(capacity + OrbImpactCapacity, Allocator.Persistent);
-            swirl = new NativeArray<float2>(capacity, Allocator.Persistent);
-            InitializeThrows();
-            positions = new NativeArray<float3>(capacity, Allocator.Persistent);
-            directions = new NativeArray<float3>(capacity, Allocator.Persistent);
-            speeds = new NativeArray<float>(capacity, Allocator.Persistent);
-            radii = new NativeArray<float>(capacity, Allocator.Persistent);
-            damages = new NativeArray<float>(capacity, Allocator.Persistent);
-            critChances = new NativeArray<float>(capacity, Allocator.Persistent);
-            critMults = new NativeArray<float>(capacity, Allocator.Persistent);
-            knockbacks = new NativeArray<float>(capacity, Allocator.Persistent);
-            remainingLifetimes = new NativeArray<float>(capacity, Allocator.Persistent);
-            pierceRemaining = new NativeArray<int>(capacity, Allocator.Persistent);
-            bounceRemaining = new NativeArray<int>(capacity, Allocator.Persistent);
-            impacts = new NativeArray<Impact>(capacity, Allocator.Persistent);
-            meshTypeIds = new NativeArray<int>(capacity, Allocator.Persistent);
-            sequence = new NativeArray<uint>(capacity, Allocator.Persistent);
-            damageTypes = new NativeArray<CombatDamageType>(capacity, Allocator.Persistent);
-            history = new NativeArray<FixedList512Bytes<EnemyHandle>>(capacity, Allocator.Persistent);
-            gpu = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
-            fallbackGpu = new NativeArray<HordeGpuInstance>(Mathf.Max(capacity, ThrowCapacity), Allocator.Persistent);
-            sources = new GameObject[capacity];
-            hits = new NativeQueue<ProjectileHitEvent>(Allocator.Persistent);
+            try
+            {
+                renderer = new HordeIndirectBatch(HordeEffectMesh.Octahedron("Horde bolt"), capacity, null,
+                    new Color(.35f, .78f, 1f), ownMesh: true);
+                var orbShader = Resources.Load<Shader>("HordeEnergyOrb");
+                if (orbShader && orbShader.isSupported)
+                    orbRenderer = new HordeIndirectBatch(HordeEffectMesh.EnergyOrb(), capacity + OrbImpactCapacity,
+                        null, Color.white, ownMesh: true, shaderOverride: orbShader);
+                orbGpu = new NativeArray<HordeGpuInstance>(capacity + OrbImpactCapacity, Allocator.Persistent);
+                swirl = new NativeArray<float2>(capacity, Allocator.Persistent);
+                InitializeThrows();
+                positions = new NativeArray<float3>(capacity, Allocator.Persistent);
+                directions = new NativeArray<float3>(capacity, Allocator.Persistent);
+                speeds = new NativeArray<float>(capacity, Allocator.Persistent);
+                radii = new NativeArray<float>(capacity, Allocator.Persistent);
+                damages = new NativeArray<float>(capacity, Allocator.Persistent);
+                critChances = new NativeArray<float>(capacity, Allocator.Persistent);
+                critMults = new NativeArray<float>(capacity, Allocator.Persistent);
+                knockbacks = new NativeArray<float>(capacity, Allocator.Persistent);
+                remainingLifetimes = new NativeArray<float>(capacity, Allocator.Persistent);
+                pierceRemaining = new NativeArray<int>(capacity, Allocator.Persistent);
+                bounceRemaining = new NativeArray<int>(capacity, Allocator.Persistent);
+                impacts = new NativeArray<Impact>(capacity, Allocator.Persistent);
+                meshTypeIds = new NativeArray<int>(capacity, Allocator.Persistent);
+                sequence = new NativeArray<uint>(capacity, Allocator.Persistent);
+                damageTypes = new NativeArray<CombatDamageType>(capacity, Allocator.Persistent);
+                history = new NativeArray<FixedList512Bytes<EnemyHandle>>(capacity, Allocator.Persistent);
+                gpu = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+                fallbackGpu = new NativeArray<HordeGpuInstance>(Mathf.Max(capacity, ThrowCapacity), Allocator.Persistent);
+                sources = new GameObject[capacity];
+                hits = new NativeQueue<ProjectileHitEvent>(Allocator.Persistent);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         public bool Spawn(float3 position, float3 direction, float speed, float radius, float damage, float lifetime,
@@ -272,33 +280,33 @@ namespace MiningSimulator.Ores
 
         public void Dispose()
         {
-            hits.Dispose();
-            throws.Dispose();
-            throwGpu.Dispose();
-            throwRenderer.Dispose();
-            positions.Dispose();
-            directions.Dispose();
-            speeds.Dispose();
-            radii.Dispose();
-            damages.Dispose();
-            critChances.Dispose();
-            critMults.Dispose();
-            knockbacks.Dispose();
-            remainingLifetimes.Dispose();
-            pierceRemaining.Dispose();
-            bounceRemaining.Dispose();
-            impacts.Dispose();
-            meshTypeIds.Dispose();
-            sequence.Dispose();
-            damageTypes.Dispose();
-            history.Dispose();
-            gpu.Dispose();
-            fallbackGpu.Dispose();
-            orbGpu.Dispose();
+            if (hits.IsCreated) hits.Dispose();
+            if (throws.IsCreated) throws.Dispose();
+            if (throwGpu.IsCreated) throwGpu.Dispose();
+            throwRenderer?.Dispose();
+            if (positions.IsCreated) positions.Dispose();
+            if (directions.IsCreated) directions.Dispose();
+            if (speeds.IsCreated) speeds.Dispose();
+            if (radii.IsCreated) radii.Dispose();
+            if (damages.IsCreated) damages.Dispose();
+            if (critChances.IsCreated) critChances.Dispose();
+            if (critMults.IsCreated) critMults.Dispose();
+            if (knockbacks.IsCreated) knockbacks.Dispose();
+            if (remainingLifetimes.IsCreated) remainingLifetimes.Dispose();
+            if (pierceRemaining.IsCreated) pierceRemaining.Dispose();
+            if (bounceRemaining.IsCreated) bounceRemaining.Dispose();
+            if (impacts.IsCreated) impacts.Dispose();
+            if (meshTypeIds.IsCreated) meshTypeIds.Dispose();
+            if (sequence.IsCreated) sequence.Dispose();
+            if (damageTypes.IsCreated) damageTypes.Dispose();
+            if (history.IsCreated) history.Dispose();
+            if (gpu.IsCreated) gpu.Dispose();
+            if (fallbackGpu.IsCreated) fallbackGpu.Dispose();
+            if (orbGpu.IsCreated) orbGpu.Dispose();
             orbRenderer?.Dispose();
-            swirl.Dispose();
+            if (swirl.IsCreated) swirl.Dispose();
             visuals.Dispose();
-            renderer.Dispose();
+            renderer?.Dispose();
         }
 
         private static HordeGpuInstance BoltPose(float3 position, float3 direction, float radius, int meshType) => new()

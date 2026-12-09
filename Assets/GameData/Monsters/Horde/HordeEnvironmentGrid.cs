@@ -27,13 +27,13 @@ namespace MiningSimulator.Ores
                 depth = Mathf.CeilToInt(bounds.size.z / CellSize)
             };
             int count = checked(grid.width * grid.depth);
-            grid.groundHeights = new NativeArray<float>(count, Allocator.Persistent);
-            grid.groundNormals = new NativeArray<float3>(count, Allocator.Persistent);
-            grid.wallFlags = new NativeArray<byte>(count, Allocator.Persistent);
-            grid.obstacleCells = new NativeArray<ushort>(count, Allocator.Persistent);
-            grid.circleObstacles = new NativeArray<float4>(MaximumCircleObstacles, Allocator.Persistent);
             try
             {
+                grid.groundHeights = new NativeArray<float>(count, Allocator.Persistent);
+                grid.groundNormals = new NativeArray<float3>(count, Allocator.Persistent);
+                grid.wallFlags = new NativeArray<byte>(count, Allocator.Persistent);
+                grid.obstacleCells = new NativeArray<ushort>(count, Allocator.Persistent);
+                grid.circleObstacles = new NativeArray<float4>(MaximumCircleObstacles, Allocator.Persistent);
                 using var allocatedCommands = new NativeArray<RaycastCommand>(count, Allocator.TempJob);
                 var commands = allocatedCommands;
                 using var hits = new NativeArray<RaycastHit>(count, Allocator.TempJob);

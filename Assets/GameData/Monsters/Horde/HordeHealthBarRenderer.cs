@@ -33,20 +33,28 @@ namespace MiningSimulator.Ores
         public HordeHealthBarRenderer(int capacity)
         {
             var shader = Resources.Load<Shader>("HordeHealthBar");
-            if (!shader || !shader.isSupported) return;
-            material = new Material(shader) { enableInstancing = true };
-            mesh = new Mesh { name = "Horde health bar quad" };
-            mesh.vertices = new[] { new Vector3(0,0,0), new Vector3(0,1,0), new Vector3(1,1,0), new Vector3(1,0,0) };
-            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            mesh.RecalculateBounds();
-            mesh.UploadMeshData(true);
+            if (!shader || !shader.isSupported || !HordeIndirectBatch.SupportsIndirectRendering) return;
+            try
+            {
+                material = new Material(shader) { enableInstancing = true };
+                mesh = new Mesh { name = "Horde health bar quad" };
+                mesh.vertices = new[] { new Vector3(0,0,0), new Vector3(0,1,0), new Vector3(1,1,0), new Vector3(1,0,0) };
+                mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+                mesh.RecalculateBounds();
+                mesh.UploadMeshData(true);
 
-            upload = new NativeArray<Bar>(capacity, Allocator.Persistent);
-            instances = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 32);
-            arguments = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 1, GraphicsBuffer.IndirectDrawIndexedArgs.size);
-            draw[0].indexCountPerInstance = mesh.GetIndexCount(0);
-            properties.SetBuffer(Bars, instances);
-            properties.SetVector(Timing, new Vector4(GhostDelay, 1f / GhostDuration, 0f, 0f));
+                upload = new NativeArray<Bar>(capacity, Allocator.Persistent);
+                instances = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 32);
+                arguments = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 1, GraphicsBuffer.IndirectDrawIndexedArgs.size);
+                draw[0].indexCountPerInstance = mesh.GetIndexCount(0);
+                properties.SetBuffer(Bars, instances);
+                properties.SetVector(Timing, new Vector4(GhostDelay, 1f / GhostDuration, 0f, 0f));
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         internal static float GhostAt(float from, float health, float elapsed)

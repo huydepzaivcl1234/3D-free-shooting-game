@@ -19,14 +19,51 @@ namespace MiningSimulator.Ores
         public readonly HordeSpeciesData Species;
         private struct Status
         {
-            public float burnTime, burnDamage, burnInterval, nextBurn, slowTime, slowMultiplier, damageTaken, shockTime, hitFlash, stunTime;
+            public BurnState burn;
+            public float slowTime, slowMultiplier, damageTaken, shockTime, hitFlash, stunTime;
             public float weakenTime, weakenDamage;
             public float airDuration, airElapsed, airHeight, airBaseY, airCooldown, airCooldownOnLanding, airDamage;
             public int airComboCount, airComboHead;
         }
 
         private NativeArray<Status> statuses;
-        private NativeList<EnemyHandle> burnTicks;
+        // One event per target per step, even when several ticks are due.
+        private NativeList<BurnTicks> burnTicks;
+        private struct BurnTicks { public EnemyHandle target; public int count; public float damage; }
+
+        internal struct BurnState
+        {
+            public float damage, interval, remaining, elapsed;
+            public bool IsActive => remaining > 0f;
+
+            // True when this application also owns damage attribution.
+            public bool Apply(float amount, float tickSeconds, float duration)
+            {
+                if (!math.isfinite(amount) || !math.isfinite(tickSeconds) || !math.isfinite(duration) ||
+                    amount <= 0f || tickSeconds <= 0f || duration <= 0f) return false;
+                tickSeconds = math.max(.1f, tickSeconds);
+                bool replace = !IsActive || amount / tickSeconds >= damage / interval;
+                if (replace)
+                {
+                    elapsed = IsActive ? elapsed / interval * tickSeconds : 0f;
+                    damage = amount;
+                    interval = tickSeconds;
+                }
+                remaining = math.max(remaining, duration);
+                return replace;
+            }
+
+            public int Advance(float deltaTime)
+            {
+                if (!IsActive || deltaTime <= 0f || !math.isfinite(deltaTime)) return 0;
+                float activeTime = math.min(deltaTime, remaining);
+                remaining -= activeTime;
+                elapsed += activeTime;
+                int ticks = (int)math.floor(elapsed / interval);
+                elapsed = remaining > 0f ? math.max(0f, elapsed - ticks * interval) : 0f;
+                return ticks;
+            }
+        }
         private readonly GameObject[] burnSources;
         internal NativeArray<float3> positions;
         internal NativeArray<float3> nextPositions;
@@ -62,6 +99,7 @@ namespace MiningSimulator.Ores
         public int SummonCount { get; private set; }
         internal NativeArray<float> scales;
         private NativeArray<HordeGpuInstance> renderScratch;
+        private bool disposed;
         private NativeArray<int> speciesActiveCounts;
         private NativeArray<float> speedMultipliers, movementDebt;
         private NativeArray<byte> climbing, holdsRangedPosition;
@@ -115,78 +153,86 @@ namespace MiningSimulator.Ores
                         lineup.Add(entry);
             species = lineup.ToArray();
             renderers = new HordeIndirectBatch[species.Length];
-            speciesActiveCounts = new NativeArray<int>(species.Length, Allocator.Persistent);
-            speedMultipliers = new NativeArray<float>(capacity, Allocator.Persistent);
-            climbing = new NativeArray<byte>(capacity, Allocator.Persistent);
-            holdsRangedPosition = new NativeArray<byte>(capacity, Allocator.Persistent);
-            InitializeVisibility(capacity, species.Length);
-            InitializeContactWarnings(capacity);
-            tuning = new NativeArray<SpeciesParams>(species.Length, Allocator.Persistent);
-            speciesIds = new NativeArray<int>(capacity, Allocator.Persistent);
-            scales = new NativeArray<float>(capacity, Allocator.Persistent);
-            levels = new NativeArray<int>(capacity, Allocator.Persistent);
-            summons = new NativeArray<byte>(capacity, Allocator.Persistent);
-            variants = new NativeArray<StageEnemyVariant>(capacity, Allocator.Persistent);
-            isEliteFlags = new NativeArray<byte>(capacity, Allocator.Persistent);
-            ghostAppearances = new NativeArray<byte>(capacity, Allocator.Persistent);
-            challengeIds = new NativeArray<int>(capacity, Allocator.Persistent);
-            renderScratch = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
-            skullDeathPose = new NativeArray<HordeGpuInstance>(1, Allocator.Persistent);
-            for (int id = 0; id < species.Length; id++)
+            try
             {
-                var data = species[id];
-                var combat = data.rewards.combat;
-                var vat = data.vat;
-                bool ranged = combat.projectile || data.rewards is PotionMonsterData or BreadMonsterData;
-                renderers[id] = new HordeIndirectBatch(vat.mesh, capacity, vat.albedo, Color.white, vat, cutoff: data.flies ? .15f : 0f,
-                    ghostSettings: data.flies && !data.skullBoss ? ghostSettings : null, skull: data.skullBoss);
-                tuning[id] = new SpeciesParams
+                speciesActiveCounts = new NativeArray<int>(species.Length, Allocator.Persistent);
+                speedMultipliers = new NativeArray<float>(capacity, Allocator.Persistent);
+                climbing = new NativeArray<byte>(capacity, Allocator.Persistent);
+                holdsRangedPosition = new NativeArray<byte>(capacity, Allocator.Persistent);
+                InitializeVisibility(capacity, species.Length);
+                InitializeContactWarnings(capacity);
+                tuning = new NativeArray<SpeciesParams>(species.Length, Allocator.Persistent);
+                speciesIds = new NativeArray<int>(capacity, Allocator.Persistent);
+                scales = new NativeArray<float>(capacity, Allocator.Persistent);
+                levels = new NativeArray<int>(capacity, Allocator.Persistent);
+                summons = new NativeArray<byte>(capacity, Allocator.Persistent);
+                variants = new NativeArray<StageEnemyVariant>(capacity, Allocator.Persistent);
+                isEliteFlags = new NativeArray<byte>(capacity, Allocator.Persistent);
+                ghostAppearances = new NativeArray<byte>(capacity, Allocator.Persistent);
+                challengeIds = new NativeArray<int>(capacity, Allocator.Persistent);
+                renderScratch = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+                skullDeathPose = new NativeArray<HordeGpuInstance>(1, Allocator.Persistent);
+                for (int id = 0; id < species.Length; id++)
                 {
-                    speed = data.skullBoss ? 1f : combat.moveSpeed, climb = data.climbSpeed, height = data.height, radius = data.radius,
-                    maxStackHeight = data.maxStackHeight, separationStrength = data.separationStrength, modelScale = data.modelScale, flies = data.flies,
-                    golem = data.rewards is GolemData or ForestGolemData, skull = data.skullBoss,
-                    ranged = ranged,
-                    barHeight = math.max(data.height, vat.mesh.bounds.max.y * data.modelScale),
-                    range = data.skullBoss ? data.skullBoss.attackRange : ranged ? combat.rangedRange : combat.attackRange,
-                    hitHeight = ranged ? combat.rangedRange : combat.hitHeight,
-                    hitMoment = data.flies ? 0f : math.saturate(ranged ? combat.releaseMoment : combat.hitMoment),
-                    attackDuration = data.flies ? .05f : math.max(.05f, vat.attackDuration / combat.SafeAttackSpeed),
-                    attackDelay = combat.attackCooldown / combat.SafeAttackSpeed, moveDuration = vat.moveDuration,
-                    moveFrames = vat.moveFrames, attackFrames = vat.attackFrames,
-                    cullCenter = vat.mesh.bounds.center, cullRadius = math.length((float3)vat.mesh.bounds.extents)
-                };
-                MaximumRadius = math.max(MaximumRadius, data.radius);
+                    var data = species[id];
+                    var combat = data.rewards.combat;
+                    var vat = data.vat;
+                    bool ranged = combat.projectile || data.rewards is PotionMonsterData or BreadMonsterData;
+                    renderers[id] = new HordeIndirectBatch(vat.mesh, capacity, vat.albedo, Color.white, vat, cutoff: data.flies ? .15f : 0f,
+                        ghostSettings: data.flies && !data.skullBoss ? ghostSettings : null, skull: data.skullBoss);
+                    tuning[id] = new SpeciesParams
+                    {
+                        speed = data.skullBoss ? 1f : combat.moveSpeed, climb = data.climbSpeed, height = data.height, radius = data.radius,
+                        maxStackHeight = data.maxStackHeight, separationStrength = data.separationStrength, modelScale = data.modelScale, flies = data.flies,
+                        golem = data.rewards is GolemData or ForestGolemData, skull = data.skullBoss,
+                        ranged = ranged,
+                        barHeight = math.max(data.height, vat.mesh.bounds.max.y * data.modelScale),
+                        range = data.skullBoss ? data.skullBoss.attackRange : ranged ? combat.rangedRange : combat.attackRange,
+                        hitHeight = ranged ? combat.rangedRange : combat.hitHeight,
+                        hitMoment = data.flies ? 0f : math.saturate(ranged ? combat.releaseMoment : combat.hitMoment),
+                        attackDuration = data.flies ? .05f : math.max(.05f, vat.attackDuration / combat.SafeAttackSpeed),
+                        attackDelay = combat.attackCooldown / combat.SafeAttackSpeed, moveDuration = vat.moveDuration,
+                        moveFrames = vat.moveFrames, attackFrames = vat.attackFrames,
+                        cullCenter = vat.mesh.bounds.center, cullRadius = math.length((float3)vat.mesh.bounds.extents)
+                    };
+                    MaximumRadius = math.max(MaximumRadius, data.radius);
+                }
+                statuses = new NativeArray<Status>(capacity, Allocator.Persistent);
+                burnTicks = new NativeList<BurnTicks>(capacity, Allocator.Persistent);
+                burnSources = new GameObject[capacity];
+                airborneSources = new GameObject[capacity];
+                airborneHits = new float[capacity * airborneStride];
+                airborneLandings = new NativeList<EnemyHandle>(capacity, Allocator.Persistent);
+                positions = new NativeArray<float3>(capacity, Allocator.Persistent);
+                nextPositions = new NativeArray<float3>(capacity, Allocator.Persistent);
+                knockback = new NativeArray<float3>(capacity, Allocator.Persistent);
+                verticalVelocities = new NativeArray<float>(capacity, Allocator.Persistent);
+                yaw = new NativeArray<float>(capacity, Allocator.Persistent);
+                currentHPs = new NativeArray<float>(capacity, Allocator.Persistent);
+                maxHPs = new NativeArray<float>(capacity, Allocator.Persistent);
+                damages = new NativeArray<float>(capacity, Allocator.Persistent);
+                armor = new NativeArray<float>(capacity, Allocator.Persistent);
+                resistance = new NativeArray<float>(capacity, Allocator.Persistent);
+                InitializeHealthBars(capacity);
+                attackCooldowns = new NativeArray<float>(capacity, Allocator.Persistent);
+                animTimers = new NativeArray<float>(capacity, Allocator.Persistent);
+                animStates = new NativeArray<byte>(capacity, Allocator.Persistent);
+                affiliations = new NativeArray<byte>(capacity, Allocator.Persistent);
+                handles = new NativeArray<EnemyHandle>(capacity, Allocator.Persistent);
+                attackTargets = new NativeArray<EnemyHandle>(capacity, Allocator.Persistent);
+                gpu = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
+                generations = new NativeArray<int>(capacity, Allocator.Persistent);
+                denseByHandle = new NativeArray<int>(capacity, Allocator.Persistent);
+                freeHandles = new NativeArray<int>(capacity, Allocator.Persistent);
+                cells = new NativeParallelMultiHashMap<int2, int>(capacity, Allocator.Persistent);
+                allies = new NativeList<int>(capacity, Allocator.Persistent);
+                attackEvents = new NativeList<AttackEvent>(capacity, Allocator.Persistent);
             }
-            statuses = new NativeArray<Status>(capacity, Allocator.Persistent);
-            burnTicks = new NativeList<EnemyHandle>(capacity, Allocator.Persistent);
-            burnSources = new GameObject[capacity];
-            airborneSources = new GameObject[capacity];
-            airborneHits = new float[capacity * airborneStride];
-            airborneLandings = new NativeList<EnemyHandle>(capacity, Allocator.Persistent);
-            positions = new NativeArray<float3>(capacity, Allocator.Persistent);
-            nextPositions = new NativeArray<float3>(capacity, Allocator.Persistent);
-            knockback = new NativeArray<float3>(capacity, Allocator.Persistent);
-            verticalVelocities = new NativeArray<float>(capacity, Allocator.Persistent);
-            yaw = new NativeArray<float>(capacity, Allocator.Persistent);
-            currentHPs = new NativeArray<float>(capacity, Allocator.Persistent);
-            maxHPs = new NativeArray<float>(capacity, Allocator.Persistent);
-            damages = new NativeArray<float>(capacity, Allocator.Persistent);
-            armor = new NativeArray<float>(capacity, Allocator.Persistent);
-            resistance = new NativeArray<float>(capacity, Allocator.Persistent);
-            InitializeHealthBars(capacity);
-            attackCooldowns = new NativeArray<float>(capacity, Allocator.Persistent);
-            animTimers = new NativeArray<float>(capacity, Allocator.Persistent);
-            animStates = new NativeArray<byte>(capacity, Allocator.Persistent);
-            affiliations = new NativeArray<byte>(capacity, Allocator.Persistent);
-            handles = new NativeArray<EnemyHandle>(capacity, Allocator.Persistent);
-            attackTargets = new NativeArray<EnemyHandle>(capacity, Allocator.Persistent);
-            gpu = new NativeArray<HordeGpuInstance>(capacity, Allocator.Persistent);
-            generations = new NativeArray<int>(capacity, Allocator.Persistent);
-            denseByHandle = new NativeArray<int>(capacity, Allocator.Persistent);
-            freeHandles = new NativeArray<int>(capacity, Allocator.Persistent);
-            cells = new NativeParallelMultiHashMap<int2, int>(capacity, Allocator.Persistent);
-            allies = new NativeList<int>(capacity, Allocator.Persistent);
-            attackEvents = new NativeList<AttackEvent>(capacity, Allocator.Persistent);
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         public EnemyHandle Spawn(Vector3 point, bool ally = false, float inherit = 1f, float bonus = 0f,
@@ -457,15 +503,15 @@ namespace MiningSimulator.Ores
             int i = Resolve(target);
             if (i < 0) return;
             var status = statuses[i];
+            bool wasBurning = status.burn.IsActive;
             float control = SkullControlMultiplier(i);
             if (effect.burnDuration > 0f)
             {
-                status.burnTime = effect.burnDuration;
-                status.burnDamage = effect.burnDamage + effect.burnMaxHealth * maxHPs[i];
-                status.burnInterval = math.max(.1f, effect.burnInterval);
-                if (status.nextBurn <= 0f) status.nextBurn = status.burnInterval;
-                burnSources[i] = source;
+                float damage = effect.burnDamage + effect.burnMaxHealth * maxHPs[i];
+                if (status.burn.Apply(damage, effect.burnInterval, effect.burnDuration))
+                    burnSources[i] = source;
             }
+            bool ignited = !wasBurning && status.burn.IsActive && affiliations[i] == 0;
             if (effect.slowDuration > 0f && control > 0f)
             {
                 status.slowTime = effect.slowDuration * control;
@@ -473,6 +519,7 @@ namespace MiningSimulator.Ores
                 status.damageTaken = effect.damageTaken;
             }
             statuses[i] = status;
+            if (ignited && ImpactAudio) ImpactAudio.PlayIgnite(HitCenter(i));
         }
 
         internal EnemyHandle FindBounceTarget(float3 point, float range, FixedList512Bytes<EnemyHandle> history, float3 origin = default, float attackRange = 0f)
@@ -610,14 +657,14 @@ namespace MiningSimulator.Ores
 
             for (int eventIndex = 0; eventIndex < burnTicks.Length; eventIndex++)
             {
-                var burned = burnTicks[eventIndex];
-                int index = Resolve(burned);
-                if (index >= 0)
+                var burn = burnTicks[eventIndex];
+                int index = Resolve(burn.target);
+                if (index < 0) continue;
+                var source = burnSources[index];
+                for (int tick = 0; tick < burn.count && Resolve(burn.target) >= 0; tick++)
                 {
-                    var source = burnSources[index];
                     int tier = CombatCritical.RollAbility(source);
-                    float damage = statuses[index].burnDamage;
-                    Damage(burned, CombatCritical.Scale(damage, CombatCritical.AbilityMultiplier(source), tier),
+                    Damage(burn.target, CombatCritical.Scale(burn.damage, CombatCritical.AbilityMultiplier(source), tier),
                         CombatDamageType.Magic, source, float3.zero, tier, abilityProc: true, countAirborne: false);
                 }
             }
@@ -740,6 +787,7 @@ namespace MiningSimulator.Ores
                 records.Add(new MonsterSpawnZone.SavedMonster
                 {
                     prefab = species[speciesIds[i]].prefabName, level = levels[i], summon = summons[i] != 0, kind = affiliations[i] == 0 ? 3 : 4, position = positions[i],
+                    speciesId = MonsterSpawnZone.SavedSpeciesId(species[speciesIds[i]].rewards),
                     rotation = Quaternion.Euler(0, math.degrees(yaw[i]), 0), scale = Vector3.one * (scales[i] * tuning[speciesIds[i]].modelScale),
                     directorVariant = variants[i], challengeId = challengeIds[i], nativeGhostAppearance = ghostAppearances[i], isElite = isEliteFlags[i] != 0, unifiedEliteStats = true, health = currentHPs[i], maxHealth = maxHPs[i], hasNativeSpeedMultiplier = true, nativeSpeedMultiplier = speedMultipliers[i],
                     armor = armor[i], resistance = resistance[i], damage = damages[i], cooldown = attackCooldowns[i],
@@ -749,6 +797,19 @@ namespace MiningSimulator.Ores
 
         internal bool Restore(MonsterSpawnZone.SavedMonster record, HordeSpeciesData data = null)
         {
+            if (!data && !string.IsNullOrEmpty(record.speciesId))
+            {
+                HordeSpeciesData match = null;
+                foreach (var entry in species)
+                {
+                    if (MonsterSpawnZone.SavedSpeciesId(entry.rewards) != record.speciesId) continue;
+                    // Several configured variants may share a reward subtype. In this case
+                    // the legacy prefab name remains the most specific discriminator.
+                    if (match) { match = null; break; }
+                    match = entry;
+                }
+                data = match;
+            }
             if (!data)
                 foreach (var entry in species)
                     if (entry.prefabName == record.prefab || entry.rewards.name == record.prefab) { data = entry; break; }
@@ -801,32 +862,54 @@ namespace MiningSimulator.Ores
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             DisposeHealthBars();
-            attackEvents.Dispose(); allies.Dispose(); cells.Dispose();
-            statuses.Dispose(); burnTicks.Dispose(); airborneLandings.Dispose();
-            generations.Dispose(); denseByHandle.Dispose(); freeHandles.Dispose();
-            positions.Dispose();
-            nextPositions.Dispose();
-            knockback.Dispose();
-            verticalVelocities.Dispose();
-            yaw.Dispose();
-            currentHPs.Dispose();
-            maxHPs.Dispose();
-            damages.Dispose();
-            armor.Dispose();
-            resistance.Dispose();
-            attackCooldowns.Dispose();
-            animTimers.Dispose();
-            animStates.Dispose();
-            affiliations.Dispose();
-            handles.Dispose();
-            attackTargets.Dispose();
-            gpu.Dispose();
-            skullDeathPose.Dispose();
+            if (attackEvents.IsCreated) attackEvents.Dispose();
+            if (allies.IsCreated) allies.Dispose();
+            if (cells.IsCreated) cells.Dispose();
+            if (statuses.IsCreated) statuses.Dispose();
+            if (burnTicks.IsCreated) burnTicks.Dispose();
+            if (airborneLandings.IsCreated) airborneLandings.Dispose();
+            if (generations.IsCreated) generations.Dispose();
+            if (denseByHandle.IsCreated) denseByHandle.Dispose();
+            if (freeHandles.IsCreated) freeHandles.Dispose();
+            if (positions.IsCreated) positions.Dispose();
+            if (nextPositions.IsCreated) nextPositions.Dispose();
+            if (knockback.IsCreated) knockback.Dispose();
+            if (verticalVelocities.IsCreated) verticalVelocities.Dispose();
+            if (yaw.IsCreated) yaw.Dispose();
+            if (currentHPs.IsCreated) currentHPs.Dispose();
+            if (maxHPs.IsCreated) maxHPs.Dispose();
+            if (damages.IsCreated) damages.Dispose();
+            if (armor.IsCreated) armor.Dispose();
+            if (resistance.IsCreated) resistance.Dispose();
+            if (attackCooldowns.IsCreated) attackCooldowns.Dispose();
+            if (animTimers.IsCreated) animTimers.Dispose();
+            if (animStates.IsCreated) animStates.Dispose();
+            if (affiliations.IsCreated) affiliations.Dispose();
+            if (handles.IsCreated) handles.Dispose();
+            if (attackTargets.IsCreated) attackTargets.Dispose();
+            if (gpu.IsCreated) gpu.Dispose();
+            if (skullDeathPose.IsCreated) skullDeathPose.Dispose();
             contactWarnings?.Dispose();
-            foreach (var batch in renderers) batch.Dispose();
-            tuning.Dispose(); speciesIds.Dispose(); scales.Dispose(); levels.Dispose(); summons.Dispose(); variants.Dispose(); isEliteFlags.Dispose(); ghostAppearances.Dispose(); challengeIds.Dispose();
-            speciesActiveCounts.Dispose(); speedMultipliers.Dispose(); climbing.Dispose(); holdsRangedPosition.Dispose(); DisposeVisibility();
+            if (renderers != null)
+                foreach (var batch in renderers) batch?.Dispose();
+            if (renderScratch.IsCreated) renderScratch.Dispose();
+            if (tuning.IsCreated) tuning.Dispose();
+            if (speciesIds.IsCreated) speciesIds.Dispose();
+            if (scales.IsCreated) scales.Dispose();
+            if (levels.IsCreated) levels.Dispose();
+            if (summons.IsCreated) summons.Dispose();
+            if (variants.IsCreated) variants.Dispose();
+            if (isEliteFlags.IsCreated) isEliteFlags.Dispose();
+            if (ghostAppearances.IsCreated) ghostAppearances.Dispose();
+            if (challengeIds.IsCreated) challengeIds.Dispose();
+            if (speciesActiveCounts.IsCreated) speciesActiveCounts.Dispose();
+            if (speedMultipliers.IsCreated) speedMultipliers.Dispose();
+            if (climbing.IsCreated) climbing.Dispose();
+            if (holdsRangedPosition.IsCreated) holdsRangedPosition.Dispose();
+            DisposeVisibility();
         }
 
         internal static int2 Cell(float3 position) => (int2)math.floor(position.xz / GridSize);
@@ -1009,7 +1092,8 @@ namespace MiningSimulator.Ores
             public NativeArray<byte> states;
             public NativeArray<EnemyHandle> attackTargets;
             public NativeList<AttackEvent>.ParallelWriter attackEvents;
-            public NativeList<EnemyHandle>.ParallelWriter burnTicks, airborneLandings;
+            public NativeList<BurnTicks>.ParallelWriter burnTicks;
+            public NativeList<EnemyHandle>.ParallelWriter airborneLandings;
             public NativeArray<Status> statuses;
             [ReadOnly] public NativeArray<SpeciesParams> tuning;
             [ReadOnly] public NativeArray<int> speciesIds;
@@ -1076,17 +1160,9 @@ namespace MiningSimulator.Ores
                     status.slowTime -= dt;
                     stats.speed *= status.slowMultiplier;
                 }
-                if (status.burnTime > 0f)
-                {
-                    status.nextBurn -= math.min(dt, status.burnTime);
-                    status.burnTime -= dt;
-                    if (status.nextBurn <= 0.00001f)
-                    {
-                        status.nextBurn += status.burnInterval;
-                        burnTicks.AddNoResize(handles[i]);
-                    }
-                }
-                else status.nextBurn = 0f;
+                int ticks = status.burn.Advance(dt);
+                if (ticks > 0)
+                    burnTicks.AddNoResize(new BurnTicks { target = handles[i], count = ticks, damage = status.burn.damage });
                 status.shockTime = math.max(0f, status.shockTime - dt);
                 status.hitFlash = math.max(0f, status.hitFlash - dt);
                 bool stunned = status.stunTime > 0f;

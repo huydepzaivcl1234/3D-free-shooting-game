@@ -66,6 +66,8 @@ namespace MiningSimulator.Ores
         private readonly Vector3[] arc = new Vector3[RingSegments + 1];
         private float elapsed, chargeCenterHeight;
         private bool claimed;
+        private AudioSource chargeSound;
+        private bool chargeSoundPlaying;
 
         internal void Initialize(IProceduralArena arena, int slot, CharacterHealth player,
             MonsterSpawnZone stage, UiPanelCoordinator coordinator, GameMainMenu menu, ForestShrineKind kind = ForestShrineKind.Charge,
@@ -156,6 +158,8 @@ namespace MiningSimulator.Ores
             filter.sharedMesh = terrainChargeRing;
         }
 
+        private void OnDisable() => StopChargeSound();
+
         private void OnDestroy()
         {
             if (terrainChargeRing) Destroy(terrainChargeRing);
@@ -210,7 +214,11 @@ namespace MiningSimulator.Ores
 
         internal void TickInteraction(bool interact)
         {
-            if (saveKey == null || !player) return;
+            if (saveKey == null || !player)
+            {
+                StopChargeSound();
+                return;
+            }
             TickFeedback();
             RefreshChargeNumber();
 
@@ -237,13 +245,18 @@ namespace MiningSimulator.Ores
             if (player.Health <= 0f) { ResetCharge(); return; }
             if (!near)
             {
+                StopChargeSound();
                 if (live) elapsed = Mathf.Max(0f, elapsed - Time.deltaTime * .5f);
                 ChargePercent = claimed ? 100 : Mathf.Clamp(Mathf.FloorToInt(elapsed / ChargeSeconds * 100f),0,100);
                 DrawGroundCharge(ChargePercent);
                 ShowCharge(false);
                 return;
             }
-            if (!live || !upgrades || claimed) return;
+            if (!live || !upgrades || claimed)
+            {
+                StopChargeSound();
+                return;
+            }
             if (!ChargesOnEnter)
             {
                 if (interact && stage && stage.TryActivateForestShrine(Kind, transform.position))
@@ -262,9 +275,11 @@ namespace MiningSimulator.Ores
             if (progress < 1f)
             {
                 DrawCharge(progress);
+                PlayChargeSound(progress);
                 return;
             }
 
+            StopChargeSound();
             if (Kind == ForestShrineKind.Charge)
             {
                 if (upgrades.CanReceiveReward && SurvivorChestRewardPanel.ShowShrine(coordinator, this, stats, golden))
@@ -292,8 +307,46 @@ namespace MiningSimulator.Ores
             return true;
         }
 
+        private void PlayChargeSound(float progress)
+        {
+            if (!isActiveAndEnabled || AudioListener.pause)
+            {
+                StopChargeSound();
+                return;
+            }
+
+            bool isLantern = Kind == ForestShrineKind.Lantern;
+            if (!chargeSound)
+            {
+                var audio = FindAnyObjectByType<MiningAudioManager>();
+                if (!audio || !audio.AudioData) return;
+                var clip = Resources.Load<AudioClip>(isLantern
+                    ? "SurvivorLanternCharge" : "SurvivorShrineCharge");
+                if (!clip) return;
+
+                chargeSound = gameObject.AddComponent<AudioSource>();
+                chargeSound.playOnAwake = false;
+                chargeSound.loop = true;
+                chargeSound.clip = clip;
+                audio.RegisterWorldSfxSource(chargeSound, isLantern ? .40f : .32f);
+            }
+
+            chargeSound.pitch = isLantern ? 1f : Mathf.Lerp(.86f, 1.12f, progress);
+            if (chargeSoundPlaying) return;
+            chargeSound.Play();
+            chargeSoundPlaying = true;
+        }
+
+        internal void StopChargeSound()
+        {
+            if (!chargeSoundPlaying) return;
+            if (chargeSound) chargeSound.Stop();
+            chargeSoundPlaying = false;
+        }
+
         private void ResetCharge()
         {
+            StopChargeSound();
             elapsed = 0f;
             ChargePercent = claimed ? 100 : 0;
             DrawGroundCharge(ChargePercent);

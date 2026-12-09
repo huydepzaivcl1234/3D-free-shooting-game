@@ -43,8 +43,7 @@ MonoBehaviour:
         scale: {x: 0.3, y: 0.3, z: 0.3}
         referenceRadius: 1
       sounds:
-      - {fileID: 8300000, guid: ba061553227689344bc7e06afe62f875, type: 3}
-      - {fileID: 8300000, guid: 3a26242b98b0ee64eabcd44110c6315f, type: 3}
+      - {fileID: 8300000, guid: 818e83412d6d4e91bb700ef8da5c7141, type: 3}
       volume: 0.65
       flatDamage:
         baseValue: 0.25

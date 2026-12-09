@@ -88,12 +88,7 @@ namespace GameData.Player.Script
                 progress.queuedFreeRewards--;
             if (HasPendingSupportReward)
             {
-                if (freeRewardNeedsSave)
-                {
-                    freeRewardNeedsSave = false;
-                    Save();
-                    MonsterSpawnZone.CaptureWorldsIfDue(force: true);
-                }
+                CommitFreeSupportPickup();
                 SurvivorChestRewardPanel.ShowPending(this);
                 return;
             }
@@ -127,14 +122,23 @@ namespace GameData.Player.Script
 
         internal bool TryPrepareFreeSupportReward(int rewards)
         {
-            if (HasPendingSupportReward || saveBlocked || RunCheckpoint.IsRestoring || !cards || !cards.CanCollect ||
-                !RewardPlayer || !RewardPlayer.Support ||
+            if (HasPendingSupportReward || saveBlocked || RunCheckpoint.IsRestoring || GameSave.SuppressWrites ||
+                !GameSave.Store.Writable || !cards || !cards.CanCollect || !RewardPlayer || !RewardPlayer.Support ||
                 !RewardPlayer.Support.TryRollReward(1.5f + Mathf.Max(0f, RewardPlayer.LuckBonus), progress.supportBanishMask, out var reward))
                 return false;
             progress.pendingSupportReward = (int)reward + 1;
             progress.queuedFreeRewards = (int)Math.Min(int.MaxValue, (long)progress.queuedFreeRewards + Mathf.Max(0, rewards - 1));
             freeRewardNeedsSave = true;
             return true;
+        }
+
+        internal void CommitFreeSupportPickup()
+        {
+            if (!freeRewardNeedsSave) return;
+            freeRewardNeedsSave = false;
+            Save();
+            // Keep the removed world chest and the pending reward in the same save snapshot.
+            GameSaveHost.RequestCheckpoint();
         }
 
         internal bool HasPendingSupportReward => progress.pendingSupportReward > 0;
@@ -489,7 +493,7 @@ namespace GameData.Player.Script
 
             RollExhaustionBonus();
             Save();
-            MonsterSpawnZone.CaptureWorldsIfDue(force: true);
+            GameSaveHost.RequestCheckpoint();
             return true;
         }
 

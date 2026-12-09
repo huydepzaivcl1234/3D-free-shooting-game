@@ -16,6 +16,8 @@ namespace MiningSimulator.Ores
         private PlayerWallet wallet;
         private MiningAudioManager audioManager;
         private GameMainMenu menu;
+        private UiPanelCoordinator panelCoordinator;
+        private bool usesSharedClock;
         private Camera viewCamera;
         private CursorLockMode previousCursorLock;
         private bool previousCursorVisible;
@@ -38,6 +40,7 @@ namespace MiningSimulator.Ores
             wallet = FindFirstObjectByType<PlayerWallet>();
             audioManager = FindFirstObjectByType<MiningAudioManager>();
             menu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
+            panelCoordinator = FindAnyObjectByType<UiPanelCoordinator>();
             viewCamera = Camera.main;
             ConfigurePanel();
             panel.worldCamera = viewCamera;
@@ -65,7 +68,8 @@ namespace MiningSimulator.Ores
         {
             if (data == null || player == null || panel == null) return;
             float distance = Vector3.ProjectOnPlane(player.transform.position - (transform.position + data.zoneOffset), Vector3.up).magnitude;
-            bool available = player.isActiveAndEnabled && (health == null || health.Health > 0f) && (menu == null || !menu.IsOpen);
+            bool available = player.isActiveAndEnabled && (health == null || health.Health > 0f) &&
+                (menu == null || !menu.IsOpen) && (!panelCoordinator || !panelCoordinator.BlocksGameplay);
             bool shouldEnter = available && distance <= data.radius;
             if (inside && !shouldEnter) Exit();
             else if (!inside && shouldEnter && active == null && Time.timeScale > 0f) Enter();
@@ -98,7 +102,9 @@ namespace MiningSimulator.Ores
             inside = true; active = this;
             previousTimeScale = Time.timeScale;
             previousCursorLock = Cursor.lockState; previousCursorVisible = Cursor.visible;
-            Time.timeScale = 0f;
+            usesSharedClock = panelCoordinator && panelCoordinator.isActiveAndEnabled;
+            if (usesSharedClock) panelCoordinator.SetRuneSessionPause(true);
+            else Time.timeScale = 0f;
             if (audioManager != null) audioManager.BeginRuneAmbience(data.ambience);
             Refresh();
         }
@@ -107,8 +113,17 @@ namespace MiningSimulator.Ores
             if (!inside) return;
             inside = false;
             if (active == this) active = null;
-            if (Mathf.Approximately(Time.timeScale, 0f)) Time.timeScale = previousTimeScale;
-            Cursor.lockState = previousCursorLock; Cursor.visible = previousCursorVisible;
+            if (usesSharedClock && panelCoordinator) panelCoordinator.SetRuneSessionPause(false);
+            else if ((!menu || !menu.IsOpen) && Mathf.Approximately(Time.timeScale, 0f))
+                Time.timeScale = previousTimeScale;
+            usesSharedClock = false;
+
+            // An overlay that interrupted the station now owns the cursor.
+            if ((!menu || !menu.IsOpen) && (!panelCoordinator || !panelCoordinator.BlocksGameplay))
+            {
+                Cursor.lockState = previousCursorLock;
+                Cursor.visible = previousCursorVisible;
+            }
             if (audioManager != null) audioManager.EndRuneAmbience();
             if (panelGroup != null) panelGroup.interactable = panelGroup.blocksRaycasts = false;
         }

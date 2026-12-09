@@ -54,7 +54,7 @@ namespace MiningSimulator.Ores
         public void OnPointerEnter(PointerEventData eventData)
         {
             hovered = true;
-            if (button && button.IsInteractable()) sound?.PlayHover();
+            if (sound && !sound.UseMainMenuSounds && button && button.IsInteractable()) sound.PlayHover();
         }
 
         public void OnPointerExit(PointerEventData eventData) => hovered = pressed = false;

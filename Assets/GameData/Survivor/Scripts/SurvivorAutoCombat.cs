@@ -17,12 +17,18 @@ namespace GameData.Player.Script
         public int ShotSoundsPlayed{get;private set;}
         public int ImpactSoundsPlayed{get;private set;}
         public int IgniteSoundsPlayed{get;private set;}
+        private float nextIgniteSound;
         public void PlayIgnite(Vector3 position)
         {
-            var rule=Stats?Stats.AbilityData.common.ignite:SurvivorAbilityData.Fallback.common.ignite;
-            if(!audioManager||rule.sounds==null||rule.sounds.Length==0)return;
-            var clip=rule.sounds[Random.Range(0,rule.sounds.Length)];
-            if(clip){audioManager.PlayWorldSfx(clip,position,rule.volume);IgniteSoundsPlayed++;}
+            float now = Time.unscaledTime;
+            if (!audioManager || audioManager.SfxGain <= 0f || now < nextIgniteSound) return;
+            var rule = Stats ? Stats.AbilityData.common.ignite : SurvivorAbilityData.Fallback.common.ignite;
+            if (rule.sounds == null || rule.sounds.Length == 0) return;
+            var clip = rule.sounds[rule.sounds.Length == 1 ? 0 : Random.Range(0, rule.sounds.Length)];
+            if (!clip) return;
+            nextIgniteSound = now + .14f; // Group simultaneous ignitions in dense waves.
+            audioManager.PlayWorldSfx(clip, position, rule.volume);
+            IgniteSoundsPlayed++;
         }
         [Tooltip("Chọn PlayerArmature trong Scene và bật Gizmos để xem tầm đánh.")]
         public bool drawAttackRange = true;

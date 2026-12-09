@@ -14,6 +14,55 @@ namespace MiningSimulator.Ores.Tests
             path = System.IO.Path.Combine(directory, "profile.json");
         }
         [TearDown] public void Cleanup() { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        [Test] public void WorldMigrationPrefersStableKeyThenLegacyPaths()
+        {
+            var resolve = typeof(MonsterSpawnZone).GetMethod("ResolveWorldSaveKey",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.IsNotNull(resolve);
+            var keys = new System.Collections.Generic.HashSet<string> { "shipped-legacy" };
+            string ReadKey() => (string)resolve.Invoke(null, new object[]
+                { "stable", "current-legacy", "shipped-legacy", new Func<string, bool>(keys.Contains) });
+            Assert.AreEqual("shipped-legacy", ReadKey());
+            keys.Add("current-legacy");
+            Assert.AreEqual("current-legacy", ReadKey());
+            keys.Add("stable");
+            Assert.AreEqual("stable", ReadKey());
+            keys.Clear();
+            Assert.AreEqual("stable", ReadKey());
+        }
+
+        [Test] public void FailedWorldRestorePreservesProfileUntilExplicitReset()
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Static;
+            var testStore = typeof(GameSave).GetField("testStore", flags);
+            var block = typeof(GameSave).GetMethod("BlockWorldWrites", flags);
+            var failureFlag = typeof(GameSave).GetProperty(nameof(GameSave.WorldRestoreFailed));
+            var priorStore = testStore.GetValue(null);
+            bool priorFailure = GameSave.WorldRestoreFailed;
+            const string section = "GameSaveTests.world";
+            var isolated = new GameSaveStore(path);
+            isolated.Set(section, "original");
+            Assert.IsTrue(isolated.Flush());
+            testStore.SetValue(null, isolated);
+            try
+            {
+                block.Invoke(null, null);
+                Assert.IsTrue(GameSave.WorldRestoreFailed);
+                GameSave.SetString(section, "partial");
+                Assert.IsFalse(GameSave.Flush());
+                Assert.AreEqual("original", new GameSaveStore(path).Get(section, ""));
+                Assert.IsTrue(GameSave.ResetAll());
+                Assert.IsFalse(GameSave.WorldRestoreFailed);
+                Assert.IsFalse(new GameSaveStore(path).Contains(section));
+            }
+            finally
+            {
+                failureFlag.GetSetMethod(true).Invoke(null, new object[] { priorFailure });
+                testStore.SetValue(null, priorStore);
+            }
+        }
+
         [Test] public void NewProfileRoundTripsIndependentSections()
         {
             var save = new GameSaveStore(path);

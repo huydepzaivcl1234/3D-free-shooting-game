@@ -69,6 +69,8 @@ namespace MiningSimulator.Ores
             if (!species || !species.rewards || !species.vat || !species.vat.mesh || species.vat.moveFrames < 1)
                 throw new ArgumentException("Native Horde requires a configured species and baked VAT.");
             if (!map || !map.HasLayout) throw new InvalidOperationException("Generate the terrain before the Horde grid.");
+            if (!HordeIndirectBatch.SupportsDefaultShader())
+                throw new NotSupportedException("Native Horde requires indirect rendering and its default shader.");
             DisposeRun();
             terrain = map;
             owner = zone;

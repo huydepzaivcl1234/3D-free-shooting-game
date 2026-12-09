@@ -68,10 +68,10 @@ namespace MiningSimulator.Ores
 
         private void DisposeHealthBars()
         {
-            healthBars.Dispose();
-            damagedBars.Dispose();
-            barSlots.Dispose();
-            barTransitions.Dispose();
+            healthBars?.Dispose();
+            if (damagedBars.IsCreated) damagedBars.Dispose();
+            if (barSlots.IsCreated) barSlots.Dispose();
+            if (barTransitions.IsCreated) barTransitions.Dispose();
         }
     }
 }

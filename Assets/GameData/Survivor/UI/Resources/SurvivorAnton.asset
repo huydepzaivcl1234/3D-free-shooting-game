@@ -81,27 +81,27 @@ MonoBehaviour:
   m_FontFeatureTable:
     m_MultipleSubstitutionRecords: []
     m_LigatureSubstitutionRecords:
-    - m_ComponentGlyphIDs: 1a010000ee020000
+    - m_ComponentGlyphIDs: 1a010000ee020000u
       m_LigatureGlyphID: 283
-    - m_ComponentGlyphIDs: e7010000ee020000
+    - m_ComponentGlyphIDs: e7010000ee020000u
       m_LigatureGlyphID: 489
-    - m_ComponentGlyphIDs: e70100009d040000
+    - m_ComponentGlyphIDs: e70100009d040000u
       m_LigatureGlyphID: 490
-    - m_ComponentGlyphIDs: be000000aa03000014040000
+    - m_ComponentGlyphIDs: be000000aa03000014040000u
       m_LigatureGlyphID: 937
-    - m_ComponentGlyphIDs: a2020000a20200000c030000
+    - m_ComponentGlyphIDs: a2020000a20200000c030000u
       m_LigatureGlyphID: 677
-    - m_ComponentGlyphIDs: a2020000a202000049030000
+    - m_ComponentGlyphIDs: a2020000a202000049030000u
       m_LigatureGlyphID: 678
-    - m_ComponentGlyphIDs: a2020000a2020000
+    - m_ComponentGlyphIDs: a2020000a2020000u
       m_LigatureGlyphID: 676
-    - m_ComponentGlyphIDs: a20200000c030000
+    - m_ComponentGlyphIDs: a20200000c030000u
       m_LigatureGlyphID: 681
-    - m_ComponentGlyphIDs: a202000049030000
+    - m_ComponentGlyphIDs: a202000049030000u
       m_LigatureGlyphID: 695
-    - m_ComponentGlyphIDs: a202000034030000
+    - m_ComponentGlyphIDs: a202000034030000u
       m_LigatureGlyphID: 679
-    - m_ComponentGlyphIDs: 620400009d040000
+    - m_ComponentGlyphIDs: 620400009d040000u
       m_LigatureGlyphID: 1124
     m_GlyphPairAdjustmentRecords:
     - m_FirstAdjustmentRecord:

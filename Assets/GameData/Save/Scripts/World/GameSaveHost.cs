@@ -7,12 +7,13 @@ namespace MiningSimulator.Ores
     {
         private float nextSave;
         private static bool checkpointRequested;
+        private string reportedError;
 
         internal static void RequestCheckpoint()
         {
-            if (MonsterSpawnZone.UsesCheckpointSaves && !RunCheckpoint.IsRestoring) checkpointRequested = true;
+            if (!GameSave.WorldRestoreFailed) checkpointRequested = true;
         }
-        private string reportedError;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Install()
         {
@@ -20,46 +21,60 @@ namespace MiningSimulator.Ores
             var host = new GameObject("Game Save System").AddComponent<GameSaveHost>();
             DontDestroyOnLoad(host.gameObject);
         }
+
         private void Update()
         {
+            if (!CanSave()) return;
             if (checkpointRequested)
             {
-                checkpointRequested = false;
-                MonsterSpawnZone.CaptureWorldsIfDue(checkpoint: true);
-                FlushAndReport();
+                SaveCheckpoint();
                 return;
             }
             if (MonsterSpawnZone.UsesCheckpointSaves || Time.unscaledTime < nextSave) return;
             nextSave = Time.unscaledTime + 1f;
+            MonsterSpawnZone.CaptureWorldsIfDue();
             FlushAndReport(background: true);
         }
+
+        private static bool CanSave() => !GameSave.WorldRestoreFailed &&
+            !RunCheckpoint.IsRestoring && !MonsterSpawnZone.HasWorldRestoreInProgress;
+
+        private void SaveCheckpoint(bool stopping = false)
+        {
+            if (!CanSave()) return;
+            checkpointRequested = false;
+            MonsterSpawnZone.CaptureWorldsIfDue(stopping: stopping, checkpoint: true);
+            FlushAndReport();
+        }
+
         private void FlushAndReport(bool background = false)
         {
-            MonsterSpawnZone.CaptureWorldsIfDue();
             if (background) GameSave.FlushInBackground();
             else GameSave.Flush();
             string error = GameSave.Store.LastError;
             if (error != null && error != reportedError) Debug.LogError("Game save: " + error);
             reportedError = error;
         }
+
         private void OnApplicationPause(bool paused)
         {
-            if (!paused) return;
-            if (MonsterSpawnZone.UsesCheckpointSaves)
-            {
-                MonsterSpawnZone.CaptureWorldsIfDue(checkpoint: true);
-                FlushAndReport();
-                return;
-            }
-            MonsterSpawnZone.CaptureWorldsIfDue(force: true);
-            FlushAndReport(background: true);
+            if (paused) SaveCheckpoint();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused && !MonsterSpawnZone.UsesCheckpointSaves) GameSave.FlushInBackground();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!focused) SaveCheckpoint();
+#else
+            if (!focused && CanSave() && !MonsterSpawnZone.UsesCheckpointSaves) GameSave.FlushInBackground();
+#endif
         }
-        private void OnApplicationQuit() { MonsterSpawnZone.CaptureWorldsIfDue(true);FlushAndReport(); }
-        private void OnDestroy() { if (!MonsterSpawnZone.UsesCheckpointSaves) FlushAndReport(); }
+
+        private void OnApplicationQuit() => SaveCheckpoint(stopping: true);
+
+        private void OnDestroy()
+        {
+            if (CanSave() && !MonsterSpawnZone.UsesCheckpointSaves) FlushAndReport();
+        }
     }
 }

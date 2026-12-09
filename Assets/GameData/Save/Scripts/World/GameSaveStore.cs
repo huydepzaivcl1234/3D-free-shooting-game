@@ -1,4 +1,8 @@
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#else
 using System.Threading.Tasks;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -32,7 +36,11 @@ namespace MiningSimulator.Ores
         public bool LegacyAllowed => document.legacyAllowed;
         public string LastError { get; private set; }
         private bool recovered;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] private static extern void JS_FileSystem_Sync();
+#else
         private Task<string> pendingWrite;
+#endif
 
         public GameSaveStore(string path)
         {
@@ -53,6 +61,8 @@ namespace MiningSimulator.Ores
             if (!Writable || index.TryGetValue(key, out var old) && old.deleted) return;
             Put(new Entry { key = key, deleted = true });
         }
+        internal void BlockWrites() => Writable = false;
+
         private void Put(Entry entry)
         {
             if (string.IsNullOrEmpty(entry.key)) throw new ArgumentException("Save section requires a key.");
@@ -111,6 +121,9 @@ namespace MiningSimulator.Ores
         }
         internal void FlushInBackground()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Flush();
+#else
             CompleteWrite(false);
             if (!Writable || !Dirty || pendingWrite != null) return;
             // Entries are replaced, never mutated after insertion.
@@ -121,8 +134,10 @@ namespace MiningSimulator.Ores
             };
             pendingWrite = WriteSnapshotInBackground(snapshot, recovered);
             Dirty = false;
+#endif
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         private Task<string> WriteSnapshotInBackground(Document snapshot, bool preserveBackup) =>
             Task.Run(() => WriteSnapshot(snapshot, preserveBackup));
 
@@ -135,10 +150,13 @@ namespace MiningSimulator.Ores
             if (error == null) recovered = false;
             else Dirty = true;
         }
+#endif
 
         public bool Flush()
         {
+#if !UNITY_WEBGL || UNITY_EDITOR
             CompleteWrite(true);
+#endif
             if (!Writable) return false;
             if (!Dirty) return true;
             LastError = WriteSnapshot(document, recovered);
@@ -156,9 +174,27 @@ namespace MiningSimulator.Ores
                 string payload = JsonUtility.ToJson(snapshot);
                 byte[] bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Envelope { payload = payload, checksum = Digest(payload) }, true));
                 using (var stream = new FileStream(Path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-                { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    stream.Flush();
+#else
+                    stream.Flush(true);
+#endif
+                }
+#if UNITY_WEBGL && !UNITY_EDITOR
+                // Stage the backup before promoting the new file, then request IndexedDB sync.
+                if (File.Exists(Path))
+                {
+                    if (!preserveBackup) File.Copy(Path, Path + ".bak", true);
+                    File.Delete(Path);
+                }
+                File.Move(Path + ".tmp", Path);
+                JS_FileSystem_Sync();
+#else
                 if (File.Exists(Path)) File.Replace(Path + ".tmp", Path, preserveBackup ? null : Path + ".bak");
                 else File.Move(Path + ".tmp", Path);
+#endif
                 return null;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
@@ -168,7 +204,9 @@ namespace MiningSimulator.Ores
         /// <summary>Only called by explicit New Game/reset. Archive all old files before replacing them.</summary>
         public bool Reset()
         {
+#if !UNITY_WEBGL || UNITY_EDITOR
             CompleteWrite(true);
+#endif
             try
             {
                 string suffix = ".reset-" + Guid.NewGuid().ToString("N");
@@ -188,6 +226,16 @@ namespace MiningSimulator.Ores
     {
         private static GameSaveStore store;
         internal static bool SuppressWrites {get;set;}
+        public static bool WorldRestoreFailed { get; private set; }
+        public static string WorldRestoreError => MiningLocalization.Text(
+            "Could not resume this run. Your save was not overwritten. Restart the game and try again.",
+            "Không thể tiếp tục lượt chơi. Tệp lưu chưa bị ghi đè. Hãy mở lại game và thử lại.");
+        internal static void BlockWorldWrites()
+        {
+            WorldRestoreFailed = true;
+            ExistingStore?.BlockWrites();
+        }
+        private static bool WriteBlocked => SuppressWrites || WorldRestoreFailed;
 #if UNITY_EDITOR
         // Injected only by isolated Editor tests; never touches the real profile.
         private static GameSaveStore testStore;
@@ -200,43 +248,64 @@ namespace MiningSimulator.Ores
         public static string FilePath => System.IO.Path.Combine(Application.persistentDataPath, "Saves", "profile.json");
         public static GameSaveStore Store => ExistingStore ?? (store = new GameSaveStore(FilePath));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ClearRuntime() { store = null; SuppressWrites=false; }
+        private static void ClearRuntime() { store = null; SuppressWrites=false; WorldRestoreFailed = false; }
         private static bool Legacy(string key) => Store.Writable && Store.LegacyAllowed && !Store.IsKnown(key) && PlayerPrefs.HasKey(key);
         public static bool HasKey(string key) => !UseFiles ? PlayerPrefs.HasKey(key) : Store.Contains(key) || Legacy(key);
         public static string GetString(string key, string fallback = "")
         {
             if (!UseFiles) return PlayerPrefs.GetString(key, fallback);
-            if (Legacy(key)) Store.Set(key, PlayerPrefs.GetString(key, fallback));
+            if (Legacy(key))
+            {
+                string legacy = PlayerPrefs.GetString(key, fallback);
+                if (!WriteBlocked) Store.Set(key, legacy);
+                return legacy;
+            }
             return Store.Get(key, fallback);
         }
         public static int GetInt(string key, int fallback = 0)
         {
             if (!UseFiles) return PlayerPrefs.GetInt(key, fallback);
-            if (Legacy(key)) Store.Set(key, PlayerPrefs.GetInt(key, fallback).ToString(CultureInfo.InvariantCulture));
+            if (Legacy(key))
+            {
+                int legacy = PlayerPrefs.GetInt(key, fallback);
+                if (!WriteBlocked) Store.Set(key, legacy.ToString(CultureInfo.InvariantCulture));
+                return legacy;
+            }
             return int.TryParse(Store.Get(key, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : fallback;
         }
         public static float GetFloat(string key, float fallback = 0)
         {
             if (!UseFiles) return PlayerPrefs.GetFloat(key, fallback);
-            if (Legacy(key)) Store.Set(key, PlayerPrefs.GetFloat(key, fallback).ToString("R", CultureInfo.InvariantCulture));
+            if (Legacy(key))
+            {
+                float legacy = PlayerPrefs.GetFloat(key, fallback);
+                if (!float.IsFinite(legacy)) return fallback;
+                if (!WriteBlocked) Store.Set(key, legacy.ToString("R", CultureInfo.InvariantCulture));
+                return legacy;
+            }
             return float.TryParse(Store.Get(key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) &&
                 !float.IsNaN(value) && !float.IsInfinity(value) ? value : fallback;
         }
-        public static void SetString(string key, string value) { if(SuppressWrites)return; if (UseFiles) Store.Set(key, value); else PlayerPrefs.SetString(key, value); }
-        public static void SetInt(string key, int value) { if(SuppressWrites)return; if (UseFiles) Store.Set(key, value.ToString(CultureInfo.InvariantCulture)); else PlayerPrefs.SetInt(key, value); }
+        public static void SetString(string key, string value) { if(WriteBlocked)return; if (UseFiles) Store.Set(key, value); else PlayerPrefs.SetString(key, value); }
+        public static void SetInt(string key, int value) { if(WriteBlocked)return; if (UseFiles) Store.Set(key, value.ToString(CultureInfo.InvariantCulture)); else PlayerPrefs.SetInt(key, value); }
         public static void SetFloat(string key, float value)
         {
-            if (SuppressWrites || float.IsNaN(value) || float.IsInfinity(value)) return;
+            if (WriteBlocked || !float.IsFinite(value)) return;
             if (UseFiles) Store.Set(key, value.ToString("R", CultureInfo.InvariantCulture)); else PlayerPrefs.SetFloat(key, value);
         }
-        public static void DeleteKey(string key) { if(SuppressWrites)return; if (UseFiles) Store.Delete(key); else PlayerPrefs.DeleteKey(key); }
+        public static void DeleteKey(string key) { if(WriteBlocked)return; if (UseFiles) Store.Delete(key); else PlayerPrefs.DeleteKey(key); }
         // Existing callers request persistence; the host coalesces writes, rather than blocking each transaction.
-        public static void Save() { if(SuppressWrites)return; if (!UseFiles) PlayerPrefs.Save(); }
+        public static void Save() { if(WriteBlocked)return; if (!UseFiles) PlayerPrefs.Save(); }
         internal static void FlushInBackground()
         {
-            if (!SuppressWrites) ExistingStore?.FlushInBackground();
+            if (!WriteBlocked) ExistingStore?.FlushInBackground();
         }
-        public static bool Flush() => SuppressWrites || ExistingStore == null || ExistingStore.Flush();
-        public static bool ResetAll() => !UseFiles || Store.Reset();
+        public static bool Flush() => !WorldRestoreFailed && (SuppressWrites || ExistingStore == null || ExistingStore.Flush());
+        public static bool ResetAll()
+        {
+            if (UseFiles && !Store.Reset()) return false;
+            WorldRestoreFailed = false;
+            return true;
+        }
     }
 }

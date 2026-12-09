@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: ede7c27858454cabb0cbb22066bbfc3a
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 8
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 0
+    sampleRateSetting: 0
+    sampleRateOverride: 44100
+    compressionFormat: 1
+    quality: 1
+    conversionMode: 0
+    preloadAudioData: 1
+  platformSettingOverrides: {}
+  forceToMono: 1
+  normalize: 1
+  loadInBackground: 0
+  ambisonic: 0
+  3D: 1
+  userData: 'Tearing paper4 by keweldog | CC0 1.0 | https://freesound.org/people/keweldog/sounds/181773/ | Preview: https://cdn.freesound.org/previews/181/181773_3153523-hq.ogg | Trimmed 0.440-1.105 s, short fades'
+  assetBundleName: 
+  assetBundleVariant: 

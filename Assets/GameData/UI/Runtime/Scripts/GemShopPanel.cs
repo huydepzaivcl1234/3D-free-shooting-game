@@ -211,7 +211,7 @@ namespace MiningSimulator.Ores
         private ShopStatus status;
         private int refundedItemRewards;
         private int currentSpinIndex;
-        private float pendingSpinCost;
+        private bool settlingSpin;
         private bool rewardsRevealed;
         private bool spinning;
         private string purchasedItemName;
@@ -294,20 +294,20 @@ namespace MiningSimulator.Ores
             RemoveListeners();
             if (spinTween.isAlive) spinTween.Stop();
             if (resultSequence.isAlive) resultSequence.Stop();
-            RefundInterruptedSpin();
             spinning = false;
+            if (closeButton != null) closeButton.interactable = true;
         }
 
         internal RectTransform PanelRoot => panelRoot;
         private Button menuOpener;
 
-        public void Open() => Open(null);
+        public void Open() => Open(null, false);
 
-        internal void Open(Button opener)
+        internal void Open(Button opener, bool useMainMenuSounds)
         {
             if (panelRoot == null) return;
             menuOpener = opener;
-            if (!spinning)
+            if (!spinning && !settlingSpin)
             {
                 status = ShopStatus.None;
                 rolledRewards.Clear();
@@ -318,6 +318,7 @@ namespace MiningSimulator.Ores
                 HideResultPanel();
             }
             Refresh();
+            SetMenuButtonSounds(useMainMenuSounds);
             panelRoot.SetAsLastSibling();
             if (panelCoordinator != null) panelCoordinator.OpenPanel(panelRoot);
             else panelRoot.gameObject.SetActive(true);
@@ -325,6 +326,20 @@ namespace MiningSimulator.Ores
             EventSystem.current?.SetSelectedGameObject(spinOnceButton != null
                 ? spinOnceButton.gameObject
                 : buyRareGiftButton != null ? buyRareGiftButton.gameObject : null);
+        }
+
+        private void SetMenuButtonSounds(bool enabled)
+        {
+            foreach (var button in panelRoot.GetComponentsInChildren<Button>(true))
+            {
+                if (!button.TryGetComponent<MiningButtonSfx>(out var sound))
+                {
+                    if (!enabled) continue;
+                    sound = button.gameObject.AddComponent<MiningButtonSfx>();
+                    sound.MainMenuOnly = true;
+                }
+                sound.UseMainMenuSounds = enabled;
+            }
         }
 
         public void Close()
@@ -421,7 +436,8 @@ namespace MiningSimulator.Ores
 
         private void StartWheelSpin(int count, float totalCost)
         {
-            if (spinning || data == null || wallet == null || itemSystem == null)
+            if (spinning || settlingSpin) return;
+            if (data == null || wallet == null || itemSystem == null)
             {
                 status = ShopStatus.InvalidWheel;
                 Refresh();
@@ -445,30 +461,43 @@ namespace MiningSimulator.Ores
                 rolledRewards.Add(reward);
                 rolledRewardIndices.Add(rewardIndex);
             }
-            if (!wallet.TrySpendGems(totalCost))
-            {
-                rolledRewards.Clear();
-                rolledRewardIndices.Clear();
-                status = ShopStatus.NotEnoughGems;
-                Refresh();
-                return;
-            }
-
-            refundedItemRewards = 0;
-            grantedWheelRewards.Clear();
-            refundedWheelGems = 0f;
-            resultsDirty = true;
-            currentSpinIndex = 0;
-            pendingSpinCost = Mathf.Max(0f, totalCost);
-            rewardsRevealed = false;
             spinning = true;
+            settlingSpin = true;
             status = ShopStatus.Spinning;
+            try
+            {
+                if (!wallet.TrySpendGems(totalCost))
+                {
+                    spinning = false;
+                    rolledRewards.Clear();
+                    rolledRewardIndices.Clear();
+                    status = ShopStatus.NotEnoughGems;
+                    Refresh();
+                    return;
+                }
+
+                refundedItemRewards = 0;
+                grantedWheelRewards.Clear();
+                refundedWheelGems = 0f;
+                resultsDirty = true;
+                currentSpinIndex = 0;
+                rewardsRevealed = false;
+
+                // The debit and every grant/refund reach the same in-memory save snapshot.
+                // Never let an animation callback decide whether a paid reward is granted.
+                SettleWheelRewards(totalCost);
+                if (Application.isPlaying) GameSaveHost.RequestCheckpoint();
+            }
+            finally { settlingSpin = false; }
+
+            // A wallet/inventory listener may have disabled the panel while settling.
+            if (!spinning) return;
             HideResultPanel();
             Refresh();
             if (closeButton != null) closeButton.interactable = false;
             if (wheelRoot == null)
             {
-                FinishAllSpinsAndGrantRewards();
+                RevealWheelResults();
                 return;
             }
 
@@ -477,9 +506,10 @@ namespace MiningSimulator.Ores
 
         private void PlayNextWheelSpin()
         {
-            if (!spinning || currentSpinIndex >= rolledRewardIndices.Count)
+            if (!spinning) return;
+            if (currentSpinIndex >= rolledRewardIndices.Count)
             {
-                FinishAllSpinsAndGrantRewards();
+                RevealWheelResults();
                 return;
             }
 
@@ -508,6 +538,7 @@ namespace MiningSimulator.Ores
 
         private void CompleteCurrentWheelSpin()
         {
+            if (!spinning) return;
             currentSpinIndex++;
             if (currentSpinIndex < rolledRewardIndices.Count)
             {
@@ -515,16 +546,12 @@ namespace MiningSimulator.Ores
                 return;
             }
 
-            FinishAllSpinsAndGrantRewards();
+            RevealWheelResults();
         }
 
-        private void FinishAllSpinsAndGrantRewards()
+        private void SettleWheelRewards(float totalCost)
         {
-            if (!spinning) return;
-
-            float refundPerFailedItem = rolledRewards.Count > 0
-                ? pendingSpinCost / rolledRewards.Count
-                : pendingSpinCost;
+            float refundPerFailedItem = totalCost / rolledRewards.Count;
             foreach (MiningShopWheelReward reward in rolledRewards)
             {
                 if (!GrantReward(reward))
@@ -536,7 +563,11 @@ namespace MiningSimulator.Ores
                 else grantedWheelRewards.Add(reward);
             }
 
-            pendingSpinCost = 0f;
+        }
+
+        private void RevealWheelResults()
+        {
+            if (!spinning) return;
             rewardsRevealed = true;
             resultsDirty = true;
             CompleteWheelSpin();
@@ -856,18 +887,6 @@ namespace MiningSimulator.Ores
         {
             panelCoordinator?.RegisterGemAndShopUi(gemHud,
                 gameplayOpenButton != null ? gameplayOpenButton.transform as RectTransform : null);
-        }
-
-        private void RefundInterruptedSpin()
-        {
-            if (!spinning || pendingSpinCost <= 0f || wallet == null) return;
-            wallet.AddGems(pendingSpinCost);
-            pendingSpinCost = 0f;
-            rolledRewards.Clear();
-            rolledRewardIndices.Clear();
-            currentSpinIndex = 0;
-            rewardsRevealed = false;
-            status = ShopStatus.None;
         }
 
         private static void SetText(TextMeshProUGUI label, string english)

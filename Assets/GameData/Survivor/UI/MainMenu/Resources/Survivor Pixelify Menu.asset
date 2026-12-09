@@ -127,33 +127,33 @@ MonoBehaviour:
   m_FontFeatureTable:
     m_MultipleSubstitutionRecords: []
     m_LigatureSubstitutionRecords:
-    - m_ComponentGlyphIDs: 41000000ca000000cc010000
+    - m_ComponentGlyphIDs: 41000000ca000000cc010000u
       m_LigatureGlyphID: 511
-    - m_ComponentGlyphIDs: dd000000e4000000
+    - m_ComponentGlyphIDs: dd000000e4000000u
       m_LigatureGlyphID: 265
-    - m_ComponentGlyphIDs: a5010000da010000a6010000
+    - m_ComponentGlyphIDs: a5010000da010000a6010000u
       m_LigatureGlyphID: 431
-    - m_ComponentGlyphIDs: a4010000da010000ab010000
+    - m_ComponentGlyphIDs: a4010000da010000ab010000u
       m_LigatureGlyphID: 434
-    - m_ComponentGlyphIDs: a4010000da010000a7010000
+    - m_ComponentGlyphIDs: a4010000da010000a7010000u
       m_LigatureGlyphID: 432
-    - m_ComponentGlyphIDs: a4010000da010000a6010000
+    - m_ComponentGlyphIDs: a4010000da010000a6010000u
       m_LigatureGlyphID: 430
-    - m_ComponentGlyphIDs: a4010000da010000a5010000
+    - m_ComponentGlyphIDs: a4010000da010000a5010000u
       m_LigatureGlyphID: 429
-    - m_ComponentGlyphIDs: a8010000da010000ab010000
+    - m_ComponentGlyphIDs: a8010000da010000ab010000u
       m_LigatureGlyphID: 436
-    - m_ComponentGlyphIDs: aa010000da010000ab010000
+    - m_ComponentGlyphIDs: aa010000da010000ab010000u
       m_LigatureGlyphID: 437
-    - m_ComponentGlyphIDs: a2000000a2000000ab000000
+    - m_ComponentGlyphIDs: a2000000a2000000ab000000u
       m_LigatureGlyphID: 261
-    - m_ComponentGlyphIDs: a2000000a2000000bc000000
+    - m_ComponentGlyphIDs: a2000000a2000000bc000000u
       m_LigatureGlyphID: 262
-    - m_ComponentGlyphIDs: a2000000a2000000
+    - m_ComponentGlyphIDs: a2000000a2000000u
       m_LigatureGlyphID: 260
-    - m_ComponentGlyphIDs: a2000000ab000000
+    - m_ComponentGlyphIDs: a2000000ab000000u
       m_LigatureGlyphID: 263
-    - m_ComponentGlyphIDs: a2000000bc000000
+    - m_ComponentGlyphIDs: a2000000bc000000u
       m_LigatureGlyphID: 264
     m_GlyphPairAdjustmentRecords:
     - m_FirstAdjustmentRecord:

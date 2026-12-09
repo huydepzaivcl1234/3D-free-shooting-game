@@ -39,6 +39,7 @@ namespace MiningSimulator.Ores
 
         private Coroutine resetStateCoroutine;
         private bool resetConfirmationArmed;
+        private float nextVolumePreviewAt;
         private PlayerGraphicsOptions graphicsOptions;
         private PlayerGraphicsPanel graphicsPanel;
 
@@ -162,8 +163,21 @@ namespace MiningSimulator.Ores
                 graphicsPanel.Build(settingsPanel, graphicsOptions);
                 if (survivorTheme && settingsPanel.TryGetComponent<Image>(out var surface) && surface.sprite)
                     graphicsPanel.ApplySurvivorTheme(survivorTheme, surface.sprite);
+                var forwardedClose = settingsPanel.GetComponent<JuicySettingsPanel>()?.ForwardedCloseButton;
+                foreach (var button in settingsPanel.GetComponentsInChildren<Button>(true))
+                    ApplyButtonSounds(button, button == forwardedClose);
             }
+            ApplyButtonSounds(openButton);
             ApplyLanguage();
+        }
+
+        internal static void ApplyButtonSounds(Button button, bool hoverOnly = false)
+        {
+            if (!button) return;
+            if (!button.TryGetComponent(out MiningButtonSfx sound))
+                sound = button.gameObject.AddComponent<MiningButtonSfx>();
+            sound.UseMainMenuSounds = true;
+            sound.HoverOnly = hoverOnly;
         }
 
         private void OnEnable()
@@ -256,18 +270,29 @@ namespace MiningSimulator.Ores
         {
             audioManager?.SetMasterVolume(value);
             RefreshValueLabel(masterValueLabel, value);
+            PreviewVolumeChange(masterSlider);
         }
 
         private void SetMusicVolume(float value)
         {
             audioManager?.SetMusicVolume(value);
             RefreshValueLabel(musicValueLabel, value);
+            PreviewVolumeChange(musicSlider);
         }
 
         private void SetSfxVolume(float value)
         {
             audioManager?.SetSfxVolume(value);
             RefreshValueLabel(sfxValueLabel, value);
+            PreviewVolumeChange(sfxSlider);
+        }
+
+        private void PreviewVolumeChange(Slider slider)
+        {
+            if (!audioManager || audioManager.SfxGain <= 0f || !slider || !slider.isActiveAndEnabled ||
+                !slider.IsInteractable() || Time.unscaledTime < nextVolumePreviewAt) return;
+            nextVolumePreviewAt = Time.unscaledTime + .18f;
+            audioManager.PlaySettingsVolumePreview();
         }
 
         private void RefreshFromManager()

@@ -172,7 +172,7 @@ namespace GameData.Player.Script
             int maximum = Mathf.CeilToInt(MaximumMana);
             if (manaLabel != null && (current != lastDisplayedMana || maximum != lastDisplayedMaximum))
             {
-                manaLabel.SetText("Stamina {0} / {1}", current, maximum);
+                manaLabel.SetText("Stamina {0} / {1}", (float)current, (float)maximum);
                 lastDisplayedMana = current;
                 lastDisplayedMaximum = maximum;
             }

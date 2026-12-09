@@ -17,6 +17,9 @@ namespace MiningSimulator.Ores
         [Min(0.01f), SerializeField] private float openDuration = 0.18f;
         [Range(0.5f, 1f), SerializeField] private float openStartScale = 0.88f;
 
+        internal UnityEngine.UI.Button ForwardedCloseButton =>
+            existingCloseButton ? bottomCloseButton : null;
+
         protected override RectTransform Body => panelBody;
         protected override float OpenDuration => openDuration;
         protected override float OpenStartScale => openStartScale;

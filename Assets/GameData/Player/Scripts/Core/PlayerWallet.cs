@@ -30,7 +30,7 @@ namespace MiningSimulator.Ores
 
         private void Awake()
         {
-            currentMoney = Mathf.Max(0f, GameSave.GetFloat(MoneySaveKey, currentMoney));
+            currentMoney = SafeBalance(GameSave.GetFloat(MoneySaveKey, currentMoney));
             MoneyChanged += PersistMoney;
             currentGems = LoadGems();
             MoneyChanged?.Invoke(currentMoney);
@@ -39,8 +39,8 @@ namespace MiningSimulator.Ores
 
         private void OnValidate()
         {
-            currentMoney = Mathf.Max(0f, currentMoney);
-            currentGems = Mathf.Max(0f, currentGems);
+            currentMoney = SafeBalance(currentMoney);
+            currentGems = SafeBalance(currentGems);
             if (Application.isPlaying)
             {
                 MoneyChanged?.Invoke(currentMoney);
@@ -50,7 +50,7 @@ namespace MiningSimulator.Ores
 
         public void AddMoney(float amount)
         {
-            if (float.IsNaN(amount) || float.IsInfinity(amount) || amount <= 0f)
+            if (!float.IsFinite(amount) || amount <= 0f)
             {
                 return;
             }
@@ -63,12 +63,9 @@ namespace MiningSimulator.Ores
 
         public bool TrySpend(float amount)
         {
-            if (float.IsNaN(amount) || float.IsInfinity(amount) || amount < 0f || amount > currentMoney)
-            {
-                return false;
-            }
+            if (!TryDebit(currentMoney, amount, out float remaining)) return false;
 
-            currentMoney -= amount;
+            currentMoney = remaining;
             MoneyChanged?.Invoke(currentMoney);
             if (amount > 0f)
             {
@@ -80,7 +77,7 @@ namespace MiningSimulator.Ores
         /// <summary>Theft changes the balance, but is not a purchase/quest MoneySpent event.</summary>
         public float TakeStolenMoney(float requested)
         {
-            if (float.IsNaN(requested) || float.IsInfinity(requested) || requested <= 0f) return 0f;
+            if (!float.IsFinite(requested) || requested <= 0f) return 0f;
             float taken = Mathf.Min(requested, currentMoney);
             if (taken <= 0f) return 0f;
             currentMoney -= taken;
@@ -90,14 +87,9 @@ namespace MiningSimulator.Ores
 
         public void SetMoney(float amount)
         {
-            if (float.IsNaN(amount) || float.IsInfinity(amount)) return;
-            float safeAmount = Mathf.Max(0f, amount);
-            if (Mathf.Approximately(currentMoney, safeAmount))
-            {
-                return;
-            }
+            if (!IsValidBalance(amount) || currentMoney == amount) return;
 
-            currentMoney = safeAmount;
+            currentMoney = amount;
             MoneyChanged?.Invoke(currentMoney);
         }
 
@@ -114,7 +106,7 @@ namespace MiningSimulator.Ores
 
         public void AddGems(float amount)
         {
-            if (amount <= 0f)
+            if (!float.IsFinite(amount) || amount <= 0f)
             {
                 return;
             }
@@ -124,12 +116,9 @@ namespace MiningSimulator.Ores
 
         public bool TrySpendGems(float amount)
         {
-            if (amount < 0f || amount > currentGems)
-            {
-                return false;
-            }
+            if (!TryDebit(currentGems, amount, out float remaining)) return false;
 
-            SetGems(currentGems - amount);
+            SetGems(remaining);
             if (amount > 0f)
             {
                 GemsSpent?.Invoke(amount);
@@ -139,13 +128,9 @@ namespace MiningSimulator.Ores
 
         public void SetGems(float amount)
         {
-            float safeAmount = Mathf.Max(0f, amount);
-            if (Mathf.Approximately(currentGems, safeAmount))
-            {
-                return;
-            }
+            if (!IsValidBalance(amount) || currentGems == amount) return;
 
-            currentGems = safeAmount;
+            currentGems = amount;
             SaveGems();
             GemsChanged?.Invoke(currentGems);
         }
@@ -154,7 +139,7 @@ namespace MiningSimulator.Ores
         public void ResetGems()
         {
             GameSave.DeleteKey(GemSaveKey);
-            currentGems = gameData != null ? gameData.StartingGems : 0f;
+            currentGems = SafeBalance(gameData != null ? gameData.StartingGems : 0f);
             GameSave.Save();
             GemsChanged?.Invoke(currentGems);
         }
@@ -166,7 +151,20 @@ namespace MiningSimulator.Ores
         private float LoadGems()
         {
             float startingAmount = gameData != null ? gameData.StartingGems : 0f;
-            return Mathf.Max(0f, GameSave.GetFloat(GemSaveKey, startingAmount));
+            return SafeBalance(GameSave.GetFloat(GemSaveKey, startingAmount));
+        }
+
+        private static bool IsValidBalance(float amount) => float.IsFinite(amount) && amount >= 0f;
+
+        private static float SafeBalance(float amount) => IsValidBalance(amount) ? amount : 0f;
+
+        private static bool TryDebit(float balance, float amount, out float remaining)
+        {
+            remaining = balance;
+            if (!IsValidBalance(balance) || !IsValidBalance(amount) || amount > balance) return false;
+            remaining = balance - amount;
+            // A tiny positive price may round away at very large balances; never report a free debit.
+            return amount == 0f || remaining < balance;
         }
 
         private void SaveGems()

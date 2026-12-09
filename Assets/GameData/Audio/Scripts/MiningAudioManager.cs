@@ -129,6 +129,7 @@ namespace MiningSimulator.Ores
 
         private void OnEnable()
         {
+            CharacterHealth.AnyDamaged += HandlePlayerDamaged;
 
             if (upgradeSystem != null)
             {
@@ -209,6 +210,7 @@ namespace MiningSimulator.Ores
 
         private void OnDisable()
         {
+            CharacterHealth.AnyDamaged -= HandlePlayerDamaged;
             if (worldSfxVoices != null)
                 foreach (var voice in worldSfxVoices)
                     if (voice != null) voice.Stop();

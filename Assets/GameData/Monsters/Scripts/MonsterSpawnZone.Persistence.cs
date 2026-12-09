@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+#if !UNITY_WEBGL || UNITY_EDITOR
 using System.Threading.Tasks;
+#endif
 using UnityEngine;
 using GameData.Player.Script;
 namespace MiningSimulator.Ores
@@ -10,7 +12,7 @@ namespace MiningSimulator.Ores
     {
         [Serializable] public sealed class SavedMonster
         {
-            public string prefab,id;
+            public string prefab,id,speciesId;
             public int kind,level,clip,day,appearance;
             public StageEnemyVariant directorVariant;
             public GhostTier ghostTier;
@@ -62,15 +64,67 @@ namespace MiningSimulator.Ores
             public List<SavedMonster> monsters=new();
         }
         private bool restoringWorld,worldLoadFailed;
+#if !UNITY_WEBGL || UNITY_EDITOR
         private Task<string> pendingWorldJson;
+#endif
         private static bool worldStopping, worldSaveRequested;
         private static float nextWorldSave;
         public bool IsRestoringWorld=>restoringWorld;
         public int RestoredMonsterCount {get;private set;}
-        public string WorldSaveKey {get {string path=transform.name;for(var p=transform.parent;p;p=p.parent)path=p.name+"/"+path;return "Survivor.WorldMonsters.v1/"+gameObject.scene.path+"/"+path+(spawnWorld==MonsterSpawnWorld.World2?"/World2":string.Empty);}}
+        [SerializeField, Tooltip("Optional permanent save ID. Give additional zones in the same world distinct IDs and do not rename them.")]
+        private string worldSaveId;
+        private const string ShippedLegacyWorldKey = "Survivor.WorldMonsters.v1/Assets/Scenes/SampleScene.unity/Map/Mushroom Spawn Zone";
+        private string StableWorldSaveKey => "Survivor.WorldMonsters.v2/" +
+            (!string.IsNullOrWhiteSpace(worldSaveId) ? worldSaveId.Trim() :
+                spawnWorld == MonsterSpawnWorld.World2 ? "world-2" : "world-1");
+
+        public string WorldSaveKey
+        {
+            get
+            {
+                string stable = StableWorldSaveKey;
+                if (!Application.isPlaying || GameSave.HasKey(stable)) return stable;
+                string path = transform.name;
+                for (var parent = transform.parent; parent; parent = parent.parent)
+                    path = parent.name + "/" + path;
+                string legacy = "Survivor.WorldMonsters.v1/" + gameObject.scene.path + "/" + path +
+                    (spawnWorld == MonsterSpawnWorld.World2 ? "/World2" : string.Empty);
+                return ResolveWorldSaveKey(stable, legacy,
+                    spawnWorld == MonsterSpawnWorld.World1 && string.IsNullOrWhiteSpace(worldSaveId)
+                    ? ShippedLegacyWorldKey : null, GameSave.HasKey);
+            }
+        }
+
+        internal static string ResolveWorldSaveKey(string stable, string legacy, string shippedLegacy, Func<string, bool> hasKey) =>
+            hasKey(stable) ? stable : hasKey(legacy) ? legacy :
+            shippedLegacy != null && hasKey(shippedLegacy) ? shippedLegacy : stable;
+
+        // Shipped species have distinct reward types. Generic or duplicated types still need the
+        // legacy name disambiguator; don't silently restore a different species when ambiguous.
+        internal static string SavedSpeciesId(MonsterRewardData rewards) =>
+            rewards && rewards.GetType() != typeof(MonsterRewardData) ? rewards.GetType().FullName : null;
+
+        internal static bool HasWorldRestoreInProgress
+        {
+            get
+            {
+                foreach (var zone in activeZones)
+                    if (zone && zone.IsRestoringWorld) return true;
+                return false;
+            }
+        }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetWorldSaving(){worldStopping = worldSaveRequested = false; nextWorldSave = 15;}
-        internal static void ClearResetSchedules(){skullNights.Clear();worldStopping=worldSaveRequested=false;nextWorldSave=Time.unscaledTime+15;foreach(var zone in activeZones)if(zone)zone.pendingWorldJson=null;}
+        internal static void ClearResetSchedules()
+        {
+            skullNights.Clear();
+            worldStopping = worldSaveRequested = false;
+            nextWorldSave = Time.unscaledTime + 15;
+#if !UNITY_WEBGL || UNITY_EDITOR
+            foreach (var zone in activeZones)
+                if (zone) zone.pendingWorldJson = null;
+#endif
+        }
         internal static bool UsesCheckpointSaves
         {
             get
@@ -83,16 +137,23 @@ namespace MiningSimulator.Ores
 
         public static void CaptureWorldsIfDue(bool stopping=false,bool force=false, bool checkpoint=false)
         {
-            if (RunCheckpoint.IsRestoring || worldStopping || !Application.isPlaying) return;
-            if (!checkpoint && !stopping && UsesCheckpointSaves) return;
+            if (RunCheckpoint.IsRestoring || HasWorldRestoreInProgress || GameSave.WorldRestoreFailed ||
+                worldStopping || !Application.isPlaying) return;
+            if (!checkpoint && !stopping && UsesCheckpointSaves)
+            {
+                if (force) GameSaveHost.RequestCheckpoint();
+                return;
+            }
             worldSaveRequested |= checkpoint || force || Time.unscaledTime >= nextWorldSave;
             bool busy = false;
+#if !UNITY_WEBGL || UNITY_EDITOR
             foreach (var zone in activeZones)
             {
                 if (!zone) continue;
                 zone.PublishWorldJson();
                 busy |= zone.pendingWorldJson != null;
             }
+#endif
             if (!stopping && !checkpoint && (!worldSaveRequested || busy)) return;
 
             worldSaveRequested = false;
@@ -106,20 +167,26 @@ namespace MiningSimulator.Ores
             }
             if (stopping) worldStopping = true;
         }
+#if !UNITY_WEBGL || UNITY_EDITOR
         private void PublishWorldJson()
         {
             if (pendingWorldJson == null || !pendingWorldJson.IsCompleted) return;
             if (pendingWorldJson.IsFaulted)
                 Debug.LogError("Could not serialize world autosave: " + pendingWorldJson.Exception?.GetBaseException().Message, this);
-            else if (!pendingWorldJson.IsCanceled) GameSave.SetString(WorldSaveKey, pendingWorldJson.Result);
+            else if (!pendingWorldJson.IsCanceled) GameSave.SetString(StableWorldSaveKey, pendingWorldJson.Result);
             pendingWorldJson = null;
         }
+#endif
 
         public void SaveWorld(bool includeRuntime = true, bool background = false)
         {
-            if(restoringWorld||worldLoadFailed||!started||!player)return;
+            if(restoringWorld||worldLoadFailed||GameSave.WorldRestoreFailed||!started||!player)return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            background = false;
+#else
             if (background && pendingWorldJson != null) return;
             pendingWorldJson = null;
+#endif
             var save=new SavedWorld{playerId=RunStateFields.Id(player),elapsed=spawnElapsedSeconds,credit=spawnCredit,overtimeCredit=overtimeCredit,godShrines=godShrines,hasQuest=questNpcEncounter?.State!=null,quest=questNpcEncounter?.State,spawnPacingVersion=1,spawnKills=spawnKills,initialMonsterSpawned=initialMonsterSpawned,playerPosition=player.transform.position,day=SpawnDayNumber,eventKind=(int)CurrentDailyEvent,eventAnnouncement=dailyAnnouncementPending,thiefDay=thiefDay,thieves=spawnedThieves};
             var track = FirstOvertimeTrack;
             if (IsOvertime && track)
@@ -156,11 +223,17 @@ namespace MiningSimulator.Ores
             foreach (var bridge in horde)
                 if (bridge && bridge.IsTargetable)
                 {
-                    var record = new SavedMonster { prefab = hordeMushroomPrefab.name };
+                    var record = new SavedMonster { prefab = hordeMushroomPrefab.name, speciesId = SavedSpeciesId(bridge.SpeciesData) };
                     bridge.Capture(record);
                     save.monsters.Add(record);
                 }
-            foreach(var m in alive)if(m&&m.Health&&m.Health.Health>0&&!m.IsDespawning&&liveSpecies.TryGetValue(m,out var entry))save.monsters.Add(m.CaptureWorld(entry.prefab.name));
+            foreach (var m in alive)
+                if (m && m.Health && m.Health.Health > 0 && !m.IsDespawning && liveSpecies.TryGetValue(m, out var entry))
+                {
+                    var record = m.CaptureWorld(entry.prefab.name);
+                    record.speciesId = SavedSpeciesId(entry.prefab.SpeciesData);
+                    save.monsters.Add(record);
+                }
             foreach(var god in GetComponentsInChildren<GodBossController>())if(god.Health&&god.Health.Health>0){var record=new SavedMonster{kind=2,day=god.EncounterDay,appearance=god.AppearanceNumber,godShrineStrength=god.ShrineStrength};record.CaptureHealth(god.Health);save.monsters.Add(record);}
             if (includeRuntime)
             {
@@ -170,28 +243,55 @@ namespace MiningSimulator.Ores
             }
             if (!background)
             {
-                GameSave.SetString(WorldSaveKey, JsonUtility.ToJson(save));
+                GameSave.SetString(StableWorldSaveKey, JsonUtility.ToJson(save));
                 return;
             }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
             // These two records belong to live world systems. The remaining data is a detached capture.
             save.godShrines = new List<GodShrineState>(godShrines.Count);
             foreach (var shrine in godShrines) save.godShrines.Add(new GodShrineState { point = shrine.point, used = shrine.used });
             if (save.hasQuest)
                 save.quest = JsonUtility.FromJson<QuestNpcEncounter.QuestEncounter>(JsonUtility.ToJson(save.quest));
             pendingWorldJson = Task.Run(() => JsonUtility.ToJson(save));
+#endif
         }
         private void StartWorldRestore()
         {
+            if (!GameSave.Store.Writable)
+            {
+                ReportWorldRestoreFailure(GameSave.Store.LastError ?? "Save is unavailable.");
+                return;
+            }
             // Upgrade old profiles once: already-unlocked normal species are not new discoveries.
             const string migration="Survivor.DiscoveryMigrated.v1";
             if(GameSave.GetInt(migration)==0){if(playerStats&&playerStats.Level>1)foreach(var e in monsters)if(e?.prefab&&e.RequiredPlayerLevel<=playerStats.Level&&e.RequiredSpawnDay<=SpawnDayNumber)SurvivorMonsterDiscovery.Remember(e.prefab);GameSave.SetInt(migration,1);}
-            string json=GameSave.GetString(WorldSaveKey);if(string.IsNullOrEmpty(json))return;
+            string key = WorldSaveKey;
+            if (!GameSave.HasKey(key)) return;
+            string json = GameSave.GetString(key);
             SavedWorld saved;
             try{saved=JsonUtility.FromJson<SavedWorld>(json);if(saved==null||saved.version!=1||saved.monsters==null)throw new Exception("Unsupported monster world save");}
-            catch(Exception e){worldLoadFailed=true;Debug.LogWarning("Monster world save preserved: "+e.Message);return;}
-            restoringWorld=true;StartCoroutine(RestoreWorld(saved));
+            catch (Exception e) { ReportWorldRestoreFailure(e.Message); return; }
+            restoringWorld = true;
+            StartCoroutine(RestoreWorldSafely(saved));
         }
+        private IEnumerator RestoreWorldSafely(SavedWorld saved)
+        {
+            var restore = RestoreWorld(saved);
+            try
+            {
+                while (true)
+                {
+                    bool advanced = false;
+                    try { advanced = restore.MoveNext(); }
+                    catch (Exception e) { ReportWorldRestoreFailure(e.ToString()); }
+                    if (!advanced) yield break;
+                    yield return restore.Current;
+                }
+            }
+            finally { (restore as IDisposable)?.Dispose(); }
+        }
+
         private IEnumerator RestoreWorld(SavedWorld saved)
         {
             bool restoreRuntime = saved.runtime != null;
@@ -207,8 +307,22 @@ namespace MiningSimulator.Ores
                     if (pauseCoordinator) pauseCoordinator.SyncCheckpointPause();
                     else Time.timeScale = 0f;
                 }
+                double startedAt = Time.realtimeSinceStartupAsDouble, advancedAt = startedAt;
+                float lastProgress = -1f;
+                while (!WorldNavigationGrid.Instance || !WorldNavigationGrid.Instance.HasBaked)
+                {
+                    double now = Time.realtimeSinceStartupAsDouble;
+                    float progress = WorldNavigationGrid.Instance ? WorldNavigationGrid.Instance.BuildProgress : 0f;
+                    if (progress > lastProgress) { lastProgress = progress; advancedAt = now; }
+                    if (now - advancedAt >= 15 || now - startedAt >= 60)
+                    {
+                        ReportWorldRestoreFailure("Navigation grid did not finish baking.");
+                        yield break;
+                    }
+                    yield return null;
+                }
+                if (GameSave.WorldRestoreFailed) yield break;
                 if(player&&!string.IsNullOrEmpty(saved.playerId))player.WorldSaveId=saved.playerId;
-                while(!WorldNavigationGrid.Instance||!WorldNavigationGrid.Instance.HasBaked)yield return null;
                 terrain = FindAnyObjectByType<TerrainGenerator>();
                 if (terrain && terrain.MigratesLegacyRun)
                 {
@@ -280,6 +394,7 @@ namespace MiningSimulator.Ores
                 thiefDay=saved.thiefDay;spawnedThieves=saved.thieves;
                 pendingStageSpawns = StagePhase is { } phase ? Mathf.Clamp(saved.pendingStageSpawns, 0, Mathf.Max(1, phase.batchSize)) : 0;
                 if(saved.day==SpawnDayNumber){scheduledDay=saved.day;CurrentDailyEvent=(DailyEncounterEvent)saved.eventKind;dailyAnnouncementPending=saved.eventAnnouncement;if(additionalRoster&&saved.skullRolled){var roll=new SkullclawNightRoll();roll.Roll(saved.day,saved.skullPending?100:0,0);skullNights[additionalRoster]=roll;}}
+                var roster = BuildSavedRoster();
                 foreach(var record in saved.monsters){
                     if(record==null||record.health<=0)continue;
                     if (TryRestoreHordeRecord(record)) continue;
@@ -289,13 +404,7 @@ namespace MiningSimulator.Ores
                         ResolvePortalRecord(record, saved.runtime, navigation, godMotor);
                         var god=RentEnemy(godBossData.prefab,record.position,record.rotation,loading:true);if(!god){worldLoadFailed=true;continue;}god.Initialize(this,player,record.day,Mathf.Max(1,record.appearance),record.godShrineStrength);record.RestoreHealth(god.Health);god.transform.localScale=Vector3.Scale(record.scale,new Vector3(1/transform.lossyScale.x,1/transform.lossyScale.y,1/transform.lossyScale.z));god.Defeated+=OnGodDefeated;godBoss=god;RestoredMonsterCount++;continue;
                     }
-                    MonsterSpawnEntry entry = null;
-                    foreach (var candidate in RegularEntries)
-                        if (candidate?.prefab && candidate.prefab.name == record.prefab) { entry = candidate; break; }
-                    entry ??= monsters.Find(e => e?.prefab && e.prefab.name == record.prefab);
-                    if(entry==null&&additionalRoster){foreach(var special in new[]{additionalRoster.nightThief,additionalRoster.nightSkullclaw})if(special?.prefab&&special.prefab.name==record.prefab){entry=special;break;}}
-                    entry ??= FindDirectorEntry(record.prefab);
-                    if(entry==null && GetOvertimeEntry() is MonsterSpawnEntry overtime && overtime.prefab.name==record.prefab)entry=overtime;
+                    MonsterSpawnEntry entry = FindSavedEntry(roster, record);
                     if(entry==null){worldLoadFailed=true;continue;}
                     if (record.kind == 0 && terrain && (record.cliffTraversal.mode != 0 || record.crowdClimbHeight > .01f))
                         record.position = terrain.RegroundActor(record.position);
@@ -315,18 +424,31 @@ namespace MiningSimulator.Ores
                     if (record.summon) godSummons.Add(m);
                     RestoredMonsterCount++;
                 }
+                if (worldLoadFailed)
+                {
+                    ReportWorldRestoreFailure("One or more saved enemies could not be restored.");
+                    yield break;
+                }
                 if(saved.alune!=null)Alune.Restore(saved.alune);else if(alune)alune.Clear();
                 restoringWorld=false;
                 if (restoreRuntime)
                 {
                     yield return null;
-                    while (Array.Exists(FindObjectsByType<MonsterSpawnZone>(FindObjectsSortMode.None), zone => zone.IsRestoringWorld))
+                    double zoneDeadline = Time.realtimeSinceStartupAsDouble + 60;
+                    while (HasWorldRestoreInProgress && !GameSave.WorldRestoreFailed)
+                    {
+                        if (Time.realtimeSinceStartupAsDouble >= zoneDeadline)
+                        {
+                            ReportWorldRestoreFailure("Another world zone did not finish restoring.");
+                            yield break;
+                        }
                         yield return null;
+                    }
+                    if (GameSave.WorldRestoreFailed) yield break;
                     try { RunCheckpoint.Restore(saved.runtime, player); }
                     catch (Exception e)
                     {
-                        worldLoadFailed = true;
-                        Debug.LogError("Run checkpoint restore failed; original save preserved: " + e);
+                        ReportWorldRestoreFailure(e.ToString());
                     }
                 }
             }
@@ -347,8 +469,59 @@ namespace MiningSimulator.Ores
                 SaveWorld();
                 GameSave.Save();
             }
-            if(worldLoadFailed)Debug.LogWarning("Some saved monsters could not be restored; original checkpoint is preserved.");
             ForecastChanged?.Invoke();
+        }
+
+        private void ReportWorldRestoreFailure(string detail)
+        {
+            worldLoadFailed = true;
+            if (GameSave.WorldRestoreFailed) return;
+            GameSave.BlockWorldWrites();
+            Debug.LogError("Run restore stopped; original save preserved: " + detail, this);
+            FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include)?.OpenFromGameplay();
+            var notifier = unlockNotifier ? unlockNotifier : FindAnyObjectByType<MiningUnlockNotifier>();
+            if (notifier) notifier.ShowToast(GameSave.WorldRestoreError);
+        }
+
+        private List<MonsterSpawnEntry> BuildSavedRoster()
+        {
+            var entries = new List<MonsterSpawnEntry>();
+            var seen = new HashSet<MushroomMonster>();
+            void Add(MonsterSpawnEntry entry)
+            {
+                if (entry?.prefab && seen.Add(entry.prefab)) entries.Add(entry);
+            }
+            foreach (var entry in RegularEntries) Add(entry);
+            foreach (var entry in monsters) Add(entry);
+            if (additionalRoster)
+            {
+                Add(additionalRoster.nightThief);
+                Add(additionalRoster.nightSkullclaw);
+            }
+            if (spawnSettings)
+                foreach (var prefab in new[] { spawnSettings.firstMiniboss, spawnSettings.secondMiniboss, spawnSettings.stageBoss })
+                    if (prefab) Add(DirectorEntry(prefab));
+            Add(GetOvertimeEntry());
+            return entries;
+        }
+
+        private static MonsterSpawnEntry FindSavedEntry(List<MonsterSpawnEntry> roster, SavedMonster record)
+        {
+            MonsterSpawnEntry match = null;
+            bool ambiguous = false;
+            foreach (var entry in roster)
+            {
+                if (string.IsNullOrEmpty(record.speciesId))
+                {
+                    if (entry.prefab.name == record.prefab) return entry;
+                    continue;
+                }
+                if (SavedSpeciesId(entry.prefab.SpeciesData) != record.speciesId) continue;
+                if (entry.prefab.name == record.prefab) return entry;
+                if (match != null) ambiguous = true;
+                else match = entry;
+            }
+            return ambiguous ? null : match;
         }
 
         private static void ResolvePortalRecord(SavedMonster record, RunCheckpoint.State runtime,

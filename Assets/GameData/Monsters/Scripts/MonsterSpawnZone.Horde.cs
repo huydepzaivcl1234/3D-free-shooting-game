@@ -49,8 +49,14 @@ namespace MiningSimulator.Ores
         private bool PrepareNativeHorde()
         {
             if (nativeHorde) return nativeHorde.Species != null;
+            if (nativeInitFailed) return false;
+            if (!HordeIndirectBatch.SupportsDefaultShader())
+            {
+                nativeInitFailed = true;
+                return false;
+            }
             LoadNativeRoster();
-            if (!defaultNativeSpecies || nativeInitFailed) return false;
+            if (!defaultNativeSpecies) return false;
             var terrain = FindAnyObjectByType<TerrainGenerator>();
             if (!terrain || !terrain.HasLayout) return false;
             var runtime = gameObject.AddComponent<NativeHordeRuntime>();
@@ -66,16 +72,17 @@ namespace MiningSimulator.Ores
                     roster[^1] = skullBoss.species;
                 }
                 runtime.Begin(defaultNativeSpecies, terrain, this, player, roster: roster);
-                nativeHorde = runtime;
                 if (playerStats) XPGemManager.For(playerStats).PrepareNativePickups();
                 legacyHealthBars?.Dispose();
                 legacyHealthBars = null;
+                nativeHorde = runtime;
                 return true;
             }
             catch (System.Exception error)
             {
                 nativeInitFailed = true;
                 Debug.LogWarning("Native Horde unavailable: " + error.Message, this);
+                runtime.DisposeRun();
                 Destroy(runtime);
                 return false;
             }
