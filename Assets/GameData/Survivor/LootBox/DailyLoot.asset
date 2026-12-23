@@ -24,6 +24,10 @@ MonoBehaviour:
   farMaximumDistance: 60
   farEdgeFraction: 0.85
   rerollsPerRun: 3
+  startingChestGoldPrice: 15
+  earlyChestCount: 5
+  earlyChestPriceIncreasePercent: 1.75
+  lateChestPriceIncreasePercent: 2.5
   shinyVfx: {fileID: 2804008805934132213, guid: 031e948d7d48b1b4b8901b652de16ce0, type: 3}
   shinyVfxScale: 0.85
   shinyVfxOffset: {x: 0, y: 0.46, z: 0}

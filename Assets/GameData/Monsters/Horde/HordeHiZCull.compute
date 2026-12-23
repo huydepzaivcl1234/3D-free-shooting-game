@@ -36,13 +36,11 @@ void CSBuildHiZMip(uint3 id : SV_DispatchThreadID)
 StructuredBuffer<HordeInstanceData> _AllInstances;
 AppendStructuredBuffer<HordeInstanceData> _VisibleInstances;
 Texture2D<float> _HiZPyramid;
-float4 _FrustumPlanes[6];
 float4x4 _PrevViewProj;
-float3 _CamPos, _BoundsCenter;
-float _MaxRenderDistance, _BoundsRadius, _DepthBias, _UvYSign;
+float3 _BoundsCenter;
+float _BoundsRadius, _DepthBias, _UvYSign;
 uint2 _HiZBaseSize;
 uint _InstanceCount, _MaxMipLevel;
-int _UseHiZ;
 
 bool IsOccluded(float3 center, float radius)
 {
@@ -88,14 +86,6 @@ void CSCullHordeHiZ(uint3 id : SV_DispatchThreadID)
     HordeInstanceData instance = _AllInstances[id.x];
     float3 center = mul(instance.worldMatrix, float4(_BoundsCenter, 1.0)).xyz;
     float radius = length(mul((float3x3)instance.worldMatrix, float3(1, 0, 0))) * _BoundsRadius;
-    float3 fromCamera = center - _CamPos;
-    float reach = _MaxRenderDistance + radius;
-    if (_MaxRenderDistance > 0 && dot(fromCamera, fromCamera) > reach * reach) return;
-
-    [unroll]
-    for (int plane = 0; plane < 6; plane++)
-        if (dot(_FrustumPlanes[plane].xyz, center) + _FrustumPlanes[plane].w < -radius) return;
-
-    if (_UseHiZ != 0 && IsOccluded(center, radius * 1.15)) return;
+    if (IsOccluded(center, radius * 1.15)) return;
     _VisibleInstances.Append(instance);
 }

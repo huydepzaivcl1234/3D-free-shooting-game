@@ -12,18 +12,27 @@ namespace GameData.Player.Script
         private const float RapierStagger = .03f, RapierDuration = .16f, RapierHeight = .8f;
         private struct RapierLine
         {
-            public Vector3 direction, offset, origin;
-            public EnemyHandle focusedSkull;
-            public float time, reach, radius, damage, critChance, critMult, knockback, lateralOffset;
+            public Vector3 direction, origin;
+            public float time, reach, range, radius, damage, critChance, critMult, knockback;
             public CombatDamageType damageType;
         }
 
+        private struct RapierTarget
+        {
+            public EnemyHandle handle;
+            public CharacterHealth legacy;
+            public float distance;
+        }
+
+        private Vector3 rapierAim;
+        private int rapierTargetCursor;
+        private bool rapierHasLegacyTargets;
+        private readonly List<RapierTarget> rapierTargets = new(3000);
         private readonly RapierLine[] rapierQueue = new RapierLine[RapierCapacity];
         private readonly RapierLine[] liveRapiers = new RapierLine[RapierCapacity];
         private readonly List<CharacterHealth> rapierLegacyTargets = new(256);
         private int rapierHead, rapierPending, rapierLive;
         private float nextRapier;
-        private Rigidbody rapierBody;
         private Camera weaponView;
         private HordeIndirectBatch rapierBatch;
         private NativeArray<HordeGpuInstance> rapierInstances;
@@ -36,7 +45,6 @@ namespace GameData.Player.Script
         private void InitializeRapier()
         {
             if (!data.magicRapier) return;
-            rapierBody = GetComponent<Rigidbody>();
             var shader = Resources.Load<Shader>("MagicRapierThrust");
             if (!shader || !shader.isSupported || !SystemInfo.supportsIndirectArgumentsBuffer) return;
             rapierInstances = new NativeArray<HordeGpuInstance>(RapierCapacity, Allocator.Persistent);
@@ -47,34 +55,17 @@ namespace GameData.Player.Script
         {
             var weapon = data.magicRapier;
             if (!weapon || !Stats || Stats.RapierLevel <= 0) return;
+            var world = native ? native.Enemies : null;
             float now = Time.time;
             if (rapierPending == 0 && now >= nextRapier)
             {
                 float size = (1f + Stats.UpgradeBonus(SurvivorUpgradeId.RapierSize) * .01f) * Stats.WeaponSizeMultiplier;
                 float reach = weapon.reach * size * AttackRangeMultiplier;
-                var world = native ? native.Enemies : null;
-                int skull = world?.ActiveSkullIndex ?? -1;
-                EnemyHandle focusedSkull = default;
-                Vector3 forward;
-                float acquireRange = weapon.baseAcquireRange * size * AttackRangeMultiplier;
-                if (skull >= 0)
-                {
-                    float range = Mathf.Min(acquireRange, reach);
-                    if (world.SkullBodyDistanceSquared(skull, transform.position, planar: true) > range * range)
-                        return;
-                    focusedSkull = world.handles[skull];
-                    forward = Vector3.ProjectOnPlane((Vector3)world.positions[skull] - transform.position, Vector3.up);
-                }
-                else
-                    forward = FindRapierDirection(native, acquireRange);
-                if (forward.sqrMagnitude < .0001f)
-                {
-                    forward = rapierBody ? rapierBody.linearVelocity : Vector3.zero;
-                    forward.y = 0f;
-                    if (forward.sqrMagnitude < .09f)
-                        forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
-                }
-                ScheduleRapier(weapon, forward.normalized, now, size, reach, focusedSkull);
+                float range = Mathf.Min(reach, weapon.baseAcquireRange * size * AttackRangeMultiplier);
+                rapierAim = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                if (rapierAim == Vector3.zero) rapierAim = Vector3.Cross(transform.right, Vector3.up).normalized;
+                GatherRapierTargets(world, transform.position, range + weapon.radius * size);
+                ScheduleRapier(weapon, now, size, reach, range);
             }
 
             while (rapierPending > 0 && rapierQueue[rapierHead].time <= now)
@@ -82,89 +73,106 @@ namespace GameData.Player.Script
                 var line = rapierQueue[rapierHead];
                 rapierHead = (rapierHead + 1) % RapierCapacity;
                 rapierPending--;
-                line.origin = transform.position + Vector3.up * RapierHeight + line.offset;
-                if (line.focusedSkull.generation != 0)
+                Vector3 root = transform.position;
+                // A full pass with no survivors leaves both cursor and aim unchanged.
+                // Still emit each scheduled thrust and test pots and legacy hitboxes.
+                int candidates = !rapierHasLegacyTargets && world != null && world.HostileCount == 0
+                    ? 0 : rapierTargets.Count;
+                for (int i = 0; i < candidates; i++)
                 {
-                    if (!native || !native.TryPosition(line.focusedSkull, out var boss)) continue;
-                    Vector3 root = transform.position + Vector3.up * RapierHeight;
-                    Vector3 towardBoss = Vector3.ProjectOnPlane(boss - root, Vector3.up).normalized;
-                    if (towardBoss == Vector3.zero) towardBoss = line.direction;
-                    line.origin = root + Vector3.Cross(Vector3.up, towardBoss) * line.lateralOffset;
-                    Vector3 aim = Vector3.ProjectOnPlane(boss - line.origin, Vector3.up);
-                    line.direction = aim.sqrMagnitude > .0001f ? aim.normalized : towardBoss;
+                    var target = rapierTargets[rapierTargetCursor];
+                    rapierTargetCursor = (rapierTargetCursor + 1) % rapierTargets.Count;
+                    if (!TryRapierTarget(world, target, root, line.range + line.radius, out var delta, out _))
+                        continue;
+                    if (delta.sqrMagnitude > .0001f) rapierAim = delta.normalized;
+                    break;
                 }
+                line.origin = root + Vector3.up * RapierHeight;
+                line.direction = rapierAim;
                 if (native) FitRapierToTerrain(native, ref line);
                 if (line.reach <= 0f) continue;
                 HitRapierLine(native, line);
                 if (now - line.time < RapierDuration && rapierLive < liveRapiers.Length)
                     liveRapiers[rapierLive++] = line;
             }
+
+            if (rapierPending == 0) rapierTargets.Clear();
         }
 
-        private Vector3 FindRapierDirection(NativeHordeRuntime native, float range)
+        private void GatherRapierTargets(HordeDataWorld world, Vector3 root, float range)
         {
-            Vector3 root = transform.position, direction = Vector3.zero;
-            float nearest = range * range;
-            if (native && native.TryPosition(native.GetNearestEnemy(root, range), out var target))
+            rapierTargets.Clear();
+            rapierTargetCursor = 0;
+            rapierHasLegacyTargets = false;
+            if (world != null && world.HostileCount > 0)
             {
-                direction = target - root;
-                nearest = direction.sqrMagnitude;
+                world.QuerySphere(root, range + world.MaximumRadius, nativeCandidates, planar: true);
+                foreach (var handle in nativeCandidates)
+                {
+                    var target = new RapierTarget { handle = handle };
+                    if (!TryRapierTarget(world, target, root, range, out _, out target.distance)) continue;
+                    rapierTargets.Add(target);
+                }
+                nativeCandidates.Clear();
             }
+
             foreach (var enemy in CharacterHealth.HostileWorldBarActors)
             {
-                if (!enemy || !enemy.isActiveAndEnabled || !enemy.IsTargetable) continue;
-                Vector3 delta = enemy.transform.position - root;
-                if (delta.sqrMagnitude >= nearest) continue;
-                nearest = delta.sqrMagnitude;
-                direction = delta;
+                var target = new RapierTarget { legacy = enemy };
+                if (!TryRapierTarget(world, target, root, range, out _, out target.distance)) continue;
+                rapierTargets.Add(target);
+                rapierHasLegacyTargets = true;
             }
-            direction.y = 0f;
-            return direction;
+            rapierTargets.Sort(static (a, b) => a.distance.CompareTo(b.distance));
         }
 
-        private void ScheduleRapier(MagicRapierWeaponData weapon, Vector3 forward, float now, float size, float reach,
-            EnemyHandle focusedSkull)
+        private static bool TryRapierTarget(HordeDataWorld world, RapierTarget target, Vector3 root,
+            float range, out Vector3 delta, out float distance)
+        {
+            delta = default;
+            distance = 0f;
+            Vector3 point;
+            float bodyRadius = 0f;
+            if (target.handle.generation != 0)
+            {
+                int index = world?.Resolve(target.handle) ?? -1;
+                if (index < 0) return false;
+                point = (Vector3)world.positions[index];
+                bodyRadius = world.HitRadius(index);
+            }
+            else
+            {
+                var enemy = target.legacy;
+                if (!enemy || !enemy.isActiveAndEnabled || !enemy.IsTargetable) return false;
+                point = enemy.transform.position;
+                if (enemy.TryGetComponent<Collider>(out var collider) && collider.enabled)
+                {
+                    var bounds = collider.bounds;
+                    point = bounds.center;
+                    bodyRadius = Mathf.Max(bounds.extents.x, bounds.extents.z);
+                }
+            }
+
+            delta = point - root;
+            delta.y = 0f;
+            distance = Mathf.Max(0f, delta.magnitude - bodyRadius);
+            return distance <= range;
+        }
+
+        private void ScheduleRapier(MagicRapierWeaponData weapon, float now, float size, float reach, float range)
         {
             int count = Mathf.Min(RapierThrustCount, RapierCapacity);
-            int front = Mathf.Min(count, 6), rear = count - front;
-            var right = Vector3.Cross(Vector3.up, forward);
             var stats = Stats;
             var line = new RapierLine
             {
-                reach = reach, radius = weapon.radius * size,
+                reach = reach, range = range, radius = weapon.radius * size,
                 damage = stats.CalculateSurvivorDamage(weapon.damage + stats.UpgradeBonus(SurvivorUpgradeId.RapierDamage)),
                 critChance = stats.CriticalChance + stats.UpgradeBonus(SurvivorUpgradeId.RapierCritChance) * .01f,
                 critMult = stats.CriticalMultiplier + 2f * stats.UpgradeBonus(SurvivorUpgradeId.RapierCritDamage) * .01f,
-                damageType = weapon.damageType, knockback = weapon.knockback, focusedSkull = focusedSkull
+                damageType = weapon.damageType, knockback = weapon.knockback
             };
             for (int i = 0; i < count; i++)
             {
-                float angle, offset;
-                if (focusedSkull.generation != 0)
-                {
-                    angle = 0f;
-                    offset = i == 0 ? 0f : ((i & 1) == 1 ? -1f : 1f) * Mathf.Min(.45f, .06f * ((i + 1) / 2));
-                }
-                else if (i < front)
-                {
-                    // Fire the precise center thrust first, then alternate left and right.
-                    int pairs = (front - 1) / 2;
-                    int pair = (i + 1) / 2;
-                    float side = (i & 1) == 1 ? -1f : 1f;
-                    bool extraCenter = (front & 1) == 0 && i == front - 1;
-                    float arc = pairs > 0 && !extraCenter ? side * pair / pairs : 0f;
-                    angle = arc * Mathf.Min(37.5f, 4.25f * (front - 1));
-                    offset = extraCenter ? .12f : arc * .22f;
-                }
-                else
-                {
-                    float arc = rear == 1 ? 0f : (i - front) / (rear - 1f) - .5f;
-                    angle = 180f + 30f * arc;
-                    offset = .44f * arc;
-                }
-                line.direction = Quaternion.AngleAxis(angle, Vector3.up) * forward;
-                line.offset = right * offset;
-                line.lateralOffset = offset;
                 line.time = now + i * RapierStagger;
                 rapierQueue[(rapierHead + i) % RapierCapacity] = line;
             }
@@ -202,6 +210,7 @@ namespace GameData.Player.Script
             Vector3 center = line.origin + line.direction * (.5f * line.reach);
             if (world != null)
             {
+                float armorStrike = HordeDataWorld.ArmorStrikeBonus(Stats);
                 world.QuerySphere(center, .5f * line.reach + line.radius + world.MaximumRadius, nativeCandidates, planar: true);
                 foreach (var handle in nativeCandidates)
                 {
@@ -216,7 +225,7 @@ namespace GameData.Player.Script
                     if (delta.sqrMagnitude > combined * combined) continue;
                     int tier = CombatCritical.RollTier(line.critChance, UnityEngine.Random.value);
                     world.Damage(handle, CombatCritical.Scale(line.damage, line.critMult, tier), line.damageType,
-                        gameObject, (float3)(line.direction * line.knockback), tier, weaponHit: true);
+                        gameObject, (float3)(line.direction * line.knockback), tier, weaponHit: true, armorStrike: armorStrike);
                 }
                 nativeCandidates.Clear();
             }
@@ -266,6 +275,7 @@ namespace GameData.Player.Script
         {
             if (!weaponView || !weaponView.isActiveAndEnabled) weaponView = Camera.main;
             rockets?.Draw(weaponView);
+            DrawBatchedBolts();
             if (rapierLive == 0) return;
             int count = 0;
             float now = Time.time;
@@ -298,6 +308,7 @@ namespace GameData.Player.Script
         {
             rapierHead = rapierPending = rapierLive = 0;
             nextRapier = 0f;
+            rapierTargets.Clear();
         }
 
         private void DisposeRapier()
@@ -319,10 +330,10 @@ namespace GameData.Player.Script
                 indices.Add(first); indices.Add(first + 1); indices.Add(first + 2);
             }
 
-            var blue = new Color(.12f, .84f, 1.55f, .55f);
-            var violet = new Color(.58f, .16f, 1.35f, .28f);
-            var steel = new Color(.38f, .48f, .82f, 1f);
-            var edge = new Color(.75f, .92f, 1.45f, 1f);
+            var flash = new Color(1.24f, .31f, 1.58f, .64f);
+            var violet = new Color(.75f, .12f, 1.36f, .34f);
+            var steel = new Color(.57f, .26f, .81f, 1f);
+            var edge = new Color(1.38f, .91f, 1.42f, 1f);
             var tip = new Vector3(0, 0, 1f);
             var basePoint = new Vector3(0, 0, .25f);
             for (int face = 0; face < 4; face++)
@@ -335,7 +346,7 @@ namespace GameData.Player.Script
                 Triangle(new Vector3(0, 0, .22f) + a * .13f, new Vector3(0, 0, .22f) + b * .13f,
                     new Vector3(0, 0, .05f), steel);
                 Triangle(a * .82f + new Vector3(0, 0, .29f), b * .82f + new Vector3(0, 0, .29f), tip, violet);
-                Triangle(a * .48f + new Vector3(0, 0, .46f), b * .48f + new Vector3(0, 0, .46f), tip, blue);
+                Triangle(a * .48f + new Vector3(0, 0, .46f), b * .48f + new Vector3(0, 0, .46f), tip, flash);
             }
             var mesh = new Mesh { name = "Magic Rapier and piercing streak" };
             mesh.SetVertices(vertices);

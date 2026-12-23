@@ -13,6 +13,7 @@ namespace MiningSimulator.Ores
         private readonly List<SavedMonster> suspendedRoster = new();
         private float hordeSpawnCredit;
         private MiningCardSystem hordeCards;
+        private GameObject directKillSource;
         private static HordeSpeciesData[] nativeRoster;
         private static HordeSpeciesData defaultNativeSpecies;
 
@@ -106,6 +107,7 @@ namespace MiningSimulator.Ores
                 Warm(spawnSettings.overtimeEnemy);
             }
             Warm(godBossData ? godBossData.prefab : null);
+            if (HasFoeShrines) legacyPool.Prewarm(FoeData.prefab.gameObject, 2);
             Warm(hordeMushroomPrefab);
 
             void Warm(Component enemy)
@@ -137,6 +139,7 @@ namespace MiningSimulator.Ores
         internal void ForgetPooledBoss(GodBossController enemy)
         {
             if (godBoss == enemy) godBoss = null;
+            portalGodBosses.Remove(enemy);
         }
 
         private void ReturnLegacyEnemies()
@@ -249,16 +252,18 @@ namespace MiningSimulator.Ores
                     if (hordeCards) hordeCards.TryDrop(location, false, species);
                     GrantRewards(species, location + Vector3.up * .6f, creditedPlayer: credited);
                 }
-                if (TryRollSupportRevive(credited, out int level))
+                TryDropStaminaPotion(location, StageEnemyVariant.Normal);
+                if (TryRollSupportRevive(credited, out int level, out var tuning))
                 {
                     var ally = SpawnHorde(location, bridge.transform.rotation);
-                    if (ally) ally.ReviveAsAlly(level, AllyTuning);
+                    if (ally) ally.ReviveAsAlly(level, tuning);
                 }
             }
             if (bridge.Slot >= 0) RemoveHordeAt(bridge.Slot);
         }
 
-        internal void HandleNativeHordeDefeat(Vector3 location, float facing, GameObject killer, HordeSpeciesData data, int level, StageEnemyVariant variant, int challengeId)
+        internal void HandleNativeHordeDefeat(Vector3 location, float facing, GameObject killer, HordeSpeciesData data,
+            int level, StageEnemyVariant variant, int challengeId, byte ghostAppearance)
         {
             if (data.skullBoss)
             {
@@ -266,33 +271,38 @@ namespace MiningSimulator.Ores
                 return;
             }
             var species = data.rewards;
-            var credited = ResolveSupportKillPlayer(killer);
+            bool direct = directKillSource && (ReferenceEquals(killer, directKillSource) || killer == directKillSource);
+            var credited = direct ? player : ResolveSupportKillPlayer(killer);
             NotifyDefeated(location);
             bool elite = variant != StageEnemyVariant.Normal;
-            float encounterReward = ForestBossRewardMultiplier(variant);
-            float xpMultiplier = VariantExperience(variant) * encounterReward;
-            MonsterKillCredit.Notify(killer, species, false, MonsterLootSettings.RewardsFor(species).experience * xpMultiplier);
-            if (!hordeCards) hordeCards = FindAnyObjectByType<MiningCardSystem>();
-            if (hordeCards) hordeCards.TryDrop(location, false, species);
+            float encounterReward = elite ? ForestBossRewardMultiplier(variant) : 1f;
+            float xpMultiplier = elite ? VariantExperience(variant) * encounterReward : 1f;
+            GhostTier? ghostTier = ghostAppearance > 0 ? (GhostTier)(ghostAppearance - 1) : null;
+            var (baseGold, baseXp) = elite || ghostTier.HasValue
+                ? EncounterRewardOverrides(species, variant, ghostTier) : default;
+            var rewards = MonsterLootSettings.RewardsFor(species);
+            float killXp = baseXp ?? (rewards.experience * xpMultiplier);
+            if (direct) MonsterKillCredit.NotifyPlayerKill(species, false, killXp);
+            else MonsterKillCredit.Notify(killer, species, false, killXp);
+            if (hordeCards || (hordeCards = FindAnyObjectByType<MiningCardSystem>()))
+                hordeCards.TryDrop(location, false, species);
             float goldMultiplier = elite && spawnSettings ? Mathf.Max(1f, spawnSettings.eliteGoldMultiplier) : 1f;
             var dropPoint = location + Vector3.up * .6f;
-            GrantRewardsCore(species, dropPoint, goldMultiplier * encounterReward, xpMultiplier, level, credited, dropGold: true);
-            if (elite && variant != StageEnemyVariant.Challenge && spawnSettings && playerStats)
-            {
-                bool guaranteed = spawnSettings.firstEliteFreeChestGuaranteed && !eliteChestDropped;
-                bool scripted = variant is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss;
-                if (guaranteed || scripted || Random.value < spawnSettings.eliteFreeChestDropChance)
-                    eliteChestDropped |= XPGemManager.For(playerStats).DropPickup(PickupType.FreeChest, dropPoint, 1f);
-            }
+            GrantRewardsCore(species, dropPoint, goldMultiplier * encounterReward, xpMultiplier, level, credited,
+                dropGold: true, baseGoldOverride: baseGold, baseXpOverride: killXp, resolvedRewards: rewards,
+                shareRewards: !variant.IsPersonalEncounter());
+            if (elite && variant != StageEnemyVariant.Challenge)
+                TryDropEliteFreeChest(variant, dropPoint);
             if (elite) OnDirectorEnemyDefeated(variant, location, dropReward: false, challengeId: challengeId);
-            if (nativeHorde && TryRollSupportRevive(credited, out int reviveLevel))
-                nativeHorde.SpawnCompanion(location, reviveLevel, AllyTuning, data);
+            TryDropStaminaPotion(location, variant);
+            if (nativeHorde && TryRollSupportRevive(credited, out int reviveLevel, out var tuning))
+                nativeHorde.SpawnCompanion(location, reviveLevel, tuning, data);
         }
 
         private bool SpawnNativeRegular(MonsterSpawnEntry entry, HordeSpeciesData data, Vector3 point,
             StageEnemyVariant variant, bool overtime, bool summon = false, float summonHP = 1f, float summonDamage = 1f, float sizeMultiplier = 1f, int challengeId = 0)
         {
-            if (SkullCutoffReached || !PrepareNativeHorde()) return false;
+            if ((CoopRoom.Guest && !variant.IsPersonalEncounter()) || SkullCutoffReached || !PrepareNativeHorde()) return false;
             var rewards = data.rewards;
             int level = rewards.RollSpawnLevel(Random.value, playerStats ? playerStats.Level : 1, SpawnDayNumber);
             float multiplier = rewards.StatMultiplier(level);
@@ -306,18 +316,20 @@ namespace MiningSimulator.Ores
                 damage *= Difficulty;
             }
             byte ghostAppearance = 0;
+            float? baseHealth = null;
             if (overtime)
             {
                 float minutes = OvertimeMinutes;
                 var ghost = GhostTuning;
                 var tier = ghost.TierAt(spawnElapsedSeconds / 60f);
                 ghostAppearance = (byte)((int)tier + 1);
+                baseHealth = ghost.BaseHealthFor(tier);
                 float tierDamage = ghost.DamageFor(tier);
                 hp *= Difficulty * (1 + minutes * spawnSettings.overtimeHealthPercentPerMinute * .01f);
                 damage *= tierDamage * Difficulty * (1 + minutes * spawnSettings.overtimeDamagePercentPerMinute * .01f);
                 if (data.flies) point.y += ghost.hoverHeight;
             }
-            if (nativeHorde.Spawn(point, data, VariantSize(variant) * sizeMultiplier, level, hp * summonHP, damage * summonDamage, summon, variant, ghostAppearance, challengeId).generation == 0) return false;
+            if (nativeHorde.Spawn(point, data, VariantSize(variant) * sizeMultiplier, level, hp * summonHP, damage * summonDamage, summon, variant, ghostAppearance, challengeId, baseHealth).generation == 0) return false;
             if (!summon) periodSpawns++;
             GameData.Player.Script.SurvivorMonsterDiscovery.AnnouncePrefab(entry.prefab, entry,
                 variant is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss or StageEnemyVariant.EliteBoss);

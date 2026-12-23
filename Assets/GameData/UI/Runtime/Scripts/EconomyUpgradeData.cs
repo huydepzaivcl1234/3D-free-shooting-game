@@ -6,15 +6,6 @@ namespace MiningSimulator.Ores
     public enum EconomyUpgradeType
     {
         MoneyReward = 0,
-        // Reserved IDs keep old serialized data readable. These entries cannot be purchased.
-        [Obsolete("Removed mining upgrade")] RetiredRareOreSpawn = 1,
-        [Obsolete("Removed mining upgrade")] RetiredOreDamage = 2,
-        [Obsolete("Removed mining upgrade")] RetiredOreSpawnSpeed = 3,
-        [Obsolete("Removed miner upgrade")] RetiredNpcMoveSpeed = 4,
-        [Obsolete("Removed miner upgrade")] RetiredNpcCapacity = 5,
-        [Obsolete("Removed miner upgrade")] RetiredNpcExperience = 8,
-        LuckyBlockReward = 6,
-        LuckyBlockDropChance = 7,
         ItemDropChance = 9,
         RegenIntervalReduction = 10,
         HealingEffectiveness = 11
@@ -96,19 +87,6 @@ namespace MiningSimulator.Ores
             new("Tăng tiền nhận được", 1f);
 
 
-
-
-
-
-        [Header("Lucky Block Reward")]
-        [SerializeField] private EconomyUpgradeDefinition luckyBlockReward =
-            new("Tăng tiền Lucky Block", 1f);
-
-        [Header("Lucky Block Drop Chance")]
-        [SerializeField] private EconomyUpgradeDefinition luckyBlockDropChance =
-            new("Tăng tỉ lệ Lucky Block", 1f);
-
-
         [Header("Item Drop Chance")]
         [SerializeField] private EconomyUpgradeDefinition itemDropChance =
             new("Tăng tỉ lệ rơi vật phẩm", 1f);
@@ -124,10 +102,6 @@ namespace MiningSimulator.Ores
             new EconomyUpgradeDefinition("Giảm thời gian hồi máu", 1f);
         public EconomyUpgradeDefinition HealingEffectiveness => healingEffectiveness ??=
             new EconomyUpgradeDefinition("Tăng hiệu quả hồi máu", 1f);
-        public EconomyUpgradeDefinition LuckyBlockReward => luckyBlockReward ??=
-            new EconomyUpgradeDefinition("Tăng tiền Lucky Block", 1f);
-        public EconomyUpgradeDefinition LuckyBlockDropChance => luckyBlockDropChance ??=
-            new EconomyUpgradeDefinition("Tăng tỉ lệ Lucky Block", 1f);
         public EconomyUpgradeDefinition ItemDropChance => itemDropChance ??=
             new EconomyUpgradeDefinition("Tăng tỉ lệ rơi vật phẩm", 1f);
 
@@ -136,8 +110,6 @@ namespace MiningSimulator.Ores
             return type switch
             {
                 EconomyUpgradeType.MoneyReward => moneyReward,
-                EconomyUpgradeType.LuckyBlockReward => LuckyBlockReward,
-                EconomyUpgradeType.LuckyBlockDropChance => LuckyBlockDropChance,
                 EconomyUpgradeType.ItemDropChance => ItemDropChance,
                 EconomyUpgradeType.RegenIntervalReduction => RegenIntervalReduction,
                 EconomyUpgradeType.HealingEffectiveness => HealingEffectiveness,
@@ -148,8 +120,6 @@ namespace MiningSimulator.Ores
         private void OnValidate()
         {
             moneyReward?.Validate();
-            LuckyBlockReward.Validate();
-            LuckyBlockDropChance.Validate();
             ItemDropChance.Validate();
             RegenIntervalReduction.Validate();
             HealingEffectiveness.Validate();

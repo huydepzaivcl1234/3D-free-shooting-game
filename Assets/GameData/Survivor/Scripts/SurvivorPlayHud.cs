@@ -11,7 +11,7 @@ namespace MiningSimulator.Ores
     {
         private static readonly Vector2 TopLeft = new(0, 1), TopRight = Vector2.one;
         private static readonly Color Dark = new(.08f, .07f, .11f, .86f);
-        private static readonly Color HealthRed = new(.92f, .07f, .09f);
+        private static readonly Color HealthRed = new(.83f, .095f, .20f);
         private static readonly Color Silver = new(.61f, .86f, 1);
         private readonly Image[] loadoutIcons = new Image[8];
         private readonly TMP_Text[] loadoutLevels = new TMP_Text[8];
@@ -29,12 +29,11 @@ namespace MiningSimulator.Ores
         private SurvivorAbilities shield;
         private Rigidbody playerBody;
         private TMP_FontAsset font;
-        private RectTransform hud, footBar, npcQuestRow;
-        private TMP_Text npcQuestText;
+        private Material hudOutline;
+        private RectTransform hud, footBar;
         private RectTransform xp, hp, hpChip, energy, shieldFill, footFill;
         private float shownHp, shownChip, previousHpTarget, hpChipHold;
         private TMP_Text elapsed, gems, gold, kills, difficulty, level, healthLabel, fps, exitState, lanterns, chests;
-        private UnityEngine.UI.Image exitBackground;
         private readonly List<SupportUpgradePillar> pillars = new(32);
         private MapFeaturePopulator mapFeatures;
         private string lanternFormat, chestFormat;
@@ -43,10 +42,9 @@ namespace MiningSimulator.Ores
         private Image clockIcon;
         private Sprite clockNormal, clockOvertime;
         private Counter lanternCounter, chestCounter;
-        private TMP_Text forestShrinePrompt, forestShrineToast;
-        private string activateShrinePrompt;
+        private TMP_Text forestShrineToast;
         private string greedToast, curseToast, succToast;
-        private int toastKind = -1, promptMode = -1;
+        private int toastKind = -1;
         private readonly MonsterSpawnZone.ChallengeMarker[] challengeMarkerTargets = new MonsterSpawnZone.ChallengeMarker[MonsterSpawnZone.MaxChallengeEnemies];
         private Canvas challengeCanvas;
         private readonly RawImage[] challengeMarkers = new RawImage[MonsterSpawnZone.MaxChallengeEnemies];
@@ -55,10 +53,18 @@ namespace MiningSimulator.Ores
         private int markerCount;
         private float nextMarkerRefresh;
 
+        private TMP_Text damageLabel, runDamage;
+        private Counter damageCounter;
+        private bool vietnameseNumbers;
+        private readonly char[] compactDigits = new char[64];
+
+        private void RefreshDamage() => damageCounter.SetCompact(runDamage, stats.RunDamage,
+            compactDigits, vietnameseNumbers, showTiny: true);
+
         private struct Counter
         {
             private bool shown;
-            private float first, second;
+            private double first, second;
 
             internal void Set(TMP_Text label, string format, float value, float other = 0f)
             {
@@ -67,6 +73,31 @@ namespace MiningSimulator.Ores
                 first = value;
                 second = other;
                 label.SetText(format, value, other);
+            }
+
+            internal void SetCompact(TMP_Text label, double value, char[] buffer, bool vietnamese,
+                bool showTiny = false, bool singlePrecision = false)
+            {
+                if (shown && first == value) return;
+                shown = true;
+                first = value;
+                int count;
+                bool formatted = singlePrecision
+                    ? GameplayNumberFormatter.TryFormat((float)value, buffer, out count, vietnamese, showTiny, compact: true)
+                    : GameplayNumberFormatter.TryFormatCompact(value, buffer, out count, vietnamese, showTiny);
+                if (formatted) label.SetCharArray(buffer, 0, count);
+            }
+
+            internal void SetHealth(TMP_Text label, double current, float maximum, char[] buffer,
+                bool vietnamese, bool singlePrecision = true)
+            {
+                if (shown && first == current && second == maximum) return;
+                if (!GameplayNumberFormatter.TryFormatHealthPair(current, maximum, buffer, out int count,
+                    vietnamese, singlePrecision)) return;
+                shown = true;
+                first = current;
+                second = maximum;
+                label.SetCharArray(buffer, 0, count);
             }
 
             internal void Reset() => shown = false;
@@ -84,11 +115,17 @@ namespace MiningSimulator.Ores
             loadoutLevelFormat = MiningLocalization.TextKey("ENERGY_ORB_HUD_LEVEL", "LV. {0}");
             lanternFormat = MiningLocalization.Text("Charge shrines   {0:0} / {1:0}", "Cột đèn   {0:0} / {1:0}");
             chestFormat = MiningLocalization.Text("Chests   {0:0} / {1:0}", "Rương   {0:0} / {1:0}");
-            activateShrinePrompt = MiningLocalization.TextKey("FOREST_SHRINE_ACTIVATE", "[E] Activate");
             greedToast = MiningLocalization.TextKey("FOREST_SHRINE_GREED", "+5% DIFFICULTY");
             curseToast = MiningLocalization.TextKey("FOREST_SHRINE_CURSE", "BOSS CURSE: +1 BOSS");
             succToast = MiningLocalization.TextKey("FOREST_SHRINE_MAGNET", "SUCC! XP MAGNETIZED");
-            toastKind = promptMode = -1;
+            toastKind = -1;
+            if (damageLabel) damageLabel.text = MiningLocalization.TextKey("SURVIVOR_RUN_DAMAGE", MiningLocalization.Text("DMG", "ST"));
+            vietnameseNumbers = MiningLocalization.CurrentLanguage == MiningLanguage.Vietnamese;
+            healthCounter.Reset();
+            killCounter.Reset();
+            goldCounter.Reset();
+            gemCounter.Reset();
+            damageCounter.Reset();
             lanternCounter.Reset();
             chestCounter.Reset();
             exitPresentation = -1;
@@ -125,22 +162,34 @@ namespace MiningSimulator.Ores
                 SurvivorHudIcons.Attach(gold, SurvivorHudIcons.Load("Gold"), 24f);
                 level = Label(hud, "Level", TopRight, TopRight, -18, -28, 180, 42, 37, TextAlignmentOptions.MidlineRight);
             }
-            gems = Label(hud, "Gem balance", TopLeft, TopLeft, hasCombatHud ? 18 : 168, -31, 156, 32, 25);
-            kills = Label(hud, "Kills", TopLeft, TopLeft, hasCombatHud ? 174 : 484, -31, 133, 32, 25);
+            gems = Label(hud, "Gem balance", TopLeft, TopLeft, hasCombatHud ? 28 : 168, -31, 156, 32, 25);
+            SurvivorHudIcons.Attach(gems, SurvivorHudIcons.Load("Gem"), 25f);
+            kills = Label(hud, "Kills", TopLeft, TopLeft, hasCombatHud ? 166 : 484, -31, 133, 32, 25);
             SurvivorHudIcons.Attach(kills, SurvivorHudIcons.Load("Kill"), 25f);
-            difficulty = Label(hud, "Difficulty", TopLeft, TopLeft, hasCombatHud ? 298 : 618, -31, 118, 32, 22);
+            difficulty = Label(hud, "Difficulty", TopLeft, TopLeft, hasCombatHud ? 289 : 618, -31, 118, 32, 22);
             SurvivorHudIcons.Attach(difficulty, SurvivorHudIcons.Load("Difficulty"), 25f);
             gems.color = Silver;
 
-            var healthTrack = Rect(hud, "Player HP", TopLeft, TopLeft, new Vector2(18,-79), new Vector2(252,30));
+            var frame = Rect(hud, "Vitality", TopLeft, TopLeft, new Vector2(14,-71), new Vector2(310,59));
+            var edge = new Color32(11,18,32,240);
+            Plate(Rect(frame,"Backing",TopLeft,TopLeft,new Vector2(5,0),new Vector2(300,59)),edge);
+            Plate(Rect(frame,"Bevel",TopLeft,TopLeft,new Vector2(0,-5),new Vector2(310,49)),edge);
+            foreach(var sprite in Resources.LoadAll<Sprite>("ChargeShrineStatIcons16"))
+            {
+                if(sprite.name!="04_MaxHP") continue;
+                Plate(Rect(frame,"Heart",TopLeft,TopLeft,new Vector2(6,-7),new Vector2(44,44)),Color.white).sprite=sprite;
+                break;
+            }
+            var healthTrack = Rect(frame, "Player HP", TopLeft, TopLeft, new Vector2(55,-6), new Vector2(248,32));
             Plate(healthTrack, Dark);
             hpChip = Fill(healthTrack, new Color(.95f, .68f, .36f, 1f));
             hp = Fill(healthTrack, HealthRed);
             shownHp = shownChip = previousHpTarget = Mathf.Clamp01(health.Health / health.MaxHealth);
             shieldFill = Fill(healthTrack, Silver);
-            healthLabel = Label(healthTrack, "HP text", TopLeft, TopLeft, 0, 0, 252, 30, 19, TextAlignmentOptions.Center);
+            Plate(Rect(hp,"Highlight",TopLeft,TopLeft,Vector2.zero,new Vector2(0,4)),new Color(1,.78f,.55f,.43f)).rectTransform.anchorMax=Vector2.one;
+            healthLabel = Label(healthTrack, "HP text", TopLeft, TopLeft, 0, 0, 248, 32, 21, TextAlignmentOptions.Center);
 
-            var staminaTrack = Rect(hud, "Player stamina", TopLeft, TopLeft, new Vector2(18,-116), new Vector2(252,6));
+            var staminaTrack = Rect(frame, "Player stamina", TopLeft, TopLeft, new Vector2(55,-43), new Vector2(248,10));
             Plate(staminaTrack, Dark);
             energy = Fill(staminaTrack, new Color(.7f,.54f,.95f));
 
@@ -148,35 +197,36 @@ namespace MiningSimulator.Ores
             {
                 var cell = Rect(hud, (i < 4 ? "Weapon slot " : "Tome slot ") + (i % 4 + 1), TopLeft, TopLeft,
                     new Vector2(18 + (i % 4) * 61, -138 - (i / 4) * 60), new Vector2(55,55));
-                Plate(cell, new Color(.12f,.09f,.17f,.57f));
-                var icon = Plate(Rect(cell,"Icon", TopLeft, TopLeft, new Vector2(9,-2), new Vector2(37,36)), Color.white);
+                var icon = Plate(Rect(cell,"Icon", TopLeft, TopLeft, new Vector2(7,1), new Vector2(41,41)), Color.white);
                 icon.preserveAspect = true;
                 var name = Label(cell,"Ability",TopLeft,TopLeft,2,0,51,33,15,TextAlignmentOptions.Center);
                 name.textWrappingMode = TextWrappingModes.Normal;
                 name.enableAutoSizing = true;
                 name.fontSizeMin = 9;
                 name.fontSizeMax = 15;
-                name.overflowMode = TextOverflowModes.Ellipsis;
+                name.overflowMode = TextOverflowModes.Truncate;
                 icon.enabled = false;
                 loadoutIcons[i] = icon;
                 loadoutNames[i] = name;
-                loadoutLevels[i] = Label(cell,"Slot level",TopLeft,TopLeft,0,-34,55,20,14,TextAlignmentOptions.Center);
+                loadoutLevels[i] = Label(cell,"Slot level",TopLeft,TopLeft,0,-37,55,20,14,TextAlignmentOptions.Center);
             }
 
             var objective = Rect(hud, "Exit objective", TopLeft, TopLeft, new Vector2(18,-264), new Vector2(300,32));
-            exitBackground = Plate(objective, Dark);
-            exitState = Label(objective, "Exit status", TopLeft, TopLeft, 8, 0, 286, 32, 20);
+            exitState = Label(objective, "Exit status", TopLeft, TopLeft, 0, 0, 300, 32, 21);
+            SurvivorHudIcons.Attach(exitState, Resources.Load<Sprite>("ShrineIcons/Portal"),32f);
 
-            npcQuestRow = Rect(hud, "NPC quest tracker", TopLeft, TopLeft, new Vector2(18, -302), new Vector2(300, 32));
-            Plate(npcQuestRow, Dark);
-            npcQuestText = Label(npcQuestRow, "Active NPC quests", TopLeft, TopLeft, 8, -4, 284, 24, 18);
-            npcQuestText.textWrappingMode = TextWrappingModes.Normal;
-            npcQuestRow.gameObject.SetActive(false);
 
-            var progress = Rect(hud, "Map progress", Vector2.right, Vector2.right, new Vector2(-19,115), new Vector2(252,101));
-            Plate(progress, Dark);
-            lanterns = ProgressRow(progress, -6);
-            chests = ProgressRow(progress, -68);
+            var progress = Rect(hud, "Map progress", Vector2.right, Vector2.right, new Vector2(-19,98), new Vector2(310,80));
+            lanterns = ProgressRow(progress, -6,"ShrineIcons/Charge");
+            chests = ProgressRow(progress, -46,"SurvivorMinimapChest");
+            damageLabel = Label(hud, "Damage caption", Vector2.zero, Vector2.zero, 18, 65, 64, 27, 20, TextAlignmentOptions.BottomLeft);
+            damageLabel.text = MiningLocalization.TextKey("SURVIVOR_RUN_DAMAGE", MiningLocalization.Text("DMG", "ST"));
+            runDamage = Label(hud, "Run damage", Vector2.zero, Vector2.zero, 82, 65, 370, 27, 20, TextAlignmentOptions.BottomLeft);
+            runDamage.color = new Color32(255, 219, 121, 255);
+            // Reserve TMP buffers before a large kill streak adds multiple digits at once.
+            ReserveDigits(runDamage, "9,223,372,036,854,775,807");
+            ReserveDigits(kills, "2147483647");
+            damageCounter.Reset();
             fps = Label(hud, "Performance and speed", Vector2.zero, Vector2.zero, 18, 14, 185, 51, 20, TextAlignmentOptions.BottomLeft);
             footBar = Rect(hud,"Player foot HP",Vector2.zero,new Vector2(.5f,.5f),Vector2.zero,new Vector2(48,5));
             Plate(footBar, Dark);
@@ -185,7 +235,6 @@ namespace MiningSimulator.Ores
             HideOldVitals();
             if (stats.Support) SupportUpgradeHud.MountPlayHud(stats.Support, hud);
             var centerTop = new Vector2(.5f,1f);
-            forestShrinePrompt = Label(hud,"Forest shrine interaction",centerTop,centerTop,-160,-175,320,36,23,TextAlignmentOptions.Center);
             forestShrineToast = Label(hud,"Shrine result",centerTop,centerTop,-220,-202,440,38,26,TextAlignmentOptions.Center);
             var flash = Rect(hud,"Boss curse flash",Vector2.zero,Vector2.zero,Vector2.zero,Vector2.zero);
             flash.anchorMax = Vector2.one;
@@ -321,21 +370,14 @@ namespace MiningSimulator.Ores
 
         private void OnDestroy()
         {
+            if (hudOutline) Destroy(hudOutline);
             if (challengeSkull) Destroy(challengeSkull);
         }
 
         private void RefreshForestShrines()
         {
-            if (!stage || !forestShrinePrompt) return;
+            if (!stage) return;
             RefreshChallengeMarkers();
-            var shrine = mapFeatures ? mapFeatures.NearbyForestShrine : null;
-            int mode = shrine && shrine.Kind != ForestShrineKind.Challenge && !shrine.ChargesOnEnter && !shrine.IsClaimed ? 1 : 0;
-            if (mode != promptMode)
-            {
-                promptMode = mode;
-                forestShrinePrompt.enabled = mode != 0;
-                if (mode == 1) forestShrinePrompt.SetText(activateShrinePrompt);
-            }
             float remaining = stage.ShrineNoticeRemaining;
             curseFlash.alpha = stage.ShrineNotice == ForestShrineKind.Bloody ? Mathf.Clamp01((remaining-1.55f)/.45f) : 0f;
             forestShrineToast.enabled = remaining > 0f;
@@ -381,19 +423,20 @@ namespace MiningSimulator.Ores
             float max = Mathf.Max(1f, health.MaxHealth);
             if (xp) SetFill(xp, stats.ExperienceProgress);
             if (stamina) SetFill(energy, stamina.CurrentMana / stamina.MaximumMana);
-            healthCounter.Set(healthLabel, "{0:0}/{1:0}", Mathf.Ceil(health.Health), Mathf.Ceil(max));
+            healthCounter.SetHealth(healthLabel, health.Health, max, compactDigits, vietnameseNumbers);
             if (elapsed)
             {
                 int time = Mathf.FloorToInt(stage.SpawnElapsedSeconds);
                 timeCounter.Set(elapsed, "{0:00}:{1:00}", time / 60, time % 60);
                 SurvivorHudIcons.SetClock(clockIcon, clockNormal, clockOvertime, stage.IsOvertime);
-                goldCounter.Set(gold, "{0:0}", Mathf.Round(wallet ? wallet.CurrentMoney : 0));
+                goldCounter.SetCompact(gold, wallet ? wallet.CurrentMoney : 0f, compactDigits, vietnameseNumbers, singlePrecision: true);
                 levelCounter.Set(level, "LVL {0:0}", stats.Level);
             }
-            gemCounter.Set(gems, "GEM {0:#,##0}", wallet ? wallet.CurrentGems : 0);
-            killCounter.Set(kills, "{0:0}", stage.SpawnKills);
+            gemCounter.SetCompact(gems, wallet ? wallet.CurrentGems : 0f, compactDigits, vietnameseNumbers, singlePrecision: true);
+            killCounter.SetCompact(kills, stage.SpawnKills, compactDigits, vietnameseNumbers);
             difficultyCounter.Set(difficulty, "{0:0.0}%", Mathf.Round(stage.Difficulty * 1000f) * .1f);
             Vector3 velocity = playerBody ? playerBody.linearVelocity : Vector3.zero;
+            RefreshDamage();
             performanceCounter.Set(fps, "FPS  {0:0}\nSPD  {1:0.0}", frameTime > 0 ? Mathf.Round(1 / frameTime) : 0,
                 Mathf.Round(new Vector2(velocity.x, velocity.z).magnitude * 10f) * .1f);
 
@@ -411,17 +454,15 @@ namespace MiningSimulator.Ores
             }
             if (!stage.UsesStageBossShrines && portal &&
                 (portal.transform.position - health.transform.position).sqrMagnitude < 196f) exitSeen = true;
-            bool exitOpen = stage.UsesStageBossShrines ? stage.StageExitReady : stage.IsOvertime;
+            bool exitOpen = stage.StageExitReady;
             int presentation = exitOpen ? 2 : exitSeen ? 1 : 0;
             if (exitPresentation != presentation)
             {
                 exitPresentation = presentation;
-                exitBackground.color = presentation != 0 ? new Color(.04f,.31f,.13f,.90f) : Dark;
-                exitState.SetText(exitOpen ? MiningLocalization.Text("✓  Exit open", "✓  Cổng thoát đã mở")
-                    : exitSeen ? MiningLocalization.Text("✓  Find the exit", "✓  Tìm cổng thoát")
-                    : MiningLocalization.Text("–  Find the exit", "–  Tìm cổng thoát"));
+                exitState.color = exitOpen ? new Color32(104,255,190,255) : exitSeen ? StoneSettings.Gold : StoneSettings.Ink;
+                exitState.SetText(exitOpen ? MiningLocalization.TextKey("RUN_EXIT_OPEN","Exit open")
+                    : MiningLocalization.TextKey("RUN_EXIT_FIND","Find the exit"));
             }
-            RefreshNpcQuest();
             int used = 0;
             foreach (var pillar in pillars) if (pillar && pillar.IsClaimed) used++;
             lanternCounter.Set(lanterns, lanternFormat, used, pillars.Count);
@@ -430,25 +471,20 @@ namespace MiningSimulator.Ores
             chestCounter.Set(chests, chestFormat, collected, total);
         }
 
-        private void RefreshNpcQuest()
-        {
-            string progress = stage.ActiveNpcQuestProgress;
-            bool visible = !string.IsNullOrEmpty(progress);
-            if (npcQuestRow.gameObject.activeSelf != visible)
-                npcQuestRow.gameObject.SetActive(visible);
-            if (!visible || npcQuestText.text == progress) return;
-
-            npcQuestText.text = progress;
-            float height = Mathf.Ceil(npcQuestText.GetPreferredValues(progress, npcQuestText.rectTransform.rect.width, 0).y);
-            npcQuestText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-            npcQuestRow.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height + 8f);
-        }
-
-        private TMP_Text ProgressRow(RectTransform progress, float y)
+        private TMP_Text ProgressRow(RectTransform progress, float y, string icon)
         {
             var body = Rect(progress,"Map counter", TopLeft, TopLeft,new Vector2(6,y),new Vector2(240,28));
-            Plate(body,new Color(.23f,.21f,.26f,.7f));
-            return Label(body, "Value", TopLeft, TopLeft, 9, 0, 220, 28, 17);
+            var label = Label(body, "Value", TopLeft, TopLeft, 0, 0, 263, 28, 21, TextAlignmentOptions.MidlineRight);
+            SurvivorHudIcons.Attach(label, Resources.Load<Sprite>(icon),32f,157f);
+            return label;
+        }
+
+        private static void ReserveDigits(TMP_Text label, string sample)
+        {
+            label.vertexBufferAutoSizeReduction = false;
+            label.SetText(sample);
+            label.ForceMeshUpdate(true);
+            label.SetText(string.Empty);
         }
 
         private TMP_Text Label(RectTransform parent, string name, Vector2 anchor, Vector2 pivot,
@@ -456,14 +492,15 @@ namespace MiningSimulator.Ores
         {
             var label = Rect(parent, name, anchor, pivot, new Vector2(x,y), new Vector2(width,height)).gameObject.AddComponent<TextMeshProUGUI>();
             if (font) label.font = font;
+            label.color = StoneSettings.Ink;
             label.fontSize = size;
             label.fontStyle = FontStyles.Bold;
             label.alignment = alignment;
             label.raycastTarget = false;
             label.textWrappingMode = TextWrappingModes.NoWrap;
             label.overflowMode = TextOverflowModes.Overflow;
-            label.outlineColor = new Color32(12,10,16,255);
-            label.outlineWidth = .18f;
+            if (!hudOutline) hudOutline = StoneSettings.CreateHudOutline(label.fontSharedMaterial);
+            label.fontSharedMaterial = hudOutline;
             return label;
         }
 

@@ -38,9 +38,65 @@ namespace MiningSimulator.Ores
 
         private void BindLayout(GameMainMenu menu)
         {
+            if(style.goldCurrency)
+            {
+                goldIcon=style.goldCurrency;
+                foreach(var icon in frame.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                    if(icon.name=="Gold icon") icon.sprite=goldIcon;
+            }
+            ApplyHomeDesign();
+            if (gameObject.scene.path == MenuDiorama.ScenePath) BindRooms(menu);
+            StoneSettings.StylePage(selector, actionButton);
+            foreach(var entry in cards)
+            {
+                if(!entry.portrait || !entry.skin) continue;
+                entry.portrait.sprite=Portrait(entry.skin);
+                Place(entry.portrait.transform,42,0,82,82);
+            }
+            var wardrobe=selector.transform.Find("Skin catalog");
+            if(wardrobe)
+            {
+                if(wardrobe.Find("Wardrobe") is Transform emblem)emblem.gameObject.SetActive(false);
+                StoneSettings.Trim(wardrobe.GetComponent<UnityEngine.UI.Image>(),Finish.Ink);
+                foreach(Transform part in wardrobe)
+                    if(part.TryGetComponent<TMP_Text>(out var label))
+                        Letter(label,20,13,432,66,44,Paper);
+            }
+            if(selector.transform.Find("Skin details") is RectTransform detail)
+            {
+                detail.GetComponent<UnityEngine.UI.Image>().color = Color.clear;
+                OutpostArt.Stage(detail, OutpostStage.Wardrobe, 548, 689, 0, 8);
+                OutpostArt.Put(detail,OutpostSceneArt.Wardrobe,0,172,156);
+                Place(selectedSwatch.transform,102,167,25,25);
+                Place(skinStatus.transform,144,154,275,50);
+                Place(skinName.transform,31,202,418,78);
+                skinName.alignment=TextAlignmentOptions.Center;
+                Place(skinDescription.transform,35,288,410,87);
+                skinDescription.alignment=TextAlignmentOptions.Top;
+                if(detail.Find("Divider") is Transform line)line.gameObject.SetActive(false);
+            }
+            StoneSettings.StylePage(confirmation, confirmButton);
+            StyleDestinations();
+            if (questPage) BindJournal();
             SetSubpageMenuSounds(selector);
             SetSubpageMenuSounds(confirmation);
             SetSubpageMenuSounds(questPage);
+            FindAnyObjectByType<MiningAudioManager>()?.WarmMenuAudio();
+            MiningButtonSfx.BindMenu(playButton, MenuCue.Start);
+            MiningButtonSfx.BindMenu(shopButton, MenuCue.Shop);
+            MiningButtonSfx.BindMenu(skinsButton, MenuCue.Skins);
+            MiningButtonSfx.BindMenu(questButton, MenuCue.Quest);
+            MiningButtonSfx.BindMenu(settingsButton, MenuCue.Settings);
+            MiningButtonSfx.BindMenu(quitButton, MenuCue.Back);
+            MiningButtonSfx.BindMenu(backButton, MenuCue.Back);
+            MiningButtonSfx.BindMenu(questBack, MenuCue.Back);
+            MiningButtonSfx.BindMenu(dailyTab, MenuCue.Tab);
+            MiningButtonSfx.BindMenu(weeklyTab, MenuCue.Tab);
+            MiningButtonSfx.BindMenu(rotateLeft, MenuCue.Rotate);
+            MiningButtonSfx.BindMenu(rotateRight, MenuCue.Rotate);
+            MiningButtonSfx.BindMenu(cancelButton, MenuCue.Back);
+            MiningButtonSfx.BindMenu(confirmButton, MenuCue.Sale, hoverOnly: true);
+            foreach (var card in cards) MiningButtonSfx.BindMenu(card.button, MenuCue.Preview);
             authoredFrameScale = frame.localScale;
             authoredActionMargin = actionLabel.margin;
             authoredActionAlignment = actionLabel.alignment;
@@ -53,7 +109,7 @@ namespace MiningSimulator.Ores
             backButton.onClick.AddListener(ExitSkins);
             rotateLeft.onClick.AddListener(() => rotator.Rotate(-35f));
             rotateRight.onClick.AddListener(() => rotator.Rotate(35f));
-            actionButton.onClick.AddListener(OnSkinAction);
+            actionButton.onClick.AddListener(() => OnSkinAction(menu));
             confirmButton.onClick.AddListener(ConfirmPurchase);
             cancelButton.onClick.AddListener(CloseConfirmation);
             foreach (var entry in cards)
@@ -159,7 +215,7 @@ namespace MiningSimulator.Ores
             backButton = Action(selector.transform, "Back", 89, 49, 251, 77, style.card, null, 31);
             Decorate(backButton, "MENU_BACK", "BACK", "IconBack", 23, 20, 33, 71, 171, style.ink);
             var library = Surface(selector.transform, "Skin catalog", 89, 184, 472, 701, style.panel);
-            Localize(Label(library, "", 26, 16, 423, 64, 48, style.ink, true), "MENU_SKINS", "SKINS");
+            Localize(Label(library, "", 26, 16, 340, 64, 44, style.ink, true), "MENU_SKINS", "SKINS");
             Flat(library, "Divider", 26, 88, 420, 2, style.edge);
 
             var scrollRoot = Box(library, "Skin scroll", 26, 111, 420, 556);
@@ -182,8 +238,8 @@ namespace MiningSimulator.Ores
                 var card = cardButton.targetGraphic.rectTransform;
                 var edge = Outline(card, 202, 166, style.accent);
                 var portrait = Flat(card, "Portrait slot", 18, 16, 166, 85, style.slot).rectTransform;
-                var picture = Flat(portrait, "Skin icon", 51, 6, 65, 70, Color.white);
-                picture.sprite = skin.cardIcon ? skin.cardIcon : Portrait(skin);
+                var picture = Flat(portrait, "Skin icon", 43, -1, 80, 86, Color.white);
+                picture.sprite = Portrait(skin);
                 picture.preserveAspect = true;
                 var locked = Flat(portrait, "Locked icon", 135, 5, 19, 19, style.muted);
                 locked.sprite = lockIcon;
@@ -225,7 +281,7 @@ namespace MiningSimulator.Ores
             Localize(Label(dialog, "", 30, 25, 560, 61, 42, style.ink, true), "MENU_SKIN_CONFIRM_TITLE", "UNLOCK SKIN?");
             purchaseText = Label(dialog, "", 30, 95, 560, 96, 28, style.muted, false);
             cancelButton = Action(dialog, "CANCEL", 30, 218, 254, 66, style.card, CloseConfirmation);
-            confirmButton = Action(dialog, "CONFIRM", 304, 218, 286, 66, PlayFill, ConfirmPurchase);
+            confirmButton = Action(dialog, "CONFIRM", 304, 218, 286, 66, PlayFill, null);
             cancelButton.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = confirmButton };
             Localize(cancelButton.GetComponentInChildren<TMP_Text>(), "MENU_CANCEL", "CANCEL");
             var confirmLabel = confirmButton.GetComponentInChildren<TMP_Text>();
@@ -255,10 +311,17 @@ namespace MiningSimulator.Ores
 
         private void ApplyHomeDesign()
         {
-            var slate = new Color32(30, 42, 38, 255);
             var ink = new Color32(244, 239, 218, 255);
             var shade = new Color32(17, 23, 22, 255);
-            var primary = new Color32(194, 218, 125, 255);
+            var tablet = Resources.Load<Sprite>("StoneSettings/MenuTablet");
+            var small = Resources.Load<Sprite>("StoneSettings/Stone");
+            var walletFrame = Resources.Load<Sprite>("StoneSettings/MenuWallet");
+            if (!home.transform.Find("Mossy masonry"))
+            {
+                var stone = Flat(home.transform, "Mossy masonry", 96, 397, 664, 360, Color.white);
+                stone.sprite = Resources.Load<Sprite>("StoneSettings/MenuMasonry");
+                stone.transform.SetAsFirstSibling();
+            }
             foreach (var title in home.GetComponentsInChildren<TMP_Text>(true))
             {
                 if (title.transform.parent != home.transform ||
@@ -270,7 +333,7 @@ namespace MiningSimulator.Ores
                     title.rectTransform.anchoredPosition.x == 73;
                 title.name = shadow ? "Wordmark shadow" : middle ? "Wordmark bevel" : "Wordmark ink";
                 title.gameObject.SetActive(!middle);
-                title.color = shadow ? shade : ink;
+                title.color = shadow ? shade : second ? StoneSettings.Gold : ink;
                 title.outlineColor = shade;
                 title.outlineWidth = .24f;
                 title.fontSizeMax = second ? 122 : 114;
@@ -279,74 +342,75 @@ namespace MiningSimulator.Ores
                     (second ? 229 : 126) + (shadow ? 7 : 0), 660, 132);
             }
 
-            HomeButton(playButton, 153, 430, 550, 98, primary, PlayInk, 48);
-            HomeButton(skinsButton, 153, 548, 174, 134, slate, ink, 34,
-                "000111000", "001111100", "011111110", "011111110", "010111010",
-                "011111110", "010000010", "011111110", "001111100");
-            HomeButton(shopButton, 341, 548, 174, 134, slate, ink, 34,
-                "001111100", "010000010", "011111110", "011111110", "000000000",
-                "011111110", "010000010", "011111110", "001111100");
-            HomeButton(questButton, 529, 548, 174, 134, slate, ink, 34,
-                "001111110", "001111100", "001111110", "001100000", "001100000",
-                "001100000", "011110000", "111111000", "000000000");
-            HomeButton(settingsButton, 53, 967, 228, 56, slate, ink, 26);
-            HomeButton(quitButton, 295, 967, 162, 56, slate, ink, 26);
+            HomeButton(playButton, 138, 427, 580, 120, 60, Resources.Load<Sprite>("RunArt/Gate"));
+            HomeButton(skinsButton, 138, 574, 180, 140, 33, tablet);
+            HomeButton(shopButton, 338, 574, 180, 140, 33, tablet);
+            HomeButton(questButton, 538, 574, 180, 140, 33, tablet);
+            HomeButton(settingsButton, 116, 941, 294, 72, 29, small);
+            HomeButton(quitButton, 446, 941, 294, 72, 29, small);
+            FooterSymbol(settingsButton, new[] {
+                ".....###.....","..##.###.##..",".###########.","..###...###..",
+                "..##.....##..","###...#...###","###..###..###","###...#...###",
+                "..##.....##..","..###...###..",".###########.","..##.###.##..",".....###....." });
+            FooterSymbol(quitButton, new[] {
+                ".#######.....",".##..........",".##.....#....",".##.....##...",
+                ".##......##..",".##..#######.",".##..########",".##..#######.",
+                ".##......##..",".##.....##...",".##.....#....",".##..........",".#######....." });
 
             foreach (var value in new[] { goldText, gemText })
             {
                 var tile = value.transform.parent;
-                tile.GetComponent<UnityEngine.UI.Image>().color = slate;
-                var text = value.GetComponent<TMP_Text>();
-                text.color = ink;
-                tile.Find("Top bevel").GetComponent<UnityEngine.UI.Image>().color = Color.Lerp(slate, ink, .24f);
+                var surface = tile.GetComponent<UnityEngine.UI.Image>();
+                surface.sprite = walletFrame;
+                surface.type = UnityEngine.UI.Image.Type.Simple;
+                surface.color = Color.white;
+                value.color = value == goldText ? StoneSettings.Gold : ink;
+                tile.Find("Top bevel").gameObject.SetActive(false);
                 tile.Find("Bottom bevel").gameObject.SetActive(false);
             }
 
-            void HomeButton(Button button, float x, float y, float w, float h, Color fill, Color text,
-                float fontSize, params string[] glyph)
+            void HomeButton(Button button, float x, float y, float w, float h, float fontSize, Sprite sprite)
             {
                 var root = (RectTransform)button.transform;
                 Position(root, x, y, w, h);
                 var shadow = (RectTransform)home.transform.Find(button.name + " shadow");
                 Position(shadow, x + 3, y + 5, w, h);
                 shadow.GetComponent<UnityEngine.UI.Image>().color = shade;
-                var face = button.targetGraphic.rectTransform;
+                var image = (UnityEngine.UI.Image)button.targetGraphic;
+                image.sprite = sprite;
+                image.type = sprite == small ? UnityEngine.UI.Image.Type.Sliced : UnityEngine.UI.Image.Type.Simple;
+                var face = image.rectTransform;
                 Position(face, 0, 0, w, h);
                 var colors = button.colors;
-                colors.normalColor = colors.selectedColor = fill;
-                colors.highlightedColor = Color.Lerp(fill, ink, .12f);
-                colors.pressedColor = Color.Lerp(fill, shade, .2f);
+                colors.normalColor = colors.selectedColor = Color.white;
+                colors.highlightedColor = StoneSettings.Gold;
+                colors.pressedColor = new Color32(178, 149, 115, 255);
                 button.colors = colors;
-                button.targetGraphic.canvasRenderer.SetColor(fill);
-
+                image.canvasRenderer.SetColor(Color.white);
+                bool tile = sprite == tablet;
                 foreach (RectTransform piece in face)
                 {
-                    if (piece.name.StartsWith("Icon") || piece.name == "New skins badge" ||
-                        piece.name == "Play accent" || piece.name == "Bottom bevel")
-                        piece.gameObject.SetActive(false);
-                    else if (piece.name == "Teal outline")
-                        Position(piece, 0, 0, w, h);
-                    else if (piece.name == "Top bevel")
+                    if (piece.name == "Teal outline")
                     {
-                        Position(piece, 12, 8, w - 24, 2);
-                        piece.GetComponent<UnityEngine.UI.Image>().color = Color.Lerp(fill, ink, .25f);
+                        Position(piece, 0, 0, w, h);
+                        piece.GetComponent<UnityEngine.UI.Image>().color = StoneSettings.Gold;
+                    }
+                    else if (piece.name.StartsWith("Icon"))
+                    {
+                        piece.gameObject.SetActive(tile);
+                        if (!tile) continue;
+                        Position(piece, (w - 54) / 2, 20, 54, 54);
+                        piece.GetComponent<UnityEngine.UI.Image>().color = StoneSettings.Gold;
                     }
                     else if (piece.TryGetComponent<TMP_Text>(out var label))
                     {
-                        Position(piece, 8, glyph.Length > 0 ? 70 : 0, w - 16, glyph.Length > 0 ? 49 : h);
+                        Position(piece, 14, tile ? 73 : -2, w - 28, tile ? 48 : h);
                         label.alignment = TextAlignmentOptions.Center;
-                        label.color = text;
-                        label.fontSize = fontSize;
-                        label.fontSizeMax = fontSize;
+                        label.color = ink;
+                        label.fontSize = label.fontSizeMax = fontSize;
                         label.fontSizeMin = 17;
                     }
-                }
-                if (glyph.Length > 0 && !face.Find("Home symbol"))
-                {
-                    const int iconSize = 45;
-                    var mark = Flat(face, "Home symbol", (w - iconSize) / 2, 20, iconSize, iconSize, ink);
-                    mark.sprite = MakeSprite(button.name + " menu symbol", glyph[0].Length, glyph.Length,
-                        (column, row) => glyph[glyph.Length - 1 - row][column] == '1' ? Color.white : Color.clear);
+                    else piece.gameObject.SetActive(false);
                 }
                 button.GetComponent<PixelMenuButtonFeedback>().UseMainMenuSounds();
             }
@@ -401,7 +465,7 @@ namespace MiningSimulator.Ores
             string path = name switch
             {
                 "IconCoin" => "Assets/Art/UI/Shell/Coin.png",
-                "IconGem" => "Assets/Ores/Icons/Items/GemCurrencyIcon.png",
+                "IconGem" => "Assets/GameData/Survivor/Resources/SurvivorHudGem.png",
                 _ => "Assets/GameData/Survivor/UI/MainMenu/Diorama/Approved/" + name + ".png"
             };
             return UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(path);
@@ -428,17 +492,8 @@ namespace MiningSimulator.Ores
             return number;
         }
 
-        private Sprite Portrait(CharacterSkinData skin)
-        {
-            return MakeSprite(skin.displayName + " portrait", 24, 26, (x, y) =>
-            {
-                float distance = new Vector2(x - 11.5f, y - Mathf.Clamp(y, 7f, 17f)).magnitude;
-                if (distance > 8.1f) return Color.clear;
-                if (distance > 7.2f || (y >= 15 && y <= 17 && (x == 8 || x == 15)) ||
-                    (y == 12 && x >= 9 && x <= 14) || (y == 13 && (x == 9 || x == 14))) return style.tray;
-                return x >= 15 ? skin.bodyTint * new Color(.76f, .76f, .76f, 1f) : skin.bodyTint;
-            });
-        }
+        private static Sprite Portrait(CharacterSkinData skin) =>
+            OutpostGlyphs.Get(OutpostGlyphs.Mark.Capsule,skin.bodyTint);
 
         private void RefreshWallet()
         {
@@ -464,8 +519,9 @@ namespace MiningSimulator.Ores
             bool equipped = collection.Equipped == selected;
             bool owned = collection.IsOwned(selected);
             DisplaySkin(selected, owned, equipped);
-            actionButton.interactable = !equipped && (owned || collection.CanBuy(selected));
-            actionLabel.color = actionButton.interactable ? PlayInk : style.muted;
+            MiningButtonSfx.BindMenu(actionButton, owned ? MenuCue.Equip : standalone ? MenuCue.Shop : MenuCue.Ask);
+            actionButton.interactable = !equipped && (standalone || owned || collection.CanBuy(selected));
+            actionLabel.color = actionButton.interactable ? StoneSettings.Ink : style.muted;
             if (confirmation.gameObject.activeSelf)
             {
                 confirmButton.interactable = collection.CanBuy(selected);
@@ -476,6 +532,7 @@ namespace MiningSimulator.Ores
         private void DisplayCard(SkinCard card, CharacterSkinData highlighted, bool owned, bool equipped)
         {
             card.edge.enabled = card.skin == highlighted;
+            card.button.targetGraphic.color=card.skin==highlighted ? new Color32(255,231,170,255) : owned ? Color.white : new Color32(180,181,206,255);
             card.locked.enabled = !owned;
             card.status.text = Status(owned, equipped);
             card.status.color = equipped ? style.accent : style.muted;
@@ -490,8 +547,9 @@ namespace MiningSimulator.Ores
             selectedSwatch.color = skin.bodyTint;
             actionLabel.text = equipped ? Status(true, true) : owned
                 ? MiningLocalization.TextKey("MENU_SKIN_EQUIP", "EQUIP")
+                : standalone ? MiningLocalization.TextKey("MENU_SKIN_VISIT", "VISIT SHOP")
                 : Format("MENU_SKIN_UNLOCK", "UNLOCK · {0}", Cost(skin));
-            SetCostIcon(skin, !owned);
+            SetCostIcon(skin, !standalone && !owned);
         }
 
         private static string SkinKey(CharacterSkinData skin, string field) =>
@@ -524,16 +582,18 @@ namespace MiningSimulator.Ores
         private static string Cost(CharacterSkinData skin)
         {
             if (skin.unlockCostGold > 0 && skin.unlockCostGems > 0)
-                return Format("MENU_COST_BOTH", "{0:N0} GOLD + {1:N0} GEMS", skin.unlockCostGold, skin.unlockCostGems);
-            if (skin.unlockCostGold > 0) return Format("MENU_COST_GOLD", "{0:N0} GOLD", skin.unlockCostGold);
-            if (skin.unlockCostGems > 0) return Format("MENU_COST_GEMS", "{0:N0} GEMS", skin.unlockCostGems);
+                return Format("MENU_COST_BOTH", "{0} GOLD + {1} GEMS",
+                    MiningMoneyFormatter.Format(skin.unlockCostGold), MiningMoneyFormatter.Format(skin.unlockCostGems));
+            if (skin.unlockCostGold > 0) return Format("MENU_COST_GOLD", "{0} GOLD", MiningMoneyFormatter.Format(skin.unlockCostGold));
+            if (skin.unlockCostGems > 0) return Format("MENU_COST_GEMS", "{0} GEMS", MiningMoneyFormatter.Format(skin.unlockCostGems));
             return MiningLocalization.TextKey("MENU_COST_FREE", "FREE");
         }
 
-        private void OnSkinAction()
+        private void OnSkinAction(GameMainMenu menu)
         {
             if (!selected || selected == collection.Equipped) return;
             if (collection.IsOwned(selected)) collection.Equip(selected, false);
+            else if (standalone) menu.OpenShopFor(actionButton);
             else if (collection.CanBuy(selected))
             {
                 selector.interactable = false;
@@ -546,7 +606,11 @@ namespace MiningSimulator.Ores
 
         private void ConfirmPurchase()
         {
+            if (standalone) return;
+            bool ownedBeforePurchase = collection.IsOwned(selected);
             if (!collection.Equip(selected, true)) { RefreshSkin(); return; }
+            if (!ownedBeforePurchase && FindAnyObjectByType<MiningAudioManager>() is { } audio)
+                audio.PlayMenuCue(MenuCue.Sale);
             CloseConfirmation();
             Focus(backButton);
         }
@@ -559,6 +623,25 @@ namespace MiningSimulator.Ores
             if (page == Page.SkinSelect) Focus(actionButton.interactable ? actionButton : backButton);
         }
 
+        private MenuPanelEntrance catalogEntrance, detailsEntrance;
+
+        private CanvasGroup returningPage;
+
+        private void BeginReturn(CanvasGroup group)
+        {
+            if (returningPage) return;
+            returningPage = group;
+            group.interactable = group.blocksRaycasts = false;
+            catalogEntrance.Reverse(.34f);
+            detailsEntrance.Reverse(.39f);
+        }
+
+        private void RevealPanels(Transform root, string catalog, string details)
+        {
+            catalogEntrance.Begin(root.Find(catalog), Vector2.left * 205f, .88f, .34f);
+            detailsEntrance.Begin(root.Find(details), Vector2.right * 205f, .88f, .39f);
+        }
+
         private void ShowPage(bool isSkins, bool instant = false)
         {
             CanvasGroup shown = isSkins ? selector : home;
@@ -567,6 +650,12 @@ namespace MiningSimulator.Ores
             hidden.gameObject.SetActive(false);
             shown.interactable = shown.blocksRaycasts = true;
             shown.alpha = instant ? 1f : 0f;
+            if (isSkins && !instant) RevealPanels(selector.transform, "Skin catalog", "Skin details");
+            else
+            {
+                catalogEntrance.Finish();
+                detailsEntrance.Finish();
+            }
         }
 
         private void FitAndFade()
@@ -575,7 +664,21 @@ namespace MiningSimulator.Ores
             float scale = Mathf.Min(bounds.width / 1920f, bounds.height / 1080f);
             frame.localScale = authoredFrameScale * Mathf.Max(.01f, scale);
             var shown = page == Page.SkinSelect ? selector : page == Page.Quests ? questPage : home;
-            shown.alpha = Mathf.MoveTowards(shown.alpha, 1f, Time.unscaledDeltaTime / .16f);
+            float dt = Time.unscaledDeltaTime;
+            catalogEntrance.Tick(dt);
+            detailsEntrance.Tick(dt);
+            if (!returningPage)
+            {
+                shown.alpha = Mathf.MoveTowards(shown.alpha, 1f, dt / .16f);
+                return;
+            }
+
+            float progress = Mathf.Max(catalogEntrance.Progress, detailsEntrance.Progress);
+            returningPage.alpha = Mathf.Min(returningPage.alpha, progress * 2.4f);
+            if (progress > 0f) return;
+            returningPage = null;
+            if (page == Page.SkinSelect) FinishSkins();
+            else FinishMenuPage(questButton);
         }
 
         private CanvasGroup Group(Transform parent, string name)

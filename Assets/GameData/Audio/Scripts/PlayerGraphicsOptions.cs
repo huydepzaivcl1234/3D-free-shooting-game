@@ -35,6 +35,7 @@ namespace MiningSimulator.Ores
         private PlayerGraphicsPreferences previousDisplay;
         private float displayDeadline;
         private bool initialized;
+        private static bool windowsDisplayInitialized;
 
         public void Initialize()
         {
@@ -73,7 +74,7 @@ namespace MiningSimulator.Ores
                 runtimePipeline.name = source.name + " (Player Graphics Runtime)";
                 QualitySettings.renderPipeline = runtimePipeline;
             }
-            foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var camera in FindObjectsByType<Camera>(FindObjectsInactive.Include))
                 if (camera.TryGetComponent(out UniversalAdditionalCameraData data) && data.renderType == CameraRenderType.Base)
                 {
                     cameras.Add((data, data.renderPostProcessing, data.antialiasing, data.antialiasingQuality));
@@ -84,8 +85,8 @@ namespace MiningSimulator.Ores
                     }
                 }
             if (aoStates.Count > 0) Defaults.ambientOcclusion = aoStates[0].active;
-            dayNight = FindFirstObjectByType<DayNightSystem>(FindObjectsInactive.Include);
-            volume = dayNight != null ? dayNight.CinematicVolume : FindFirstObjectByType<Volume>();
+            dayNight = FindAnyObjectByType<DayNightSystem>(FindObjectsInactive.Include);
+            volume = dayNight != null ? dayNight.CinematicVolume : FindAnyObjectByType<Volume>();
             if (volume != null && volume.sharedProfile != null)
             {
                 borrowedProfile = volume.sharedProfile;
@@ -100,12 +101,24 @@ namespace MiningSimulator.Ores
                 if (optionsProfile.TryGet(out DepthOfField d)) Defaults.depthOfField = d.active && d.mode.value != DepthOfFieldMode.Off;
             }
             Values = PlayerGraphicsPreferences.Read(PlayerPrefs.GetString(PlayerGraphicsPreferences.SaveKey, ""), Defaults);
-            foreach(var terrain in FindObjectsByType<Terrain>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+            foreach(var terrain in FindObjectsByType<Terrain>(FindObjectsInactive.Include))
                 terrains.Add((terrain,terrain.treeDistance,terrain.detailObjectDistance));
             Apply();
             dayNight?.SetGraphicsOptions(this);
-            // Only a real player build changes the OS display; opening Play Mode doesn't resize the Editor.
-            if (!Application.isEditor && PlayerGraphicsPreferences.MatchResolution(Resolutions, Values.width, Values.height,
+            // Scene transitions create a new settings panel, but share the current player window.
+            if (Application.platform == RuntimePlatform.WindowsPlayer)
+            {
+                var desktop = Screen.currentResolution;
+                bool firstDisplay = !windowsDisplayInitialized;
+                windowsDisplayInitialized = true;
+                Values.fullscreen = firstDisplay || Screen.fullScreen;
+                Values.width = firstDisplay ? desktop.width : Screen.width;
+                Values.height = firstDisplay ? desktop.height : Screen.height;
+                Values.refreshNumerator = desktop.refreshRateRatio.numerator;
+                Values.refreshDenominator = desktop.refreshRateRatio.denominator;
+                if (firstDisplay) ApplyDisplay(Values);
+            }
+            else if (!Application.isEditor && PlayerGraphicsPreferences.MatchResolution(Resolutions, Values.width, Values.height,
                 Values.refreshNumerator, Values.refreshDenominator) >= 0) ApplyDisplay(Values);
         }
 

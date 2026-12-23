@@ -57,8 +57,10 @@ namespace MiningSimulator.Ores
         [SerializeField] private string healthValueSuffix = "";
         private int displayedLevel = -1;
         private Camera healthCamera;
+        private PeriodicBarDamage pendingBar;
         private float enemyBarGhost;
         private float enemyBarHitTime;
+        private float enemyBarUntil;
         private Collider enemyBarCollider;
         private float health;
         private bool damageEnabled = true;
@@ -72,21 +74,21 @@ namespace MiningSimulator.Ores
         private readonly DamageOverTime burn = new DamageOverTime();
         private System.Action<float> burnDamage;
         private GameObject burnSource;
-        private GameObject burnEffect;
-        private GameData.Player.Script.SurvivorAbilityData.LoopVisual burnVisual;
         public GameObject LastDamageSource { get; private set; }
         // Presentation context of this event, restored across nested on-hit damage.
         public bool IsPeriodicDamage { get; private set; }
         public bool IsBurnDamage { get; private set; }
         public bool IsAbilityProcDamage { get; private set; }
         public bool IsGunShot { get; private set; }
-        public float Health => Application.isPlaying ? health : MaxHealth;
+        // Prefabs preview their authored HP; initialized actors expose actual HP in either mode.
+        public float Health => Application.isPlaying || initializedMaxHealth > 0f ? health : MaxHealth;
         public Transform HealthBar => healthBar;
         internal GameData.Player.Script.SurvivorEnemyStatus EnemyStatus { get; set; }
         private MushroomMonster combatOwner;
         private GodBossController godOwner;
+        private FoeBossController foeOwner;
         private HordeEnemyBridge hordeOwner;
-        public bool IsMonster => combatOwner != null || godOwner != null || hordeOwner != null;
+        public bool IsMonster => combatOwner != null || godOwner != null || foeOwner != null || hordeOwner != null;
         public bool IsSupportAlly => combatOwner != null ? combatOwner.IsSupportAlly : hordeOwner != null && hordeOwner.IsSupportAlly;
         private MonsterCombatSettings MonsterCombat => combatOwner != null ? combatOwner.CombatData : hordeOwner != null ? hordeOwner.CombatData : null;
         private PlayerStats playerStats;
@@ -107,7 +109,16 @@ namespace MiningSimulator.Ores
             resistanceScale = Mathf.Max(.01f, CombatDamage.NonNegative(scale));
         }
         private float spawnedMaxHealth;
-        public float MaxHealth => Mathf.Max(1f, PlayerStats != null && (Stats != null || PlayerStats.CoreData != null) ? PlayerStats.MaxHealth : spawnedMaxHealth > 0 ? spawnedMaxHealth : MonsterCombat != null ? MonsterCombat.maxHealth : maxHealth);
+        public float MaxHealth => IsMonster && !IsSupportAlly ? BaseSpawnHealth * CoopRoom.HostileHealthScale : BaseSpawnHealth;
+        internal float BaseSpawnHealth
+        {
+            get
+            {
+                var stats = PlayerStats;
+                return Mathf.Max(1f, stats && (stats.Data || stats.CoreData) ? stats.MaxHealth :
+                    spawnedMaxHealth > 0 ? spawnedMaxHealth : MonsterCombat != null ? MonsterCombat.maxHealth : maxHealth);
+            }
+        }
         public void ConfigureSpawnHealth(float value)
         {
             spawnedMaxHealth = Mathf.Max(1, value);
@@ -121,7 +132,9 @@ namespace MiningSimulator.Ores
         public void RestoreSavedHealth(float value)
         {
             if (float.IsNaN(value) || float.IsInfinity(value)) return;
+            // A standalone restore also establishes a real HP value for tooling.
             health = Mathf.Clamp(value, 0f, MaxHealth);
+            if (initializedMaxHealth <= 0f) initializedMaxHealth = MaxHealth;
             regenTimer = 0f;
             ClearBurn();
             Refresh(true);
@@ -146,11 +159,19 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             
             (HasPlayerStats ? PlayerStats.CardRegenIntervalMultiplier : 1f) *
             (HasPlayerStats && EquipmentBonuses != null ? EquipmentBonuses.RegenIntervalMultiplier : 1f));
-        public float HealingMultiplier => 1f + (Mathf.Max(0f,
-            HasPlayerStats ? (EquipmentBonuses != null ? EquipmentBonuses.healingBonusPercent : 0f) : healingBonusPercent) +
-            
-            (HasPlayerStats ? PlayerStats.CardHealingPercent + PlayerStats.AppetiteHealingBonus : 0f) +
-            (PlayerStats?.Support?.Level(SupportUpgradeId.Healing) ?? 0)) * 0.01f;
+        public float HealingMultiplier
+        {
+            get
+            {
+                var stats = PlayerStats;
+                bool hasStats = stats && (stats.CoreData || stats.Data);
+                var equipment = hasStats ? EquipmentBonuses : null;
+                float bonus = hasStats ? (equipment != null ? equipment.healingBonusPercent : 0f) : healingBonusPercent;
+                return 1f + (Mathf.Max(0f, bonus) +
+                    (hasStats ? stats.CardHealingPercent + stats.AppetiteHealingBonus : 0f) +
+                    (stats?.Support?.Level(SupportUpgradeId.Healing) ?? 0)) * .01f;
+            }
+        }
         public float EffectiveRegenAmount => RegenAmount * HealingMultiplier;
         private float initializedMaxHealth;
         internal void ResetForEnemyPool()
@@ -162,18 +183,18 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             healingBonusPercent = spawnedMaxHealth = initializedMaxHealth = regenTimer = 0f;
             IsPeriodicDamage = IsBurnDamage = IsAbilityProcDamage = IsGunShot = false;
             displayedLevel = -1;
-            enemyBarGhost = enemyBarHitTime = 0f;
+            pendingBar = default;
+            enemyBarGhost = enemyBarHitTime = enemyBarUntil = 0f;
             ClearBurn();
             health = MaxHealth;
         }
 
         public void Respawn()
         {
-            contactInvulnerableUntil = fallRecoveryGraceUntil = 0;
+            contactInvulnerableUntil = fallRecoveryGraceUntil = CoopRoom.Playing && PlayerStats ? Time.timeAsDouble + 2d : 0d;
             RestoreContactTint();
-            if(TryGetComponent<AlunePlayerEffect>(out var alune))alune.Clear();
             LastDamageSource = null;
-            health = MaxHealth;
+            health = initializedMaxHealth = MaxHealth;
             regenTimer = 0f;
             ClearBurn();
             if(Abilities)Abilities.ResetLife();
@@ -193,31 +214,30 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
 
         public float DealDamage(float amount, CombatDamageType type, GameObject source)
             => DealDamageWithTrueBonus(amount, type, source, 0f);
-        public float DealPeriodicDamage(float amount, CombatDamageType type, GameObject source, bool weaponHit = false, bool abilityProc = false)
+        public float DealPeriodicDamage(float amount, CombatDamageType type, GameObject source, bool weaponHit = false, bool abilityProc = false, bool deferBarDamage = true)
         {
             int tier = CombatCritical.RollAbility(source);
-            return DealDamageWithTrueBonus(CombatCritical.Scale(amount, CombatCritical.AbilityMultiplier(source), tier), type, source, 0f, false, true, abilityProc: abilityProc, critTier: tier, weaponHit: weaponHit);
+            return DealDamageWithTrueBonus(CombatCritical.Scale(amount, CombatCritical.AbilityMultiplier(source), tier), type, source, 0f, false, true, abilityProc: abilityProc, critTier: tier, weaponHit: weaponHit, deferBarDamage: deferBarDamage);
         }
 
         // One damage event for a normal strike plus its unmitigated on-hit bonus.
-        public float DealDamageWithTrueBonus(float amount, CombatDamageType type, GameObject source, float trueBonus, bool basicAttack=false, bool periodic=false,bool abilityProc=false, int critTier=0, bool contact=false, bool weaponHit=false)
+        public float DealDamageWithTrueBonus(float amount, CombatDamageType type, GameObject source, float trueBonus, bool basicAttack=false, bool periodic=false,bool abilityProc=false, int critTier=0, bool contact=false, bool weaponHit=false, bool deferBarDamage=false)
         {
             if(source&&source.TryGetComponent<GameData.Player.Script.SurvivorEnemyStatus>(out var status))amount=Mathf.Max(0,amount-status.DamageReduction);
             if(EnemyStatus)amount*=EnemyStatus.DamageTakenMultiplier;
             var attackerStats = IsMonster && !IsSupportAlly ? CombatDamage.AttackerStats(source) : null;
             float outgoing = CombatDamage.OutgoingMultiplier(attackerStats,
-                godOwner || combatOwner && (combatOwner.IsBoss || combatOwner.DirectorVariant != StageEnemyVariant.Normal));
+                godOwner || foeOwner || combatOwner && (combatOwner.IsBoss || combatOwner.DirectorVariant != StageEnemyVariant.Normal));
             amount *= outgoing;
             trueBonus *= outgoing;
             amount = CombatDamage.Resolve(amount, type, Armor, MagicResistance, ResistanceScale);
-            amount += CombatDamage.NonNegative(trueBonus);
+            float supplementalTrue = CombatDamage.NonNegative(trueBonus);
+            amount += supplementalTrue;
             if (PlayerStats != null) amount *= (1f - PlayerStats.ConsumableDamageReduction) * PlayerStats.SkullDamageTakenMultiplier;
             if (Time.timeAsDouble < fallRecoveryGraceUntil || !damageEnabled || amount <= 0f || health <= 0f || survival&&survival.ReprieveActive) return 0f;
             float evasion = !IsMonster && !periodic && PlayerStats ? PlayerStats.EvasionChance : 0f;
             if (evasion > 0f && (evasion >= 1f || Random.value < evasion))
             {
-                var feedback = FloatingDamagePoolManager.Instance;
-                if (feedback) feedback.SpawnDodge(transform.position + Vector3.up * 1.15f);
                 return 0f;
             }
             if (contact) amount = Mathf.Max(1f, amount);
@@ -233,10 +253,8 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             health = Mathf.Max(0f, health - amount);
             if(health<=0&&survival&&survival.TryPreventDeath())health=Mathf.Min(1,MaxHealth);
             float dealt=previous-health;
+            if (attackerStats) attackerStats.RecordHostileDamage(dealt);
             CombatDamage.ApplyBlessingLeech(attackerStats, dealt);
-            var popup = FloatingDamagePoolManager.Instance;
-            if (IsMonster && popup && popup.CanPresent)
-                popup.SpawnDamage(transform.position + Vector3.up * 1.15f, dealt, type, critTier);
             if (dealt > 0f && health > 0f && support) support.RecordDamageTaken(dealt);
             // A damage listener may apply a separate lethal proc. Only the hit that
             // actually crossed zero owns death notification (avoid nested double Died).
@@ -247,7 +265,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 if (!killedByThisHit && CombatDamage.TryGetIgnite(attackerStats, MaxHealth, out var ignite, out float burnDamage))
                     ApplyBurn(burnDamage, ignite.tickInterval, ignite.duration, source);
             }
-            Refresh(false, previous);
+            Refresh(false, previous, periodicAmount: periodic && deferBarDamage ? dealt : 0f);
             bool previousProc=IsAbilityProcDamage;IsAbilityProcDamage=abilityProc;
             bool previousPeriodic = IsPeriodicDamage;
             bool previousGunShot = IsGunShot;
@@ -269,7 +287,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             {
                 float poison = CombatDamage.ToxicGasDamage(attackerStats, MaxHealth);
                 if (poison > 0f)
-                    DealDamageWithTrueBonus(poison, CombatDamageType.True, source, 0f, periodic: true, abilityProc: true);
+                    DealDamageWithTrueBonus(poison, CombatDamageType.True, source, 0f, periodic: true, abilityProc: true, deferBarDamage: true);
             }
             return dealt;
         }
@@ -287,25 +305,22 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             if (!burn.IsActive || damagePerTick / Mathf.Max(.1f, tickSeconds) >= burn.DamagePerSecond)
                 burnSource = source;
             burn.Apply(damagePerTick, tickSeconds, duration);
-            if(source&&source.TryGetComponent<GameData.Player.Script.SurvivorAutoCombat>(out var combat)){
-                if(ignited)combat.PlayIgnite(transform.position);
-                var stats=source.GetComponent<PlayerStats>();burnVisual=stats?stats.AbilityData.common.ignite.visual:GameData.Player.Script.SurvivorAbilityData.Fallback.common.ignite.visual;
-                GameData.Player.Script.SurvivorLoopVfx.Set(ref burnEffect,burnVisual,transform,IsMonster&&burn.IsActive);
-            }
+            if (ignited && source && source.TryGetComponent<GameData.Player.Script.SurvivorAutoCombat>(out var combat))
+                combat.PlayIgnite(transform.position);
         }
 
         private void ClearBurn()
         {
             burn.Clear();
-            if(burnEffect)burnEffect.SetActive(false);
             burnSource = null;
         }
 
         public void Heal(float amount)
         {
             if (amount <= 0f || health <= 0f) return;
-            health = Mathf.Min(MaxHealth, health + amount * HealingMultiplier);
-            Refresh(false);
+            float maximum = MaxHealth;
+            health = Mathf.Min(maximum, health + amount * HealingMultiplier);
+            Refresh(false, knownMaximum: maximum);
         }
 
         internal void Regenerate(float amount)
@@ -338,7 +353,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             }
         }
 
-        private void OnDisable() { RestoreContactTint(); CombatEnabled = false; if(burnEffect)burnEffect.SetActive(false);activeMonsters.Remove(this);activeSupportAllies.Remove(this);activeLegacyMonsters.Remove(this);if (!pooledLocalization) MiningLocalization.LanguageChanged -= RefreshLabel; }
+        private void OnDisable() { RestoreContactTint(); CombatEnabled = false; activeMonsters.Remove(this);activeSupportAllies.Remove(this);activeLegacyMonsters.Remove(this);if (!pooledLocalization) MiningLocalization.LanguageChanged -= RefreshLabel; }
         private void OnDestroy()
         {
             if (pooledLocalization) MiningLocalization.LanguageChanged -= RefreshLabel;
@@ -356,7 +371,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         {
             if(visibility&&visibility.SimulationPaused)return;
             using var healthSample=HealthMarker.Auto();
-            if (burn.IsActive || (burnEffect && burnEffect.activeSelf)) TickBurn(deltaTime);
+            if (health > 0f && burn.IsActive) burn.Tick(deltaTime, burnDamage);
             if(survival&&survival.ReprieveActive)return;
             float maximum = MaxHealth;
             if (initializedMaxHealth != maximum)
@@ -380,17 +395,13 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             Regenerate(RegenAmount * ticks);
         }
 
-        private void TickBurn(float deltaTime)
-        {
-            if (health > 0f) burn.Tick(deltaTime, burnDamage);
-            GameData.Player.Script.SurvivorLoopVfx.Set(ref burnEffect,burnVisual,transform,IsMonster&&health>0&&burn.IsActive);
-        }
 
         private void Awake()
         {
             survival=GetComponent<GameData.Player.Script.GunSpecialUpgrades>();
             combatOwner = GetComponent<MushroomMonster>();
             godOwner = GetComponent<GodBossController>();
+            foeOwner = GetComponent<FoeBossController>();
             hordeOwner = GetComponent<HordeEnemyBridge>();
             if (IsMonster && !healthBar) enemyBarCollider = GetComponent<Collider>();
             if (IsMonster && !hordeOwner && Application.isPlaying)
@@ -403,7 +414,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             if (GetComponent<PlayerStats>() != null)
             {
                 InitializeContactFeedback();
-                equipmentItems = FindFirstObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
+                equipmentItems = FindAnyObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
             }
             health = MaxHealth;
             initializedMaxHealth = MaxHealth;
@@ -420,10 +431,11 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             anchor = default;
             ratio = 0f;
             transition = default;
+            if (!IsSupportAlly && Time.time >= enemyBarUntil) return false;
             if (!IsTargetable || !CombatEnabled || combatOwner && (!combatOwner.IsTargetVisible || combatOwner.IsDespawning)) return false;
             float maximum = MaxHealth;
             if (health >= maximum - .001f) return false;
-            ratio = health / maximum;
+            ratio = pendingBar.Display(health, maximum, Time.timeAsDouble) / maximum;
             anchor = healthBar ? healthBar.position : transform.position + Vector3.up *
                 (enemyBarCollider ? enemyBarCollider.bounds.max.y - transform.position.y + .16f : 1.35f);
             transition = new Vector2(enemyBarGhost, enemyBarHitTime);
@@ -442,14 +454,18 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 healthBar.rotation = Quaternion.LookRotation(toBar, healthCamera.transform.up);
         }
 
-        private void Refresh(bool skipAnimation, float previousHealth = -1f)
+        private void Refresh(bool skipAnimation, float previousHealth = -1f, float knownMaximum = 0f, float periodicAmount = 0f)
         {
             if (IsMonster)
             {
                 if (healthBar && healthBar.gameObject.activeSelf) healthBar.gameObject.SetActive(false);
                 float maximum = MaxHealth;
-                float previousRatio = previousHealth / maximum;
+                if (skipAnimation || health >= maximum) pendingBar = default;
+                float previousRatio = pendingBar.Display(previousHealth, maximum, Time.timeAsDouble) / maximum;
+                if (periodicAmount > 0 && !IsSupportAlly) pendingBar.Record(periodicAmount, Time.timeAsDouble);
                 float now = Time.time;
+                if (!skipAnimation && previousHealth > health) enemyBarUntil = now + HordeHealthBarRenderer.VisibleSeconds;
+                else if (health >= maximum) enemyBarUntil = 0;
                 enemyBarGhost = !skipAnimation && previousHealth > health
                     ? Mathf.Max(previousRatio, HordeHealthBarRenderer.GhostAt(enemyBarGhost, previousRatio, now - enemyBarHitTime))
                     : health / maximum;
@@ -457,11 +473,11 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 return;
             }
 
-            bool showBar = screenSpaceBar || health < MaxHealth - .001f;
+            bool showBar = screenSpaceBar || health < (knownMaximum > 0f ? knownMaximum : MaxHealth) - .001f;
             if (showBar && healthBar && !healthBar.gameObject.activeSelf) healthBar.gameObject.SetActive(true);
             if (hpFill)
             {
-                float ratio = Mathf.Clamp01(health / MaxHealth);
+                float ratio = Mathf.Clamp01(health / (knownMaximum > 0f ? knownMaximum : MaxHealth));
                 if (skipAnimation)
                 {
                     currentHpFill = ghostDamageFill = ratio;
@@ -488,19 +504,18 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             if (ghostFill) ghostFill.fillAmount = ghostDamageFill;
         }
 
-        private string numericHealthFormat;
         private void RefreshLabel()
         {
             if (!healthLabel || IsMonster) return;
             int level = PlayerStats ? PlayerStats.Level : 1;
             displayedLevel = level;
+            string hp = GameplayNumberFormatter.FormatHealthPair(health, MaxHealth);
             if (levelLabel)
             {
                 levelLabel.SetText("{0:0}", level);
-                numericHealthFormat ??= "{0:0} / {1:0}" + healthValueSuffix;
-                healthLabel.SetText(numericHealthFormat, Mathf.Ceil(health), Mathf.Ceil(MaxHealth));
+                healthLabel.SetText(hp + healthValueSuffix);
             }
-            else healthLabel.SetText("Lv. {0:0} | {1:0} / {2:0}", level, Mathf.Ceil(health), Mathf.Ceil(MaxHealth));
+            else healthLabel.SetText($"Lv. {level} | {hp}");
             if (nameLabel)
             {
                 string title = string.IsNullOrWhiteSpace(displayName) ? gameObject.name.Replace("(Clone)", "") : displayName;
@@ -514,7 +529,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             bool previous=IsBurnDamage;IsBurnDamage=true;
             try
             {
-                DealPeriodicDamage(amount, CombatDamageType.Magic, burnSource);
+                DealPeriodicDamage(amount, CombatDamageType.Magic, burnSource, deferBarDamage: false);
             }
             finally{IsBurnDamage=previous;}
         }

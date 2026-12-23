@@ -108,7 +108,7 @@ namespace MiningSimulator.Ores
         private void FindUiDataIfMissing()
         {
             if (uiData != null) return;
-            UiPanelCoordinator coordinator = FindFirstObjectByType<UiPanelCoordinator>(
+            UiPanelCoordinator coordinator = FindAnyObjectByType<UiPanelCoordinator>(
                 FindObjectsInactive.Include);
             uiData = coordinator != null ? coordinator.UiData : null;
         }
@@ -242,7 +242,7 @@ namespace MiningSimulator.Ores
             name.enableAutoSizing = true;
             name.fontSizeMin = uiData != null ? uiData.EffectToastPercentFontSize : 18f;
             name.fontSizeMax = name.fontSizeMin;
-            name.overflowMode = TextOverflowModes.Ellipsis;
+            name.overflowMode = name.font != null && name.font.HasCharacter('\u2026') ? TextOverflowModes.Ellipsis : TextOverflowModes.Truncate;
 
             TextMeshProUGUI timer = CreateText(slotObject.transform, "Time", 12f,
                 TextAlignmentOptions.Left);

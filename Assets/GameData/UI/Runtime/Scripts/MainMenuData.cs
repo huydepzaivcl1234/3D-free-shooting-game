@@ -15,8 +15,8 @@ namespace MiningSimulator.Ores
         [Header("Text")]
         [SerializeField] private string englishTitle = "MINING SIMULATOR";
         [SerializeField] private string vietnameseTitle = "MÔ PHỎNG ĐÀO MỎ";
-        [SerializeField] private string englishSubtitle = "Mine ores • Hire miners • Upgrade";
-        [SerializeField] private string vietnameseSubtitle = "Đào quặng • Thuê thợ mỏ • Nâng cấp";
+        [SerializeField] private string englishSubtitle = "Survive the horde";
+        [SerializeField] private string vietnameseSubtitle = "Sống sót giữa bầy quái";
         [SerializeField] private string englishGemAmountFormat = "GEMS: {0}";
         [SerializeField] private string vietnameseGemAmountFormat = "NGỌC: {0}";
         [SerializeField] private string englishPlayLabel = "PLAY";

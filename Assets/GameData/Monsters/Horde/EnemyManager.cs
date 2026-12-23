@@ -567,12 +567,16 @@ namespace MiningSimulator.Ores
             }
         }
 
+        private Camera renderCamera;
+
         private void LateUpdate()
         {
             using var sample = RenderMarker.Auto();
             VisibleCount = 0;
             if (activeCount == 0) return;
-            Camera view = Camera.main;
+            if (!renderCamera || !renderCamera.isActiveAndEnabled || !renderCamera.CompareTag("MainCamera"))
+                renderCamera = Camera.main;
+            Camera view = renderCamera;
             bool perspective = view && !view.orthographic;
             Vector3 eye = view ? view.transform.position : Vector3.zero;
             Vector3 forward = view ? view.transform.forward : Vector3.forward;

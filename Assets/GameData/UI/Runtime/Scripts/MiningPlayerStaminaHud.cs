@@ -20,8 +20,8 @@ namespace MiningSimulator.Ores
         {
             normalColor = label != null ? label.color : Color.white;
             if (player != null) stats = player.GetComponent<PlayerStats>();
-            coordinator = FindFirstObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
-            mainMenu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
+            coordinator = FindAnyObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
+            mainMenu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
             graphics = GetComponentsInChildren<Graphic>(true);
             authoredEnabled = new bool[graphics.Length];
             for (int i = 0; i < graphics.Length; i++) authoredEnabled[i] = graphics[i].enabled;

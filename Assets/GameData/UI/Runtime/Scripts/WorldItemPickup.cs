@@ -19,7 +19,29 @@ namespace MiningSimulator.Ores
 
         public MiningItemData Item => item;
 
-        public void Initialize(MiningItemSystem targetSystem, MiningItemData targetItem,
+        private SceneLootPool.Bucket lease;
+        private SphereCollider itemCollider;
+
+        internal static WorldItemPickup Spawn(MiningItemSystem owner, MiningItemData item,
+            MiningItemDatabase data, Vector3 position, Quaternion rotation, Transform parent = null)
+        {
+            var pickup = SceneLootPool.Rent<WorldItemPickup>(owner.gameObject.scene, item, 12, out var bucket);
+            pickup.lease = bucket;
+            if (parent) pickup.transform.SetParent(parent, true);
+            pickup.transform.SetPositionAndRotation(position, rotation);
+            pickup.Initialize(owner, item, data);
+            return pickup;
+        }
+
+        internal void Recycle()
+        {
+            if (lease == null && !gameObject.activeSelf) return;
+            collected = true;
+            SceneLootPool.Return(this, ref lease);
+            itemSystem = null; settings = null; item = null;
+        }
+
+        private void Initialize(MiningItemSystem targetSystem, MiningItemData targetItem,
             MiningItemDatabase targetSettings)
         {
             itemSystem = targetSystem;
@@ -30,11 +52,21 @@ namespace MiningSimulator.Ores
             remainingBounces = settings.BounceCount;
             hasLanded = false;
 
-            CreateVisual();
-            WorldActorVisibility.Attach(gameObject);
-            SphereCollider itemCollider = gameObject.AddComponent<SphereCollider>();
+            collected = false;
+            if (!body)
+            {
+                name = "Dropped " + item.DisplayName;
+                CreateVisual();
+                WorldActorVisibility.Attach(gameObject);
+                itemCollider = gameObject.AddComponent<SphereCollider>();
+                body = gameObject.AddComponent<Rigidbody>();
+            }
             itemCollider.radius = settings.ColliderRadius;
-            body = gameObject.AddComponent<Rigidbody>();
+            body.isKinematic = false;
+            body.detectCollisions = true;
+            gameObject.SetActive(true);
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+            body.WakeUp();
             body.mass = settings.Mass;
             body.linearDamping = settings.LinearDamping;
             body.angularDamping = settings.AngularDamping;
@@ -69,7 +101,7 @@ namespace MiningSimulator.Ores
             }
             if (Time.time - spawnedAt >= settings.MaximumWorldLifetime)
             {
-                Destroy(gameObject);
+                Recycle();
                 return;
             }
             if (Time.time >= nextPickupAttempt)
@@ -115,9 +147,7 @@ namespace MiningSimulator.Ores
             {
                 return;
             }
-            collected = true;
-            gameObject.SetActive(false);
-            Destroy(gameObject);
+            Recycle();
         }
 
         private void CreateVisual()
@@ -139,7 +169,10 @@ namespace MiningSimulator.Ores
                 Renderer renderer = visual.GetComponent<Renderer>();
                 if (renderer != null)
                 {
-                    renderer.material.color = item.FallbackColor;
+                    var colors = new MaterialPropertyBlock();
+                    colors.SetColor("_BaseColor", item.FallbackColor);
+                    colors.SetColor("_Color", item.FallbackColor);
+                    renderer.SetPropertyBlock(colors);
                 }
                 if (primitive == PrimitiveType.Capsule)
                 {

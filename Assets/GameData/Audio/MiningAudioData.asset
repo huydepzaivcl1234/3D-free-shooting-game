@@ -12,30 +12,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a92bc5e212884308943410de13a33ff6, type: 3}
   m_Name: MiningAudioData
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.MiningAudioData
-  backgroundMusic: {fileID: 8300000, guid: a5765c495d26a4946a75420abee73df9, type: 3}
-  shopMusic: {fileID: 8300000, guid: 770394f4d2e3e1c448a752011bb28fe9, type: 3}
+  menuMusic: {fileID: 8300000, guid: 68c4e6a306ae1a7459dcdbc6bf8630ae, type: 3}
+  backgroundMusic: {fileID: 8300000, guid: 12c1c7024d40cf94996469b4c7b94beb, type: 3}
+  finalSwarmMusic: {fileID: 8300000, guid: 88324ae033f921f46b8b9b68a4f06c67, type: 3}
   playMusicOnStart: 1
   loopMusic: 1
-  musicVolume: 0.05
+  musicVolume: 0.32
   musicMixerGroup: {fileID: 0}
-  upgradeMusic: {fileID: 8300000, guid: e60ff9ff8b99f7d45b9f1167d41a378d, type: 3}
-  upgradeMusicVolume: 0.35
-  upgradeMusicFadeSeconds: 0.8
-  cardHoverSfx: {fileID: 8300000, guid: e7753277aec18f64185fb6b8d33b8b96, type: 3}
+  cardHoverSfx: {fileID: 8300000, guid: 5109cdd4d14c3fa4bbcd28c10a8996f3, type: 3}
   cardHoverVolume: 0.5
-  cardPickSfx: {fileID: 8300000, guid: 69522687d8a3de74e97ce5e4ced4983f, type: 3}
+  cardPickSfx: {fileID: 8300000, guid: 3cb19970100cedc41b914a221c76eab4, type: 3}
   cardPickVolume: 0.75
-  morningAmbience: {fileID: 8300000, guid: 8f4807570f294534ae0d678339307aa1, type: 3}
-  additionalMorningAmbiences:
-  - {fileID: 8300000, guid: 9a1d8a42638ce4a40bd954823f777eee, type: 3}
-  morningAmbiencePauseRange: {x: 2, y: 5}
-  nightAmbience: {fileID: 8300000, guid: c4d34d8d0d95414e8b5e6a853d0dca6d, type: 3}
-  additionalNightAmbiences:
-  - {fileID: 8300000, guid: eace74d809a0af24eae240309a6f1d13, type: 3}
-  nightAmbiencePauseRange: {x: 2, y: 5}
   sunriseRoosterSfx: {fileID: 0}
-  ambienceVolume: 0.45
-  ambienceFadeDuration: 2.5
   oreHitSfx: {fileID: 8300000, guid: 37b621765db9a9a41b987b6dbcaeeb8e, type: 3}
   oreBreakSfx: {fileID: 8300000, guid: 7e9ae525bc06a984cab34bcad20ca10a, type: 3}
   upgradePurchasedSfx: {fileID: 8300000, guid: c062f16ffb3abca46b7717172158c05e, type: 3}
@@ -45,13 +33,16 @@ MonoBehaviour:
   playerDeathVolume: 1
   monsterDropSfx: {fileID: 8300000, guid: d3d65f11176076946863f253030c757f, type: 3}
   monsterLootSfx: {fileID: 8300000, guid: c69a862dde12f444da21e16558b7dd07, type: 3}
+  kiteGreetingSfx: {fileID: 8300000, guid: 316e59ae467b48b8a907738249c9e8f1, type: 3}
+  kiteLiftSfx: {fileID: 8300000, guid: df370d11262446dfacd014685f220ff0, type: 3}
+  kiteLandingSfx: {fileID: 8300000, guid: e91d0ad7aae2440cb9527b7cee84f6c5, type: 3}
   buttonClickSfx: {fileID: 8300000, guid: c827175ac1520f24193f96c9f3a3f753, type: 3}
-  mainMenuHoverSfx: {fileID: 8300000, guid: 24e39fab9361d044eb688774bffe6a67, type: 3}
-  mainMenuClickSfx: {fileID: 8300000, guid: b863dcc8dd91c224ab62f191396ef8e9, type: 3}
   panelOpenSfx: {fileID: 0}
   panelCloseSfx: {fileID: 0}
   wheelSpinSfx: {fileID: 8300000, guid: bc9b89f6417d1b645a585b7e48a470aa, type: 3}
   wheelRewardSfx: {fileID: 8300000, guid: 87edb7399c8fc8c47b310b9b9b877617, type: 3}
+  mainMenuHoverSfx: {fileID: 8300000, guid: 24e39fab9361d044eb688774bffe6a67, type: 3}
+  mainMenuClickSfx: {fileID: 8300000, guid: b863dcc8dd91c224ab62f191396ef8e9, type: 3}
   worldSfxMinimumDistance: 2
   worldSfxMaximumDistance: 30
   worldSfxVoiceCount: 16

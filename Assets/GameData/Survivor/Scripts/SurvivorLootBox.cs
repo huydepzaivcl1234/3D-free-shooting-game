@@ -18,6 +18,8 @@ namespace GameData.Player.Script
             gameObject.SetActive(false);
         }
 
-        internal bool ReadyToOpen => isActiveAndEnabled && !ChestOpened && Time.time >= readyAt;
+        internal Shipment Shipping;
+        internal bool Prepaid => Shipping == Shipment.Delivered;
+        internal bool ReadyToOpen => Shipping != Shipment.Reserved && isActiveAndEnabled && !ChestOpened && Time.time >= readyAt;
     }
 }

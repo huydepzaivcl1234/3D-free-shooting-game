@@ -125,7 +125,7 @@ namespace CW.Common
 			where T : Object
 		{
 #if CW_HAS_NEW_FIND
-			return Object.FindObjectsByType<T>(FindObjectsSortMode.None);
+			return Object.FindObjectsByType<T>();
 #else
 			return Object.FindObjectsOfType<T>();
 #endif

@@ -114,7 +114,7 @@ namespace GameData.Player.Script
             ? MiningLocalization.TextKey("ABILITY_MONEY_MONEY_TITLE", "Money,Money") : id==SurvivorUpgradeId.EndlessStamina
             ? MiningLocalization.TextKey("ABILITY_STAMINA_TITLE", "Endless Stamina") : id==SurvivorUpgradeId.Appetite
             ? MiningLocalization.TextKey("ABILITY_APPETITE_TITLE", "Appetite") : id==SurvivorUpgradeId.OrbitalRobot
-            ? MiningLocalization.TextKey("ORBITAL_ROBOT_TITLE", "Orbital Robot Summon") : id==SurvivorUpgradeId.LegendaryBomb&&abilityData&&abilityData.legendary.giantBomb.title=="Giant Bomb"?MiningLocalization.TextKey("SURVIVOR_GIANT_BOMB", "Giant Bomb"):abilityData&&abilityData.Find(id)!=null?abilityData.Find(id).title:Find(id)?.title??"";
+            ? MiningLocalization.TextKey("ORBITAL_ROBOT_TITLE", "Orbital Robot Summon") : id==SurvivorUpgradeId.LegendaryBomb&&abilityData&&abilityData.legendary.giantBomb.title=="Giant Bomb"?MiningLocalization.TextKey("SURVIVOR_GIANT_BOMB", "Giant Bomb"):abilityData&&abilityData.Find(id)!=null?abilityData.LocalizedTitle(id):Find(id)?.title??"";
         public string Description(SurvivorUpgradeId id)=>id==SurvivorUpgradeId.OrbitalRobot
             ? MiningLocalization.TextKey("ORBITAL_ROBOT_DESC", "Weapon hits charge a robot drop. The landing stuns enemies. Every fifth shot sets up a burst.") : abilityData&&abilityData.Find(id)!=null?abilityData.Description(id):Find(id)?.description??"";
         public const int LevelCap=99;
@@ -192,9 +192,10 @@ namespace GameData.Player.Script
         private void CollectEligible(PlayerStats player, IReadOnlyList<SurvivorUpgradeId> banned)
         {
             available.Clear();
-            if (abilityCards == null) return;
+            if (abilityCards?.rarityChances == null) return;
             for (int rarity = 4; rarity >= 0; rarity--)
             {
+                if (abilityCards.rarityChances.Chance((MiningItemRarity)rarity) <= 0f) continue;
                 var entries = abilityCards.Entries(rarity);
                 if (entries == null) continue;
                 Array.Clear(seen, 0, seen.Length);
@@ -211,9 +212,10 @@ namespace GameData.Player.Script
         }
         public bool HasEligible(PlayerStats player, bool abilities)
         {
-            if (!abilities || abilityCards == null) return false;
+            if (!abilities || abilityCards?.rarityChances == null) return false;
             for (int rarity = 4; rarity >= 0; rarity--)
             {
+                if (abilityCards.rarityChances.Chance((MiningItemRarity)rarity) <= 0f) continue;
                 var entries = abilityCards.Entries(rarity);
                 if (entries == null) continue;
                 foreach (var card in entries)
@@ -224,39 +226,37 @@ namespace GameData.Player.Script
             }
             return false;
         }
-        public List<Offer> Roll(PlayerStats player, int count = 3, float rarityMultiplier = 1f, IReadOnlyList<Offer> previous = null)
+        public List<Offer> Roll(PlayerStats player, int count = 3, float rarityMultiplier = 1f)
         {
             var output = new List<Offer>(Mathf.Max(0, count));
-            RollInto(player, output, count, rarityMultiplier, previous);
+            RollInto(player, output, count, rarityMultiplier);
             return output;
         }
 
         internal void RollInto(PlayerStats player, List<Offer> output, int count, float rarityMultiplier,
-            IReadOnlyList<Offer> previous = null, bool boostUncommon = true, IReadOnlyList<SurvivorUpgradeId> banned = null)
+            IReadOnlyList<SurvivorUpgradeId> banned = null)
         {
             output.Clear();
             CollectEligible(player, banned);
-            if (abilityCards == null) return;
-            if (previous != null)
-            {
-                Array.Clear(seen, 0, seen.Length);
-                int fresh = 0;
-                foreach (var candidate in available)
-                {
-                    int id = (int)candidate.card.id;
-                    if (seen[id] || IsPrevious(candidate.card.id, previous)) continue;
-                    seen[id] = true;
-                    fresh++;
-                }
-                if (fresh >= count)
-                    for (int i = available.Count - 1; i >= 0; i--)
-                        if (IsPrevious(available[i].card.id, previous)) available.RemoveAt(i);
-            }
+            DrawAvailableOffers(player, output, count, rarityMultiplier);
+        }
 
+        internal void FillMissingOffers(PlayerStats player, List<Offer> output, int count, float rarityMultiplier,
+            IReadOnlyList<SurvivorUpgradeId> banned)
+        {
+            if (output.Count >= count) return;
+            CollectEligible(player, banned);
+            for (int i = available.Count - 1; i >= 0; i--)
+                if (ContainsOffer(available[i].card.id, output)) available.RemoveAt(i);
+            DrawAvailableOffers(player, output, count, rarityMultiplier);
+        }
+
+        private void DrawAvailableOffers(PlayerStats player, List<Offer> output, int count, float rarityMultiplier)
+        {
             if (!(rarityMultiplier > 1f) || !float.IsFinite(rarityMultiplier)) rarityMultiplier = 1f;
             rarityMultiplier += player ? Mathf.Max(0f, player.LuckBonus) : 0f;
-            while (output.Count < count && SequentialRarity.TryRoll(available, abilityCards.rarityChances, Tier, Weight,
-                out int index, rarityMultiplier: rarityMultiplier, boostUncommon: boostUncommon))
+            while (output.Count < count && SequentialRarity.TryRoll(available, abilityCards?.rarityChances, Tier, Weight,
+                out int index, rarityMultiplier: rarityMultiplier, boostUncommon: true, fallbackToLowestAvailable: true))
             {
                 var pick = available[index];
                 output.Add(new Offer { id = pick.card.id, rarity = pick.rarity, amount = 1f });
@@ -271,10 +271,10 @@ namespace GameData.Player.Script
             return false;
         }
 
-        private static bool IsPrevious(SurvivorUpgradeId id, IReadOnlyList<Offer> previous)
+        private static bool ContainsOffer(SurvivorUpgradeId id, List<Offer> offers)
         {
-            for (int i = 0; i < previous.Count; i++)
-                if (previous[i].id == id) return true;
+            for (int i = 0; i < offers.Count; i++)
+                if (offers[i].id == id) return true;
             return false;
         }
 

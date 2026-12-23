@@ -13,8 +13,6 @@ namespace MiningSimulator.Ores
         private PlayerGraphicsOptions options;
         private RectTransform page, content;
         private TMP_FontAsset font;
-        private UIStyle survivorTheme;
-        private Sprite buttonSprite;
         private UnityEngine.UI.Slider sliderTemplate;
         private readonly List<Action> refreshers = new();
         private readonly List<Action> localizers = new();
@@ -31,15 +29,12 @@ namespace MiningSimulator.Ores
             var template = settings.GetComponentInChildren<TextMeshProUGUI>(true);
             font = template != null ? template.font : TMP_Settings.defaultFontAsset;
             sliderTemplate = settings.transform.Find("Master Slider")?.GetComponent<UnityEngine.UI.Slider>();
-            buttonSprite = settings.GetComponent<UnityEngine.UI.Image>()?.sprite;
-            page = Rect("Graphics Page", settings.transform, new Vector2(752, 536));
-            var background = page.gameObject.AddComponent<UnityEngine.UI.Image>();
-            background.color = new Color32(255, 245, 219, 255);
-            background.sprite = buttonSprite; background.type = UnityEngine.UI.Image.Type.Sliced;
-            Text(page, "GRAPHICS", "ĐỒ HỌA", new Vector2(-190, 232), new Vector2(340, 40), 27);
-            Button(page, "X", "X", new Vector2(335, 232), new Vector2(42, 40), Close);
-            var viewport = Rect("Viewport", page, new Vector2(712, 398));
-            viewport.anchoredPosition = new Vector2(0, 9);
+            page = Rect("Graphics Page", settings.transform, new Vector2(792, 660));
+            page.gameObject.AddComponent<UnityEngine.UI.Image>();
+            Text(page, "GRAPHICS", "ĐỒ HỌA", new Vector2(0, 285), new Vector2(240, 40), 30).alignment = TextAlignmentOptions.Center;
+            Button(page, "X", "X", new Vector2(347, 285), new Vector2(42, 40), Close);
+            var viewport = Rect("Viewport", page, new Vector2(712, 458));
+            viewport.anchoredPosition = new Vector2(0, 14);
             viewport.gameObject.AddComponent<UnityEngine.UI.Image>().color = new Color(1,1,1,.02f);
             viewport.gameObject.AddComponent<UnityEngine.UI.Mask>().showMaskGraphic = false;
             content = Rect("Content", viewport, new Vector2(712, 0));
@@ -53,52 +48,37 @@ namespace MiningSimulator.Ores
             var scroll = viewport.gameObject.AddComponent<UnityEngine.UI.ScrollRect>();
             scroll.viewport = viewport; scroll.content = content; scroll.horizontal = false;
             scroll.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 32;
-            hint = Text(page, "", "", new Vector2(0,-204), new Vector2(700,27), 14);
-            Button(page, "RESET GRAPHICS", "MẶC ĐỊNH", new Vector2(-238,-242),new Vector2(210,36),()=> {options.ResetGraphics();Refresh();});
-            keepDisplay = Button(page, "KEEP DISPLAY", "GIỮ HIỂN THỊ", new Vector2(0,-242),new Vector2(210,36),()=> {options.ConfirmDisplay();Refresh();});
-            Button(page, "BACK & SAVE", "LƯU & QUAY LẠI", new Vector2(238,-242),new Vector2(210,36),Close);
+            hint = Text(page, "", "", new Vector2(0,-237), new Vector2(700,27), 14);
+            Button(page, "RESET GRAPHICS", "MẶC ĐỊNH", new Vector2(-238,-284),new Vector2(210,36),()=> {options.ResetGraphics();Refresh();});
+            keepDisplay = Button(page, "KEEP DISPLAY", "GIỮ HIỂN THỊ", new Vector2(0,-284),new Vector2(210,36),()=> {options.ConfirmDisplay();Refresh();});
+            Button(page, "BACK & SAVE", "LƯU & QUAY LẠI", new Vector2(238,-284),new Vector2(210,36),Close);
             page.gameObject.SetActive(false);
 
             // Keep the existing menu/controls actions, with three equal columns on their old row.
             ResizeEntry(settings.transform.Find("Return To Main Menu"), -253);
-            ResizeEntry(settings.transform.Find("Controls"), 0);
-            Button(settings.transform, "GRAPHICS", "ĐỒ HỌA", new Vector2(253,-148),new Vector2(238,48),Open);
+            bool standalone = settings.transform.Find("Return To Main Menu") is { } entry && !entry.gameObject.activeSelf;
+            ResizeEntry(settings.transform.Find("Controls"), standalone ? -188 : 0, standalone ? 360 : 238);
+            Button(settings.transform, "GRAPHICS", "ĐỒ HỌA", new Vector2(standalone ? 188 : 253,-148),new Vector2(standalone ? 360 : 238,48),Open);
             MiningLocalization.LanguageChanged += RefreshLanguage;
         }
 
-        internal void ApplySurvivorTheme(UIStyle theme, Sprite bevel)
+        internal void ApplySurvivorTheme(UIStyle theme)
         {
-            survivorTheme = theme;
             font = theme.Pixel;
-            buttonSprite = bevel;
             if (!page) return;
-            if (page.TryGetComponent(out UnityEngine.UI.Image background))
-            {
-                background.sprite = bevel;
-                background.color = theme.panel;
-            }
             foreach (var text in page.GetComponentsInChildren<TextMeshProUGUI>(true))
-            {
                 text.font = font;
-                text.color = theme.ink;
-            }
-            foreach (var button in page.GetComponentsInChildren<UnityEngine.UI.Button>(true))
-                if (button.targetGraphic is UnityEngine.UI.Image face)
-                {
-                    face.sprite = bevel;
-                    face.color = theme.card;
-                }
         }
 
-        private static void ResizeEntry(Transform entry, float x)
+        private static void ResizeEntry(Transform entry, float x, float width = 238)
         {
             if (entry is not RectTransform rect) return;
-            rect.sizeDelta = new Vector2(238,48); rect.anchoredPosition = new Vector2(x,-148);
+            rect.sizeDelta = new Vector2(width,48); rect.anchoredPosition = new Vector2(x,-148);
             foreach (var image in entry.GetComponentsInChildren<UnityEngine.UI.Image>(true))
                 if (image.transform != entry && image.rectTransform.anchorMin == image.rectTransform.anchorMax)
-                    image.rectTransform.sizeDelta = new Vector2(238,48);
+                    image.rectTransform.sizeDelta = new Vector2(width,48);
             foreach (var text in entry.GetComponentsInChildren<TextMeshProUGUI>(true))
-            { text.rectTransform.sizeDelta = new Vector2(225,42); text.fontSize = Mathf.Min(text.fontSize,19); }
+            { text.rectTransform.sizeDelta = new Vector2(width - 13,42); text.fontSize = Mathf.Min(text.fontSize,19); }
         }
 
         internal bool IsOpen => page && page.gameObject.activeInHierarchy;
@@ -120,6 +100,9 @@ namespace MiningSimulator.Ores
 
         private void Populate()
         {
+            Choice("Low-end PC", "Máy cấu hình yếu",
+                () => MiningLocalization.TextKey("GRAPHICS_LIGHT_APPLY", "Apply light preset"),
+                () => options.Values.ApplyLightweight());
             Label("DISPLAY", "HIỂN THỊ");
             Choice("Resolution / Hz", "Độ phân giải / Hz",()=>ResolutionText(),()=>
             {
@@ -242,16 +225,16 @@ namespace MiningSimulator.Ores
         {
             var rect=Rect(en.Length>0?en:"Value",parent,size);rect.anchoredPosition=position;
             var label=rect.gameObject.AddComponent<TextMeshProUGUI>();label.font=font;label.fontSize=fontSize;
-            label.color=survivorTheme ? survivorTheme.ink : new Color32(59,44,36,255);label.alignment=TextAlignmentOptions.MidlineLeft;
+            label.color=fontSize >= 21 ? StoneSettings.Gold : StoneSettings.Ink;label.alignment=TextAlignmentOptions.MidlineLeft;
             label.raycastTarget=false;
             Action localize=()=>label.text=MiningLocalization.Text(en,vi);localizers.Add(localize);localize();return label;
         }
         private UnityEngine.UI.Button Button(Transform parent,string en,string vi,Vector2 position,Vector2 size,Action click)
         {
             var rect=Rect(en.Length>0?en:"Value Button",parent,size);rect.anchoredPosition=position;
-            var image=rect.gameObject.AddComponent<UnityEngine.UI.Image>();image.color=survivorTheme ? survivorTheme.card : new Color32(255,210,83,255);
-            image.sprite=buttonSprite;image.type=UnityEngine.UI.Image.Type.Sliced;
+            var image=rect.gameObject.AddComponent<UnityEngine.UI.Image>();
             var button=rect.gameObject.AddComponent<UnityEngine.UI.Button>();button.targetGraphic=image;
+            StoneSettings.StyleButton(button);
             button.onClick.AddListener(()=>click());
             MiningAudioSettingsPanel.ApplyButtonSounds(button);
             var text=Text(rect,en,vi,Vector2.zero,size-new Vector2(12,2),17);text.alignment=TextAlignmentOptions.Center;

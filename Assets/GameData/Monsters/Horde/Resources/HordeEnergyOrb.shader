@@ -43,7 +43,13 @@ Shader "Survivor/Horde/Energy Orb"
                 float3 view = GetWorldSpaceNormalizeViewDir(center);
                 Varyings output;
                 output.tail = vertex.z >= 0 ? 1 : 0;
-                output.opacity = 1 - orb.pose.z;
+                // The area of an upgraded orb grows quadratically on screen.
+                // Keep the same hit silhouette and trail; only roll off glow
+                // when many large transparent disks would wash out the player.
+                float depth = max(.01, -TransformWorldToView(center).z);
+                float projectedRadius = radius * abs(UNITY_MATRIX_P._m11) * .5 / depth;
+                float brightness = max(.035, rcp(1 + 2400 * projectedRadius * projectedRadius));
+                output.opacity = (1 - orb.pose.z) * lerp(1, brightness, orb.pose.w);
                 float3 worldPos;
                 if (output.tail == 0)
                 {

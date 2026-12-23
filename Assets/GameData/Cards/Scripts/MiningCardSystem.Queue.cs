@@ -164,10 +164,10 @@ namespace MiningSimulator.Ores
             if (IsChestChoice)
             {
                 roll = offers == chestReroll ? chestOffers : chestReroll;
-                data.survivorUpgrades.RollInto(player, roll, 3, currentUpgrade.rarityMultiplier, offers,
+                data.survivorUpgrades.RollInto(player, roll, 3, currentUpgrade.rarityMultiplier,
                     banned: lootDraftOwner ? lootDraftOwner.ChestBanishes : null);
             }
-            else roll = data.survivorUpgrades.Roll(player, 3, currentUpgrade.rarityMultiplier, offers);
+            else roll = data.survivorUpgrades.Roll(player, 3, currentUpgrade.rarityMultiplier);
             if (roll.Count == 0) return;
             currentUpgrade.rerollsUsed++;
             lootRerollButton.interactable = false;
@@ -211,12 +211,19 @@ namespace MiningSimulator.Ores
                 }
                 request.rolled=offers;
             }else{
+                if (ability && data.survivorUpgrades && request.rolled.Count < 3)
+                {
+                    // A draft saved by an older build can contain only two offers. Keep the shown cards and reroll count.
+                    if (request.chestReveal && !lootDraftOwner) lootDraftOwner = FindAnyObjectByType<SurvivorDailyLoot>();
+                    data.survivorUpgrades.FillMissingOffers(player, request.rolled, 3, request.rarityMultiplier,
+                        request.chestReveal && lootDraftOwner ? lootDraftOwner.ChestBanishes : null);
+                }
                 offers=request.rolled;pending=request.tier;abilityChoice=request.tier==data.abilityCard;blueChoice=false;
                 title.text=abilityChoice?"CHOOSE AN ABILITY":"CHOOSE AN UPGRADE";
                 for(int i=0;i<choices.Length;i++){bool shown=i<offers.Count&&i<3;choices[i].gameObject.SetActive(shown);choices[i].interactable=shown;}
                 RefreshPresentation();
                 if(!pauseOwned){previousTimeScale=Time.timeScale;previousCursor=Cursor.lockState;previousCursorVisible=Cursor.visible;previousAudioPause=AudioListener.pause;pauseOwned=true;if(controller){controllerWasEnabled=controller.enabled;controller.enabled=false;}}
-                choiceOpen=true;if(!coordinator)Time.timeScale=0;AudioListener.pause=true;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
+                choiceOpen=true;if(!coordinator&&!CoopRoom.Playing)Time.timeScale=0;AudioListener.pause=true;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
                 if(coordinator)coordinator.OpenPanel(choicePanel);else choicePanel.gameObject.SetActive(true);
             }
             RefreshLootReroll();

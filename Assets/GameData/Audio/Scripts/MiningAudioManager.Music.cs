@@ -1,95 +1,34 @@
-using UnityEngine;
-
 namespace MiningSimulator.Ores
 {
     public sealed partial class MiningAudioManager
     {
-        public void PlayBackgroundMusic()
+        private MonsterSpawnZone musicDirector;
+        private bool finalSwarmActive;
+
+        // Restored runs and co-op clients can enter overtime without a local clock crossing.
+        private void LateUpdate()
         {
-            shopThemeActive = false;
-            if (IsMainMenuVisible())
-            {
-                PlayMainMenuMusic();
-            }
-            else
-            {
-                PlayWorldAmbience();
-            }
+            if (musicDirector && musicDirector.IsOvertime != finalSwarmActive)
+                PlayBackgroundMusic();
         }
 
-        /// <summary>Crossfades from world ambience to the main-menu background track.</summary>
-        public void PlayMainMenuMusic()
+        internal void PlayBackgroundMusic()
         {
-            if (audioData == null)
-            {
-                return;
-            }
-
-            shopThemeActive = false;
-            mainMenuMusicActive = true;
-            StopWorldAmbienceSwitch();
-            StopAmbiencePlaylist();
-            ambienceFadedForPeriodChange = false;
-            FadeAmbienceTo(0f, true);
-            ambienceCueSource?.Stop();
-            PlayMusic(audioData.BackgroundMusic, true);
+            if (!audioData || !audioData.PlayMusicOnStart) return;
+            bool menu = gameObject.scene.path == MenuDiorama.ScenePath;
+            finalSwarmActive = !menu && musicDirector && musicDirector.IsOvertime;
+            var theme = menu ? audioData.MenuMusic :
+                finalSwarmActive && audioData.FinalSwarmMusic ? audioData.FinalSwarmMusic : audioData.BackgroundMusic;
+            if (!musicSource || !theme) return;
+            if (musicSource.clip == theme && musicSource.isPlaying) return;
+            musicSource.clip = theme;
+            musicSource.Play();
         }
 
-        /// <summary>Switches the shared music source to the shop theme without changing volume settings.</summary>
-        public void PlayShopMusic()
+        internal void RefreshMusicVolume()
         {
-            shopThemeActive = true;
-            StopWorldAmbienceSwitch();
-            StopAmbiencePlaylist();
-            FadeAmbienceTo(0f, true);
-            AudioClip shopTheme = audioData != null && audioData.ShopMusic != null
-                ? audioData.ShopMusic
-                : audioData != null ? audioData.BackgroundMusic : null;
-            PlayMusic(shopTheme, false);
+            if (musicSource && audioData)
+                musicSource.volume = audioData.MusicVolume * masterVolume * musicVolume * MenuSceneHandoff.MusicGain;
         }
-
-        private void PlayMusic(AudioClip clip, bool fadeIn = false)
-        {
-            if (audioData == null || musicSource == null || !EnsureClipLoaded(clip) || musicMuted)
-            {
-                return;
-            }
-
-            requestedMusic = clip;
-            ConfigureSources();
-            StopMusicFade();
-            bool clipChanged = musicSource.clip != clip;
-            if (clipChanged)
-            {
-                musicSource.Stop();
-                musicSource.clip = clip;
-            }
-
-            if (!musicSource.isPlaying)
-            {
-                musicSource.Play();
-            }
-            if (fadeIn)
-            {
-                musicSource.volume = 0f;
-                FadeMusicTo(GetMusicVolume(), false);
-            }
-            else
-            {
-                musicSource.volume = GetMusicVolume();
-            }
-        }
-
-        public void StopBackgroundMusic()
-        {
-            StopWorldAmbienceSwitch();
-            StopAmbiencePlaylist();
-            StopAudioFades();
-            musicSource?.Stop();
-            ambienceSource?.Stop();
-            ambienceCueSource?.Stop();
-            StopOvertimeIntro();
-        }
-
     }
 }

@@ -167,6 +167,15 @@ namespace MiningSimulator.Ores
             (CombatData != null ? CombatData.SafeAttackSpeed : 1f) * bossSkill.AttackSpeedMultiplier;
         public float EffectiveAttackCooldown => attackCooldown / AttackSpeed;
         public CharacterHealth Health => health;
+        // Status may be added after spawn. Its Awake registers on CharacterHealth.
+        internal bool IsAirborne => health && health.EnemyStatus && health.EnemyStatus.Airborne;
+        internal bool SimulationPaused => visibility && visibility.SimulationPaused;
+
+        private void Start()
+        {
+            // Scene-placed actors may skip Initialize. CharacterHealth attaches visibility in Awake.
+            if (!visibility) TryGetComponent(out visibility);
+        }
         internal bool TryGetCrowdPose(out int pose)
         {
             pose = animationState == WalkStateHash ? 1 : 0;
@@ -187,7 +196,7 @@ namespace MiningSimulator.Ores
             transform.localScale *= Mathf.Max(0.01f, sizeMultiplier);
             scaledDamage *= Mathf.Max(0f, damageMultiplier);
             scaledBurnDamage *= Mathf.Max(0f, damageMultiplier);
-            if (healthMultiplier != 1f) health.ConfigureSpawnHealth(health.MaxHealth * Mathf.Max(.01f, healthMultiplier));
+            if (healthMultiplier != 1f) health.ConfigureSpawnHealth(health.BaseSpawnHealth * Mathf.Max(.01f, healthMultiplier));
         }
         private float scaledBurnDamage;
         private static readonly List<MushroomMonster> ActiveMonsters = new();
@@ -198,7 +207,7 @@ namespace MiningSimulator.Ores
         {
             if (!pooledAudioRegistered)
             {
-                var audioManager = FindFirstObjectByType<MiningAudioManager>();
+                var audioManager = FindAnyObjectByType<MiningAudioManager>();
                 if (audioManager != null)
                 {
                     audioManager.RegisterWorldSfxSources(gameObject);
@@ -239,7 +248,8 @@ namespace MiningSimulator.Ores
             bossSkill.Configure(null);
         }
 
-        public void Initialize(MonsterSpawnZone owner, CharacterHealth player, bool boss = false, bool godSummon = false)
+        public void Initialize(MonsterSpawnZone owner, CharacterHealth player, bool boss = false, bool godSummon = false,
+            float? baseHealth = null)
         {
             visibility=GetComponent<WorldActorVisibility>();
             IsGodSummon = godSummon;
@@ -281,7 +291,7 @@ namespace MiningSimulator.Ores
             float levelDamage = definition is BreadMonsterData bread ? bread.AttackDamageAtLevel(Level) : damage * scale;
             scaledDamage = levelDamage * Random.Range(low, high) * (IsBoss ? bossSettings.damageMultiplier : 1f);
             scaledBurnDamage = rewards != null ? rewards.burnDamagePerTick * scale : 0f;
-            health.ConfigureSpawnHealth((CombatData != null ? CombatData.maxHealth : health.MaxHealth) * scale * Random.Range(low, high) * (IsBoss ? bossSettings.healthMultiplier : 1f));
+            health.ConfigureSpawnHealth((baseHealth ?? (CombatData != null ? CombatData.maxHealth : health.BaseSpawnHealth)) * scale * Random.Range(low, high) * (IsBoss ? bossSettings.healthMultiplier : 1f));
             if (rewards != null)
             {
                 health.ConfigureHealingBonus(rewards.healingBonusPercent);
@@ -430,10 +440,13 @@ namespace MiningSimulator.Ores
             var killer = health.LastDamageSource;
             float experienceMultiplier = (IsBoss ? MonsterLootSettings.BossExperience(bossSettings.experienceMultiplier) : 1f) *
                 (zone ? zone.VariantExperience(DirectorVariant) : 1f);
+            var (baseGold, baseXp) = zone
+                ? zone.EncounterRewardOverrides(SpeciesData, DirectorVariant, IsOvertimeGhost ? ghostTier : (GhostTier?)null)
+                : ((float?)null, (float?)null);
             if (!IsSupportAlly)
                 MonsterKillCredit.Notify(killer, SpeciesData, IsBoss,
-                    rewards != null ? MonsterLootSettings.RewardsFor(rewards).experience * experienceMultiplier : 0f);
-            var cards = !IsSupportAlly ? FindFirstObjectByType<MiningCardSystem>() : null;
+                    baseXp ?? (rewards != null ? MonsterLootSettings.RewardsFor(rewards).experience * experienceMultiplier : 0f));
+            var cards = !IsSupportAlly ? FindAnyObjectByType<MiningCardSystem>() : null;
             if (cards != null) cards.TryDrop(transform.position, IsBoss,rewards);
             motor.enabled = false;
             navigation?.Reset();
@@ -446,10 +459,12 @@ namespace MiningSimulator.Ores
             {
                 var creditedPlayer = zone.ResolveSupportKillPlayer(killer);
                 float encounterReward = zone.ForestBossRewardMultiplier(DirectorVariant);
-                zone.GrantRewards(rewards, transform.position + Vector3.up * 0.6f,
+                zone.GrantRewardsCore(rewards, transform.position + Vector3.up * 0.6f,
                     (IsBoss ? MonsterLootSettings.BossGold(bossSettings.goldMultiplier) : 1f) * encounterReward,
-                    experienceMultiplier * encounterReward, Level, creditedPlayer);
+                    experienceMultiplier * encounterReward, Level, creditedPlayer, dropGold: false,
+                    baseGoldOverride: baseGold, baseXpOverride: baseXp);
                 zone.OnDirectorEnemyDefeated(DirectorVariant, transform.position, challengeId: ChallengeId);
+                zone.TryDropStaminaPotion(transform.position, DirectorVariant, IsBoss);
                 if (zone.TryReviveSupportAlly(this, creditedPlayer))
                 {
                     // Keep death listeners intact while removing the old model before it renders.
@@ -470,8 +485,9 @@ namespace MiningSimulator.Ores
 
         private void LateUpdate()
         {
+            bool airborne = IsAirborne;
             if (health && health.Health > 0f && animator && animator.isActiveAndEnabled && !skullJumpActive &&
-                !(health.EnemyStatus && health.EnemyStatus.Airborne) && terrainMotor?.HasVisualSupport == true &&
+                !airborne && terrainMotor?.HasVisualSupport == true &&
                 !(visibility && visibility.SimulationPaused))
             {
                 if (slopeLean != null || terrainMotor.VisualGroundNormal.y < .9999f)
@@ -483,7 +499,7 @@ namespace MiningSimulator.Ores
             else slopeLean?.Reset();
             if(health&&health.Health>0&&Time.deltaTime>0){ragdollVelocity=(transform.position-ragdollPrevious)/Time.deltaTime;ragdollPrevious=transform.position;}
             if(visibility&&visibility.SimulationPaused)return;
-            if(health && health.EnemyStatus && health.EnemyStatus.Airborne)
+            if (airborne)
             { terrainMotor?.Reset(); return; }
             if (health == null || health.Health > 0f) return;
             // Remove only after Update consumers finish iterating the registry.
@@ -604,7 +620,7 @@ namespace MiningSimulator.Ores
         private void Update()
         {
             if(visibility&&visibility.SimulationPaused)return;
-            if(TryGetComponent<GameData.Player.Script.SurvivorEnemyStatus>(out var abilityStatus)&&abilityStatus.Airborne)return;
+            if (IsAirborne) return;
             using var sample = MonsterUpdate.Auto();
             if (RuneStation.PlayerUsesRuneTime) return;
             if (health.Health <= 0f || IsDespawning) return;
@@ -744,12 +760,23 @@ namespace MiningSimulator.Ores
                 Vector3 delta = destination - transform.position;
                 delta.y = 0f;
                 Transform victim = chasing ? target.transform : null;
+                bool rangedReady = victim && rangedAttack != null && rangedAttack.IsReady;
+                bool contactOnly = !IsBoss && !IsSupportAlly && victim &&
+                    DirectorVariant.ContactOnlyAgainstPlayer(rangedReady);
                 bool rangedOnly = CombatData != null && CombatData.rangedOnly;
-                bool canShoot = victim && rangedAttack != null && rangedAttack.IsReady &&
+                bool canShoot = rangedReady &&
                     (victim.position - transform.position).sqrMagnitude <= rangedAttack.Range * rangedAttack.Range &&
                     rangedAttack.CanReach(victim);
-                bool canMelee = !rangedOnly && victim && terrainMotor?.IsTraversing != true &&
+                bool canMelee = !contactOnly && !rangedOnly && victim && terrainMotor?.IsTraversing != true &&
                     CanStartMelee(victim, delta);
+                if (contactOnly && target != playerTarget && Time.time >= nextAttack && !reacting && !knockedBack &&
+                    terrainMotor?.IsTraversing != true && targetCollider &&
+                    (targetCollider.ClosestPoint(transform.TransformPoint(motor.center)) -
+                        transform.TransformPoint(motor.center)).sqrMagnitude <= motor.radius * motor.radius * transform.lossyScale.x * transform.lossyScale.x)
+                {
+                    nextAttack = Time.time + EffectiveAttackCooldown;
+                    ApplyHitHealing(target.DealDamage(scaledDamage, rewards ? rewards.attackDamageType : CombatDamageType.Physical, gameObject));
+                }
                 bool canEngage = canShoot || canMelee;
                 if (canEngage && Time.time >= nextAttack && !reacting && !knockedBack)
                 {
@@ -757,7 +784,8 @@ namespace MiningSimulator.Ores
                 }
                 else if (!canEngage && (chasing || delta.magnitude > .3f))
                 {
-                    movement = ChaseDirection(chasing, spread: !IsGolemSlam) * moveSpeed;
+                    movement = (contactOnly ? ChaseDirection(true, 0f, spread: false) :
+                        ChaseDirection(chasing, spread: !IsGolemSlam)) * moveSpeed;
                     if(!reacting)Play(movement.sqrMagnitude > 0f ? "Walk" : "Idle");
                 }
                 else if(!reacting)Play("Idle");
@@ -1008,7 +1036,7 @@ private bool UpdatePlayerTarget(float dt)
             nextTargetScan = perceptionClock + Mathf.Max(.05f, settings.targetScanSeconds);
             if (target == null)
             {
-                var player = FindFirstObjectByType<PlayerStats>();
+                var player = FindAnyObjectByType<PlayerStats>();
                 playerTarget = player != null ? player.GetComponent<CharacterHealth>() : null;
                 target = playerTarget;
                 targetCollider = target != null ? target.GetComponent<Collider>() : null;

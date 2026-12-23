@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: 72a694abfdd6427e9326944242e9efae
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 8
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 0
+    sampleRateSetting: 0
+    sampleRateOverride: 32000
+    compressionFormat: 0
+    quality: 1
+    conversionMode: 0
+    preloadAudioData: 1
+  platformSettingOverrides: {}
+  forceToMono: 1
+  normalize: 0
+  loadInBackground: 0
+  ambisonic: 0
+  3D: 0
+  userData: 'CC0 1.0 | Fission9, Hiking Boot Footsteps on Grass, https://freesound.org/people/Fission9/sounds/521587/ | 1.492 - 1.710 s, low-cut, gain, fades, mono 32 kHz'
+  assetBundleName: 
+  assetBundleVariant: 

@@ -86,7 +86,7 @@ namespace MiningSimulator.Ores
             }
         }
 
-        private static void Configure(Material material, Material source, Texture albedo, Color tint, float cutoff, HordeVatData vat)
+        internal static void Configure(Material material, Material source, Texture albedo, Color tint, float cutoff, HordeVatData vat)
         {
             if (source)
             {
@@ -110,6 +110,8 @@ namespace MiningSimulator.Ores
             }
             material.SetColor("_Tint", tint);
             material.SetFloat("_Cutoff", cutoff);
+            if (cutoff > 0f && material.shader.name == "Survivor/Horde/Indirect")
+                material.EnableKeyword("HORDE_ALPHA_TEST");
             if (albedo) material.SetTexture("_BaseMap", albedo);
             if (vat && vat.positions && vat.normals)
             {
@@ -139,12 +141,12 @@ namespace MiningSimulator.Ores
         }
 
         internal void DrawCulled(NativeArray<HordeGpuInstance> source, int offset, int count, Camera camera,
-            Bounds bounds, HordeHiZRenderFeature hiZ, Vector4[] planes, Vector3 center, float radius, float maxDistance)
+            Bounds bounds, HordeHiZRenderFeature hiZ, Vector3 center, float radius)
         {
             visible ??= new GraphicsBuffer(GraphicsBuffer.Target.Append, capacity, 80);
             instances.SetData(source, offset, 0, count);
             visible.SetCounterValue(0);
-            hiZ.Cull(camera, planes, instances, visible, count, center, radius, maxDistance);
+            hiZ.Cull(instances, visible, count, center, radius);
             for (int sub = 0; sub < command.Length; sub++)
                 GraphicsBuffer.CopyCount(visible, args, sub * GraphicsBuffer.IndirectDrawIndexedArgs.size + sizeof(uint));
             // Force the CPU path to reinitialize the args after a switch back.
@@ -178,8 +180,15 @@ namespace MiningSimulator.Ores
             instances?.Dispose();
             if (materials != null)
                 foreach (var material in materials)
-                    if (material) UnityEngine.Object.Destroy(material);
-            if (ownMesh && mesh) UnityEngine.Object.Destroy(mesh);
+                    DestroyOwnedObject(material);
+            if (ownMesh) DestroyOwnedObject(mesh);
+        }
+
+        private static void DestroyOwnedObject(UnityEngine.Object value)
+        {
+            if (!value) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(value);
+            else UnityEngine.Object.DestroyImmediate(value);
         }
     }
 }

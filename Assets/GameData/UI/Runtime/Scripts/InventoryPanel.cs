@@ -366,7 +366,7 @@ namespace MiningSimulator.Ores
             if (!slot.IsEmpty && slot.Item.UseType == MiningItemUseType.Tower)
             {
                 if (count == 5) { if (itemSystem.TryUseSlot(selectedSlot)) ClosePanel(); }
-                else if (count == 10) itemSystem.TrySellTowerSlot(selectedSlot, FindFirstObjectByType<PlayerWallet>());
+                else if (count == 10) itemSystem.TrySellTowerSlot(selectedSlot, FindAnyObjectByType<PlayerWallet>());
             }
             else if (!slot.IsEmpty && slot.Item.UseType == MiningItemUseType.TimedEffect) itemSystem.TryUseSlot(selectedSlot, count);
         }
@@ -433,7 +433,7 @@ namespace MiningSimulator.Ores
 
             giftBoxWheelPanel = existing.GetComponent<MiningGiftBoxWheelPanel>() ??
                                 existing.gameObject.AddComponent<MiningGiftBoxWheelPanel>();
-            PlayerWallet wallet = FindFirstObjectByType<PlayerWallet>(FindObjectsInactive.Include);
+            PlayerWallet wallet = FindAnyObjectByType<PlayerWallet>(FindObjectsInactive.Include);
             giftBoxWheelPanel.Configure(itemSystem, wallet, panelCoordinator, uiData,
                 inventoryPanel.GetComponent<RectTransform>());
             giftBoxWheelPanel.gameObject.SetActive(false);

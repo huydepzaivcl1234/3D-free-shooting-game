@@ -16,7 +16,7 @@ MonoBehaviour:
   tickSeconds: 0.5
   damageType: 1
   damage: 1
-  radius: 1
+  radius: 4
   damagePerUpgrade: 1
   sizePerUpgrade: 0.25
   visual:

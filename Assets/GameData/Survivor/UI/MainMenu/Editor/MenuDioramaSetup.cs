@@ -14,7 +14,7 @@ namespace MiningSimulator.Ores.Editor
 
         internal static MenuDiorama Create(TerrainGenerator terrain, AnimationClip idle)
         {
-            foreach (var existing in Object.FindObjectsByType<MenuDiorama>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var existing in Object.FindObjectsByType<MenuDiorama>(FindObjectsInactive.Include))
                 if (existing.gameObject.scene == terrain.gameObject.scene) return existing;
             if (!AssetDatabase.IsValidFolder(Art)) AssetDatabase.CreateFolder(Root, "Diorama");
             var materials = AssetDatabase.LoadAssetAtPath<Material>(Art + "/Menu Props.mat");

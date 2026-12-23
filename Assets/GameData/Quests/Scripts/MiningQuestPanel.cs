@@ -75,7 +75,7 @@ namespace MiningSimulator.Ores
                 if (rewardLabel != null)
                 {
                     rewardLabel.text = compactDesign && definition.RewardType == MiningQuestRewardType.Money
-                        ? definition.MoneyReward.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                        ? MiningMoneyFormatter.Format(definition.MoneyReward)
                         : MiningLocalization.Text("REWARD:") + " " + definition.GetRewardPreview();
                 }
                 if (progressFill != null)
@@ -116,8 +116,6 @@ namespace MiningSimulator.Ores
 
         private float nextTimerRefresh;
         private GameObject lastOpener;
-        private TextMeshProUGUI runQuestLabel;
-        private MonsterSpawnZone questEncounterZone;
         internal RectTransform PanelRoot => panelRoot;
 
         private void Awake()
@@ -156,7 +154,7 @@ namespace MiningSimulator.Ores
         private void ResolveSceneUi()
         {
             if (panelCoordinator == null)
-                panelCoordinator = FindFirstObjectByType<UiPanelCoordinator>(
+                panelCoordinator = FindAnyObjectByType<UiPanelCoordinator>(
                     FindObjectsInactive.Include);
 
             Canvas canvas = GetComponentInParent<Canvas>(true);
@@ -213,7 +211,6 @@ namespace MiningSimulator.Ores
         internal void OpenFromMenu(Button opener)
         {
             lastOpener = opener != null ? opener.gameObject : null;
-            questEncounterZone = FindFirstObjectByType<MonsterSpawnZone>();
             Open();
         }
 
@@ -288,36 +285,8 @@ namespace MiningSimulator.Ores
                 }
                 emptyDailyLabel?.transform.parent.gameObject.SetActive(dailyCount == 0);
                 y += dailyCount == 0 ? 58f : 0f;
-                y += LayoutRunQuests(y);
                 questContent.sizeDelta = new Vector2(questContent.sizeDelta.x, Mathf.Max(306f, y));
             }
-        }
-
-        private float LayoutRunQuests(float y)
-        {
-            if (weeklyHeading == null) return 0f;
-            string progress = questEncounterZone != null ? questEncounterZone.ActiveNpcQuestProgress : "";
-            if (string.IsNullOrEmpty(progress))
-            {
-                if (runQuestLabel != null) runQuestLabel.gameObject.SetActive(false);
-                return 0f;
-            }
-
-            if (runQuestLabel == null)
-            {
-                runQuestLabel = Instantiate(weeklyHeading, questContent);
-                runQuestLabel.name = "Active NPC Quest Progress";
-                runQuestLabel.raycastTarget = false;
-                runQuestLabel.alignment = TextAlignmentOptions.Left;
-                runQuestLabel.rectTransform.anchorMin = new Vector2(0f, 1f);
-                runQuestLabel.rectTransform.anchorMax = new Vector2(1f, 1f);
-                runQuestLabel.rectTransform.pivot = new Vector2(.5f, 1f);
-                runQuestLabel.rectTransform.sizeDelta = new Vector2(-40f, 100f);
-            }
-            runQuestLabel.gameObject.SetActive(true);
-            runQuestLabel.rectTransform.anchoredPosition = new Vector2(0f, -y);
-            runQuestLabel.text = MiningLocalization.Text("ACTIVE NPC QUESTS", "NHIỆM VỤ NPC ĐANG LÀM") + "\n" + progress;
-            return 100f;
         }
 
         private void RefreshTimer()

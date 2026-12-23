@@ -24,7 +24,7 @@ Shader "Survivor/Horde/Contact Warning"
 
             struct Instance { float4x4 worldMatrix; float4 pose; };
             StructuredBuffer<Instance> _HordeInstances;
-            struct Varyings { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float progress : TEXCOORD1; };
+            struct Varyings { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float progress : TEXCOORD1; float ranged : TEXCOORD2; };
 
             Varyings Vert(float3 vertex : POSITION, uint instance : SV_InstanceID)
             {
@@ -34,6 +34,7 @@ Shader "Survivor/Horde/Contact Warning"
                 output.position = TransformWorldToHClip(mul(warning.worldMatrix, float4(vertex, 1)).xyz);
                 output.uv = vertex.xz;
                 output.progress = warning.pose.x;
+                output.ranged = warning.pose.y;
                 return output;
             }
 
@@ -43,8 +44,11 @@ Shader "Survivor/Horde/Contact Warning"
                 float edge = 1 - smoothstep(.975, 1, d);
                 float rim = smoothstep(.88, .95, d);
                 float fill = 1 - smoothstep(input.progress - .04, input.progress, d);
+                if (input.ranged > .5 && d > .85)
+                    rim *= step(.34, frac(atan2(input.uv.y, input.uv.x) * 1.909859 + .5));
                 half alpha = edge * (.13h + .68h * rim + .22h * fill);
-                return half4(half3(1.0h, .08h, .10h) * alpha, alpha);
+                half3 color = lerp(half3(1.0h, .08h, .10h), half3(1.0h, .22h, .12h), input.ranged);
+                return half4(color * alpha, alpha);
             }
             ENDHLSL
         }

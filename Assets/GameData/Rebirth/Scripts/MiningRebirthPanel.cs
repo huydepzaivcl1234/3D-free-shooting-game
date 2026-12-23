@@ -14,9 +14,9 @@ namespace MiningSimulator.Ores
         private const string LegacyWarning =
             "CẢNH BÁO!\n\nBạn sắp Rebirth! Toàn bộ tiền và mọi nâng cấp hiện tại sẽ bị xóa.";
         private const string CompleteWarning =
-            "CẢNH BÁO!\n\nTái sinh sẽ xóa tiền, mọi nâng cấp, cấp thợ mỏ và toàn bộ NPC trên sân.";
+            "CẢNH BÁO!\n\nTái sinh sẽ xóa tiền và các nâng cấp.";
         private const string CompleteWarningEnglish =
-            "WARNING!\n\nRebirth resets money, every upgrade, miner level, and all NPCs on the field.";
+            "WARNING!\n\nRebirth resets money and upgrades.";
 
         [SerializeField] private MiningRebirthSystem rebirthSystem;
         [SerializeField] private PlayerWallet wallet;
@@ -44,7 +44,7 @@ namespace MiningSimulator.Ores
         [SerializeField] private string boostFormat = "TÁI SINH {0}  •  x{1:0.00} TIỀN & XP";
         [SerializeField]
         private string warningText =
-            "CẢNH BÁO!\n\nTái sinh sẽ xóa tiền, mọi nâng cấp, cấp thợ mỏ và toàn bộ NPC trên sân.";
+            "CẢNH BÁO!\n\nTái sinh sẽ xóa tiền và các nâng cấp.";
         [SerializeField] private string nextBoostFormat = "Tăng vĩnh viễn sau Tái sinh: x{0:0.00} tiền & XP";
 
         private bool barInitialized;

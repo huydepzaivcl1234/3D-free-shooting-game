@@ -32,7 +32,7 @@ public static class TowerPlayValidation
     private static Vector3 originalCameraPosition;
     private static Quaternion originalCameraRotation;
     private static TowerDamageHealthBar damageBar;
-    private static bool repeatChecked, expiryChecked;
+    private static bool repeatChecked;
     private static readonly BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
     static TowerPlayValidation() { EditorApplication.playModeStateChanged += Changed; EditorApplication.update += Tick; }
     public static void Begin()
@@ -61,7 +61,7 @@ public static class TowerPlayValidation
             var d=AssetDatabase.LoadAssetAtPath<CannonTowerData>("Assets/GameData/Tower/Cannon/CannonData.asset");
             tower=UnityEngine.Object.Instantiate(d.prefab,new Vector3(10000,0,10000),Quaternion.identity).GetComponent<TowerRuntime>();
             tower.Initialize(d,100); animator=tower.GetComponentInChildren<Animator>(); animator.cullingMode=AnimatorCullingMode.AlwaysAnimate;
-            damageBar=tower.GetComponent<TowerDamageHealthBar>();repeatChecked=expiryChecked=false;
+            damageBar=tower.GetComponent<TowerDamageHealthBar>();repeatChecked=false;
             if(damageBar==null||damageBar.IsVisible)throw new Exception("Damage bar must start hidden");
             var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);floor.name="Placement support";
             floor.transform.position=tower.transform.position+Vector3.down*.5f;floor.transform.localScale=new Vector3(60,1,60);
@@ -141,7 +141,7 @@ public static class TowerPlayValidation
             if(Mathf.Abs(victim.Health-60)>.05f){Finish("FAIL apple total HP="+victim.Health);return;}
             var playerStats=statsPlayer.gameObject.AddComponent<PlayerStats>();
             typeof(PlayerStats).GetField("saveBlocked",Flags).SetValue(playerStats,true);
-            placementInventory=UnityEngine.Object.FindObjectsByType<MiningItemSystem>(FindObjectsSortMode.None).First(x=>x.name=="Isolated consumable inventory");
+            placementInventory=UnityEngine.Object.FindObjectsByType<MiningItemSystem>().First(x=>x.name=="Isolated consumable inventory");
             var item=tower.Data.inventoryItem;placementInventory.TryAddItem(item,3);
             originalCameraPosition=testCamera.transform.position;originalCameraRotation=testCamera.transform.rotation;
             if(!TowerPlacement.BeginPlacement(placementInventory,item,0)){Finish("FAIL placement entry");return;}

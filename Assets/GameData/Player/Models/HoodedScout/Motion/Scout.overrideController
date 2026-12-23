@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Scout
+  m_Controller: {fileID: 9100000, guid: 849bb65fd3d422341aa7df139453aba2, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: 5606359469740705178, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 8062cee6569a10642955c61b78c2f3ee, type: 2}
+  - m_OriginalClip: {fileID: -7464406717048833251, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: adacd119dd1df8441acd85891ba8f861, type: 2}
+  - m_OriginalClip: {fileID: -6745631139860676577, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: ea050f862da2c794bb3185178815ba95, type: 2}
+  - m_OriginalClip: {fileID: 4951816907429710156, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 572dac6e3cbe9a140921a5c9ad066d90, type: 2}
+  - m_OriginalClip: {fileID: 3898178712218732687, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 9e2f206c4f90c8a49b613bd9f5237672, type: 2}
+  - m_OriginalClip: {fileID: -2081149679555009680, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 44b0b53cde243b24fbe58bc1bd8a18d3, type: 2}
+  - m_OriginalClip: {fileID: 9154772698880670076, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: f4785ea0be959f64aa222acac247113e, type: 2}
+  - m_OriginalClip: {fileID: -7049077299136536313, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 0083ab99e85bb7442b197ae893bd3faa, type: 2}
+  - m_OriginalClip: {fileID: -9221132141765493720, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: f05a7413114c22c438f88abe75b839bc, type: 2}
+  - m_OriginalClip: {fileID: 2237856061190349661, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 127db3f40bb9c3849aaf0e8c7040021b, type: 2}
+  - m_OriginalClip: {fileID: -3847479081696026761, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+    m_OverrideClip: {fileID: 7400000, guid: 1495fa3ef724c8242a80a8336d6457bb, type: 2}

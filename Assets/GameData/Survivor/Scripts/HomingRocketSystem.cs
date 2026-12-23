@@ -14,7 +14,6 @@ namespace GameData.Player.Script
     {
         private const int Capacity = 512;
         private const int TrailSamples = 4;
-        private const float BurstLifetime = .36f;
         private readonly RocketWeaponData weapon;
         private readonly PlayerStats stats;
         private readonly GameObject source;
@@ -22,13 +21,12 @@ namespace GameData.Player.Script
         private readonly Target[] candidates = new Target[Capacity];
         private readonly Target[] bossTargets = new Target[128];
         private readonly Target[] locks = new Target[Capacity];
-        private readonly Burst[] bursts = new Burst[Capacity];
         private readonly HordeIndirectBatch bodies, effects;
         private NativeArray<Flight> flights = new(Capacity, Allocator.Persistent);
         private NativeArray<HordeGpuInstance> modelGpu = new(Capacity, Allocator.Persistent);
-        private NativeArray<HordeGpuInstance> effectGpu = new(Capacity * (TrailSamples + 1), Allocator.Persistent);
+        private NativeArray<HordeGpuInstance> effectGpu = new(Capacity * TrailSamples, Allocator.Persistent);
         private readonly float3[] trail = new float3[Capacity * TrailSamples];
-        private int live, pending, nextTarget, candidateCount, bossCount, burstCount;
+        private int live, pending, nextTarget, candidateCount, bossCount;
         private float ready, nextLaunch;
         private float salvoDamage, salvoSpeed, salvoSize, salvoTurn, salvoCrit, salvoCritMultiplier;
         private NativeHordeRuntime runtime;
@@ -48,11 +46,6 @@ namespace GameData.Player.Script
             public float age, boostEnd, climbHeight, speed, turn, radius, blast, damage, crit, critMultiplier;
         }
 
-        private struct Burst
-        {
-            public float3 point;
-            public float radius, time;
-        }
 
         public HomingRocketSystem(RocketWeaponData data, PlayerStats player, GameObject owner)
         {
@@ -64,12 +57,12 @@ namespace GameData.Player.Script
             if (!shader || !shader.isSupported) return;
             var quad = new Mesh
             {
-                name = "Rocket exhaust and shockwave",
+                name = "Rocket exhaust",
                 vertices = new[] { new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(1, 0, 1), new Vector3(-1, 0, 1) },
                 triangles = new[] { 0, 1, 2, 0, 2, 3 }
             };
             quad.UploadMeshData(true);
-            effects = new HordeIndirectBatch(quad, Capacity * (TrailSamples + 1), null, Color.white, ownMesh: true, shaderOverride: shader);
+            effects = new HordeIndirectBatch(quad, Capacity * TrailSamples, null, Color.white, ownMesh: true, shaderOverride: shader);
         }
 
         public void Tick(NativeHordeRuntime native, Vector3 position, float playerRangeMultiplier, float attackSpeedMultiplier, float dt)
@@ -83,7 +76,7 @@ namespace GameData.Player.Script
             float sizeScale = SizeMultiplier;
             float attackRange = weapon.baseScanRadius * playerRangeMultiplier * math.sqrt(speedScale * sizeScale);
             float now = Time.time;
-            if (pending == 0 && now < ready && live == 0 && burstCount == 0) return;
+            if (pending == 0 && now < ready && live == 0) return;
             CacheBosses();
             if (pending == 0 && now >= ready)
                 StartSalvo(native, position, attackRange, attackSpeedMultiplier, now);
@@ -122,7 +115,7 @@ namespace GameData.Player.Script
                 bool hit = FindGround(native, shot, ref impact);
                 if (TryImpact(world, shot.previous, impact, shot.radius, out var contact))
                 {
-                    Detonate(world, shot, contact, now);
+                    Detonate(world, shot, contact);
                     Remove(i);
                     continue;
                 }
@@ -131,7 +124,11 @@ namespace GameData.Player.Script
                     Remove(i);
                     continue;
                 }
-                if (hit)
+                // A map height cell can contain the launch position beside a tall prop.
+                // Do not rewind a strictly vertical recovery step below that cell's top.
+                bool risingInPlace = math.isfinite(shot.climbHeight) && shot.point.y > shot.previous.y &&
+                    math.all(shot.point.xz == shot.previous.xz);
+                if (hit && !risingInPlace)
                 {
                     // Climb the lip we just swept instead of exploding before reaching the lock.
                     float floor = native ? native.RocketGround(impact) : 0f;
@@ -172,9 +169,16 @@ namespace GameData.Player.Script
             var world = native ? native.Enemies : null;
             if (world != null && world.HostileCount > 0)
             {
+                int skull = world.ActiveSkullIndex;
+                if (skull >= 0)
+                {
+                    float gap = world.SkullBodyDistanceSquared(skull, center);
+                    if (gap <= rangeSquared) InsertTarget(new Target { handle = world.handles[skull], distance = gap }, limit);
+                }
                 var search = world.SearchTargets(center, attackRange);
                 while (search.Next(candidateCount == limit ? candidates[limit - 1].distance : rangeSquared, out int i))
                 {
+                    if (i == skull) continue;
                     float distance = math.distancesq(world.positions[i], center);
                     if (distance > rangeSquared) continue;
                     InsertTarget(new Target { handle = world.handles[i], distance = distance }, limit);
@@ -260,8 +264,16 @@ namespace GameData.Player.Script
             {
                 var search = world.SearchTargets(probe, attackRange + math.distance(center, probe));
                 float rangeSquared = attackRange * attackRange;
+                int skull = world.ActiveSkullIndex;
+                if (skull >= 0 && world.SkullBodyDistanceSquared(skull, center) <= rangeSquared)
+                {
+                    nearest = world.SkullBodyDistanceSquared(skull, probe);
+                    aim = world.HitCenter(skull);
+                    target.handle = world.handles[skull];
+                }
                 while (search.Next(nearest, out int i))
                 {
+                    if (i == skull) continue;
                     var point = world.positions[i];
                     float distance = math.distancesq(probe, point);
                     if (distance >= nearest || math.distancesq(center, point) > rangeSquared) continue;
@@ -286,7 +298,12 @@ namespace GameData.Player.Script
         private static bool InRange(NativeHordeRuntime native, Target target, float3 center, float range)
         {
             if (target.boss) return math.distancesq(target.boss.transform.position, center) <= range * range;
-            return native && native.TryPosition(target.handle, out var point) && math.distancesq(point, center) <= range * range;
+            if (!native || !native.TryPosition(target.handle, out var point)) return false;
+            var world = native.Enemies;
+            int skull = world.ActiveSkullIndex;
+            return skull >= 0 && world.Resolve(target.handle) == skull
+                ? world.SkullBodyDistanceSquared(skull, center) <= range * range
+                : math.distancesq(point, center) <= range * range;
         }
 
         private static bool TryAim(NativeHordeRuntime native, Target target, out float3 point)
@@ -322,25 +339,70 @@ namespace GameData.Player.Script
             return false;
         }
 
+        private NativeReference<float> contactDistance = new(Allocator.Persistent);
+
+        [BurstCompile]
+        private struct RocketContact : IJob
+        {
+            [ReadOnly] public NativeArray<float3> positions;
+            [ReadOnly] public NativeArray<byte> affiliations;
+            [ReadOnly] public NativeArray<int> species;
+            [ReadOnly] public NativeArray<HordeDataWorld.SpeciesParams> tuning;
+            [ReadOnly] public NativeArray<float> scales;
+            [ReadOnly] public HordeCellGrid cells;
+            public float3 start, direction, center;
+            public float reach, radius;
+            public int count;
+            [WriteOnly] public NativeReference<float> result;
+
+            public void Execute()
+            {
+                float nearest = float.PositiveInfinity;
+                if (reach > 32f)
+                {
+                    for (int i = 0; i < count && nearest > 0f; i++) Test(i, ref nearest);
+                }
+                else
+                {
+                    int2 min = HordeDataWorld.Cell(center - reach), max = HordeDataWorld.Cell(center + reach);
+                    for (int z = min.y; z <= max.y && nearest > 0f; z++)
+                        for (int x = min.x; x <= max.x && nearest > 0f; x++)
+                            if (cells.TryGetFirstValue(new int2(x, z), out int i, out var it))
+                                do { Test(i, ref nearest); } while (nearest > 0f && cells.TryGetNextValue(out i, ref it));
+                }
+                result.Value = nearest;
+            }
+
+            private void Test(int i, ref float nearest)
+            {
+                if (affiliations[i] != 0 || math.distancesq(center.xz, positions[i].xz) > reach * reach) return;
+                var body = tuning[species[i]];
+                float halfHeight = body.height * scales[i] * .5f;
+                float bodyRadius = body.radius * scales[i];
+                float3 local = start - (positions[i] + new float3(0f, halfHeight, 0f));
+                nearest = math.min(nearest, ProjectileManager.RocketCapsuleHit(local, direction,
+                    math.max(0f, halfHeight - bodyRadius), bodyRadius + radius));
+            }
+        }
+
         private bool TryImpact(HordeDataWorld world, float3 from, float3 to, float radius, out float3 impact)
         {
             float3 path = to - from;
             float length = math.length(path);
             float3 direction = math.normalizesafe(path, new float3(0, 0, 1));
             float closest = float.PositiveInfinity;
-            if (world != null)
+            if (world != null && world.HostileCount > 0)
             {
-                world.QuerySphere((from + to) * .5f, length * .5f + world.MaximumRadius + radius, enemies, planar: true);
-                foreach (var handle in enemies)
+                // Keep each impact synchronous: a detonation can kill targets before the next rocket.
+                world.EnsureGrid();
+                new RocketContact
                 {
-                    int index = world.Resolve(handle);
-                    if (index < 0) continue;
-                    var tuning = world.tuning[world.speciesIds[index]];
-                    float bodyRadius = world.HitRadius(index);
-                    float spine = math.max(0, tuning.height * world.scales[index] * .5f - bodyRadius);
-                    closest = math.min(closest, ProjectileManager.RocketCapsuleHit(from - world.HitCenter(index), direction, spine, bodyRadius + radius));
-                }
-                enemies.Clear();
+                    positions = world.positions, affiliations = world.affiliations, species = world.speciesIds,
+                    tuning = world.tuning, scales = world.scales, cells = world.cells, count = world.Count,
+                    start = from, direction = direction, center = (from + to) * .5f, radius = radius,
+                    reach = length * .5f + world.MaximumRadius + radius, result = contactDistance
+                }.Run();
+                closest = contactDistance.Value;
             }
             for (int i = 0; i < bossCount; i++)
             {
@@ -354,14 +416,17 @@ namespace GameData.Player.Script
             return closest <= length;
         }
 
-        private void Detonate(HordeDataWorld world, Flight shot, float3 point, float now)
+        private void Detonate(HordeDataWorld world, Flight shot, float3 point)
         {
             ForestPots.Active?.Strike(point, point, shot.blast);
             float bossReach = shot.blast + shot.radius;
             float r2 = bossReach * bossReach;
             if (world != null)
             {
+                float armorStrike = HordeDataWorld.ArmorStrikeBonus(stats);
                 world.QuerySphere(point, shot.blast + shot.radius + world.MaximumRadius, enemies, planar: true);
+                // Reuse attacker modifiers across this blast. Resolve each handle only after the previous hit finishes.
+                var area = enemies.Count > 1 ? new HordeDataWorld.AreaDamageContext(stats, source, true, false) : default;
                 foreach (var handle in enemies)
                 {
                     int index = world.Resolve(handle);
@@ -376,8 +441,8 @@ namespace GameData.Player.Script
                     if (math.lengthsq(radial) > reach * reach) continue;
                     int tier = CombatCritical.RollTier(shot.crit, Random.value);
                     float amount = CombatCritical.Scale(shot.damage, shot.critMultiplier, tier);
-                    world.Damage(handle, amount, weapon.damageType, source,
-                        math.normalizesafe(new float3(radial.x, 0f, radial.z)) * weapon.knockback, tier, weaponHit: true);
+                    world.DamageResolved(area, index, handle, amount, weapon.damageType, source,
+                        math.normalizesafe(new float3(radial.x, 0f, radial.z)) * weapon.knockback, tier, weaponHit: true, armorStrike: armorStrike);
                 }
                 enemies.Clear();
             }
@@ -390,8 +455,6 @@ namespace GameData.Player.Script
                 boss.DealDamageWithTrueBonus(CombatCritical.Scale(shot.damage, shot.critMultiplier, tier),
                     weapon.damageType, source, 0f, critTier: tier, weaponHit: true);
             }
-            if (burstCount < bursts.Length)
-                bursts[burstCount++] = new Burst { radius = shot.blast, time = now, point = point };
         }
 
         private void Remove(int index)
@@ -405,7 +468,7 @@ namespace GameData.Player.Script
 
         public void Draw(Camera camera)
         {
-            if (live + burstCount == 0 || !camera) return;
+            if (live == 0 || !camera) return;
             int fx = 0;
             Bounds bounds = default;
             bool initialized = false;
@@ -429,25 +492,6 @@ namespace GameData.Player.Script
                     };
                 }
             }
-            float now = Time.time;
-            for (int i = 0; i < burstCount;)
-            {
-                var blast = bursts[i];
-                float phase = (now - blast.time) / BurstLifetime;
-                if (phase >= 1f)
-                {
-                    bursts[i] = bursts[--burstCount];
-                    continue;
-                }
-                Accumulate(blast.point, blast.radius + .5f);
-                float radius = blast.radius * math.lerp(.16f, 1f, phase);
-                effectGpu[fx++] = new HordeGpuInstance
-                {
-                    matrix = float4x4.TRS(blast.point, quaternion.identity, new float3(radius)),
-                    pose = new float4(phase, 1f, 0, 0)
-                };
-                i++;
-            }
             bodies?.Draw(modelGpu, live, camera, bounds);
             effects?.Draw(effectGpu, fx, camera, bounds);
 
@@ -464,13 +508,14 @@ namespace GameData.Player.Script
             Array.Clear(locks, 0, live);
             Array.Clear(candidates, 0, candidateCount);
             Array.Clear(bossTargets, 0, bossCount);
-            live = pending = burstCount = candidateCount = bossCount = 0;
+            live = pending = candidateCount = bossCount = 0;
             ready = 0f;
         }
 
         public void Dispose()
         {
             bodies?.Dispose(); effects?.Dispose();
+            if (contactDistance.IsCreated) contactDistance.Dispose();
             flights.Dispose(); modelGpu.Dispose(); effectGpu.Dispose();
         }
 

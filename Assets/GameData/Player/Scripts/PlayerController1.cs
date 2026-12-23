@@ -68,7 +68,6 @@ namespace GameData.Player.Script
         private FullBodyFirstPerson _fullBodyLook;
         private TopDownSurvivor _topDown;
         private MegabonkPlayerMovement _slide;
-        private MiningSimulator.Ores.AlunePlayerEffect _alune;
         private SurvivorCombatData CoreData => _playerStats != null ? _playerStats.CoreData : null;
 
         [SerializeField, Min(0)] private float environmentColliderRadius = .78f;
@@ -155,7 +154,6 @@ namespace GameData.Player.Script
             if (!_slide && _topDown && _topDown.enabled && _bodyCapsule &&
                 FindAnyObjectByType<MiningSimulator.Ores.TerrainGenerator>())
                 _slide = gameObject.AddComponent<MegabonkPlayerMovement>();
-            _alune=GetComponent<MiningSimulator.Ores.AlunePlayerEffect>();if(!_alune)_alune=gameObject.AddComponent<MiningSimulator.Ores.AlunePlayerEffect>();
             gameplayUi=FindAnyObjectByType<MiningSimulator.Ores.UiPanelCoordinator>();
             mainMenu=FindAnyObjectByType<MiningSimulator.Ores.GameMainMenu>();
 
@@ -192,10 +190,10 @@ namespace GameData.Player.Script
                 ? _animator.GetNextAnimatorStateInfo(0).fullPathHash == HiEmoteState
                 : _animator.GetCurrentAnimatorStateInfo(0).fullPathHash == HiEmoteState;
 
-            if (emoting && (moving || !_grounded || (_alune && _alune.IsStunned)))
+            if (emoting && (moving || !_grounded))
                 _animator.CrossFadeInFixedTime(LocomotionState, .08f, 0);
             else if (!emoting && !moving && _grounded && !_inputManager.Jump &&
-                     (!_alune || !_alune.IsStunned) && _inputManager.HiEmotePressed &&
+                     _inputManager.HiEmotePressed &&
                      _animator.GetCurrentAnimatorStateInfo(0).fullPathHash == LocomotionState &&
                      _animator.HasState(0, HiEmoteState))
                 _animator.CrossFadeInFixedTime(HiEmoteState, .08f, 0);
@@ -366,9 +364,9 @@ namespace GameData.Player.Script
             float walkSpeed = _playerStats != null ? _playerStats.WalkSpeed : coreData != null ? coreData.walkSpeed : WalkSpeed;
             float runSpeed = _playerStats != null ? _playerStats.RunSpeed : coreData != null ? coreData.runSpeed : RunSpeed;
             bool running = _inputManager.Run && (_runMana == null || _runMana.CanRun);
-            float targetSpeed = Mathf.Max(0f, running ? runSpeed : walkSpeed)*(_alune?_alune.MovementMultiplier:1);
+            float targetSpeed = Mathf.Max(0f, running ? runSpeed : walkSpeed);
             float animationSpeed = running ? RunAnimationSpeed : WalkAnimationSpeed;
-            Vector2 movementInput = _alune&&_alune.IsStunned?Vector2.zero:Vector2.ClampMagnitude(_inputManager.Move, 1f);
+            Vector2 movementInput = Vector2.ClampMagnitude(_inputManager.Move, 1f);
 
             // Camera-relative world input is independent of which enemy the actor faces.
             Vector3 worldMove=_topDown&&_topDown.enabled?_topDown.MovementDirection(movementInput):transform.TransformDirection(new Vector3(movementInput.x,0,movementInput.y));
@@ -380,10 +378,10 @@ namespace GameData.Player.Script
                     worldMove.x * normal.x + worldMove.z * normal.z > .001f;
                 downhillRemaining = downhill ? .8f : Mathf.Max(0f, downhillRemaining - Time.fixedDeltaTime);
                 _playerStats.DownhillSpeedMultiplier = 1f + .3f * downhillRemaining / .8f;
-                targetSpeed = (running ? _playerStats.RunSpeed : _playerStats.WalkSpeed) * (_alune ? _alune.MovementMultiplier : 1f);
+                targetSpeed = (running ? _playerStats.RunSpeed : _playerStats.WalkSpeed);
             }
             if (_slide)
-                _slide.UpdatePosture(_inputManager.Slide && !JumpInputBlocked && !(_alune && _alune.IsStunned),
+                _slide.UpdatePosture(_inputManager.Slide && !JumpInputBlocked,
                     _grounded, worldMove, targetSpeed);
             Vector3 localMove=transform.InverseTransformDirection(worldMove);
             movementInput=new Vector2(localMove.x,localMove.z);
@@ -473,7 +471,7 @@ namespace GameData.Player.Script
             _jumpRequested = false;
             _jumpHeldLastStep = _inputManager.Jump;
             if (_grounded) _airJumpsUsed = 0;
-            if (_alune && _alune.IsStunned || !jumpPressed || _jumpPending || Time.timeScale <= 0f || JumpInputBlocked) return;
+            if (!jumpPressed || _jumpPending || Time.timeScale <= 0f || JumpInputBlocked) return;
             if (!_grounded)
             {
                 if (!_playerStats || _airJumpsUsed >= _playerStats.ExtraJumps) return;

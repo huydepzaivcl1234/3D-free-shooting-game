@@ -13,8 +13,6 @@ namespace MiningSimulator.Ores
         [SerializeField] private MiningItemSystem itemSystem;
 
         [SerializeField, Min(0)] private int moneyRewardStacks;
-        [SerializeField, Min(0)] private int luckyBlockRewardStacks;
-        [SerializeField, Min(0)] private int luckyBlockDropChanceStacks;
         [SerializeField, Min(0)] private int itemDropChanceStacks;
         [SerializeField, Min(0)] private int regenIntervalReductionStacks;
         [SerializeField, Min(0)] private int healingEffectivenessStacks;
@@ -37,7 +35,7 @@ namespace MiningSimulator.Ores
         {
             if (itemSystem == null)
             {
-                itemSystem = FindFirstObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
+                itemSystem = FindAnyObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
             }
         }
 
@@ -46,8 +44,6 @@ namespace MiningSimulator.Ores
             return type switch
             {
                 EconomyUpgradeType.MoneyReward => moneyRewardStacks,
-                EconomyUpgradeType.LuckyBlockReward => luckyBlockRewardStacks,
-                EconomyUpgradeType.LuckyBlockDropChance => luckyBlockDropChanceStacks,
                 EconomyUpgradeType.ItemDropChance => itemDropChanceStacks,
                 EconomyUpgradeType.RegenIntervalReduction => regenIntervalReductionStacks,
                 EconomyUpgradeType.HealingEffectiveness => healingEffectivenessStacks,
@@ -88,12 +84,6 @@ namespace MiningSimulator.Ores
             {
                 case EconomyUpgradeType.MoneyReward:
                     moneyRewardStacks++;
-                    break;
-                case EconomyUpgradeType.LuckyBlockReward:
-                    luckyBlockRewardStacks++;
-                    break;
-                case EconomyUpgradeType.LuckyBlockDropChance:
-                    luckyBlockDropChanceStacks++;
                     break;
                 case EconomyUpgradeType.ItemDropChance:
                     itemDropChanceStacks++;
@@ -155,8 +145,6 @@ namespace MiningSimulator.Ores
             permanentMoneyMultiplier = Mathf.Max(1f, multiplier);
         }
 
-        /// <summary>Permanent, Rebirth-granted multiplier applied to NPC experience gains,
-        /// on top of the purchasable NPC Experience upgrade.</summary>
         public void SetPermanentExperienceMultiplier(float multiplier)
         {
             permanentExperienceMultiplier = Mathf.Max(1f, multiplier);
@@ -168,9 +156,6 @@ namespace MiningSimulator.Ores
             return baseExperience *
                 PermanentExperienceMultiplier;
         }
-
-        /// <summary>Permanent, Rebirth-granted multiplier applied to every NPC mining hit.</summary>
-
 
         /// <summary>Applies the cumulative permanent rewards earned from achievements.</summary>
         public void SetAchievementRewardMultipliers(float moneyMultiplier,
@@ -184,8 +169,6 @@ namespace MiningSimulator.Ores
         public void ResetAllUpgrades()
         {
             moneyRewardStacks = 0;
-            luckyBlockRewardStacks = 0;
-            luckyBlockDropChanceStacks = 0;
             itemDropChanceStacks = 0;
             regenIntervalReductionStacks = 0;
             healingEffectivenessStacks = 0;
@@ -200,10 +183,6 @@ namespace MiningSimulator.Ores
             }
 
             moneyRewardStacks = Mathf.Clamp(moneyRewardStacks, 0, upgradeData.MoneyReward.MaximumStacks);
-            luckyBlockRewardStacks = Mathf.Clamp(luckyBlockRewardStacks, 0,
-                upgradeData.LuckyBlockReward.MaximumStacks);
-            luckyBlockDropChanceStacks = Mathf.Clamp(luckyBlockDropChanceStacks, 0,
-                upgradeData.LuckyBlockDropChance.MaximumStacks);
             itemDropChanceStacks = Mathf.Clamp(itemDropChanceStacks, 0,
                 upgradeData.ItemDropChance.MaximumStacks);
             regenIntervalReductionStacks = Mathf.Clamp(regenIntervalReductionStacks, 0,

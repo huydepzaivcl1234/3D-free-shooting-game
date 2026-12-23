@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: c9a27412844744bbadeed77e113e7837
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 8
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 0
+    sampleRateSetting: 0
+    sampleRateOverride: 24000
+    compressionFormat: 0
+    quality: 1
+    conversionMode: 0
+    preloadAudioData: 1
+  platformSettingOverrides: {}
+  forceToMono: 1
+  normalize: 0
+  loadInBackground: 0
+  ambisonic: 0
+  3D: 0
+  userData: 'CC0 1.0 | Breaking pot short by anna_bliss: https://freesound.org/people/anna_bliss/sounds/810043/ | Recorded clip, 0.729–1.50 s, -3 dB, filtered, mono, short fades'
+  assetBundleName: 
+  assetBundleVariant: 

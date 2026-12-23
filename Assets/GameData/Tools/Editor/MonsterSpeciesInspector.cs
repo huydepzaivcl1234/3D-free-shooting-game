@@ -17,7 +17,7 @@ public static class MonsterSpeciesInspector
     {
         so.Update();if(((MonsterRewardData)so.targetObject).lootProfileOnly){MonsterLootInspector.DrawSpecies(so);so.ApplyModifiedProperties();return;}Fields(so,"tier","minimumSpawnDay");EditorGUILayout.Space(5);var data=(MonsterRewardData)so.targetObject;
         EditorGUILayout.LabelField(ObjectNames.NicifyVariableName(data.GetType().Name.Replace("Data","")),EditorStyles.boldLabel);
-        EditorGUILayout.LabelField($"{data.combat.maxHealth:0.##} HP | {data.combat.damage:0.##} {data.attackDamageType} damage | Melee {data.combat.attackRange:0.##} m");
+        EditorGUILayout.LabelField($"{GameplayNumberFormatter.FormatHealth(data.combat.maxHealth)} HP | {data.combat.damage:0.##} {data.attackDamageType} damage | Melee {data.combat.attackRange:0.##} m");
         if(GUILayout.Button("Preview attack ranges in Scene")){
             var prefab=FindPrefab(data);if(prefab)MonsterDataPreview.Open(prefab,data,Mathf.Max(data.combat.attackRange,HasRanged(data)?data.combat.rangedRange:data is SkullclawData skull?skull.jumpRange:0));
         }

@@ -407,25 +407,25 @@ namespace MiningSimulator.Ores
         {
             if (wallet == null)
             {
-                wallet = FindFirstObjectByType<PlayerWallet>(FindObjectsInactive.Include);
+                wallet = FindAnyObjectByType<PlayerWallet>(FindObjectsInactive.Include);
             }
 
 
 
             if (rebirthSystem == null)
             {
-                rebirthSystem = FindFirstObjectByType<MiningRebirthSystem>(
+                rebirthSystem = FindAnyObjectByType<MiningRebirthSystem>(
                     FindObjectsInactive.Include);
             }
             if (upgradeSystem == null)
             {
-                upgradeSystem = FindFirstObjectByType<EconomyUpgradeSystem>(
+                upgradeSystem = FindAnyObjectByType<EconomyUpgradeSystem>(
                     FindObjectsInactive.Include);
             }
             if (unlockNotifier == null)
             {
                 unlockNotifier = GetComponent<MiningUnlockNotifier>() ??
-                                 FindFirstObjectByType<MiningUnlockNotifier>(
+                                 FindAnyObjectByType<MiningUnlockNotifier>(
                                      FindObjectsInactive.Include);
             }
         }

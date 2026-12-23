@@ -19,6 +19,3 @@ MonoBehaviour:
   giantBombWaveSpeed: 16
   giantBombVerticalRange: 3
   giantBombWidth: 0.15
-  giantBombColor: {r: 1, g: 0.45, b: 0.12, a: 1}
-  giantBombVisualHeight: 0.15
-  giantBombSegments: 64

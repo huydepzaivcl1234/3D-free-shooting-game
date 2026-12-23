@@ -42,10 +42,15 @@ namespace MiningSimulator.Ores
         private Task<string> pendingWrite;
 #endif
 
-        public GameSaveStore(string path)
+        internal GameSaveStore() { document.legacyAllowed = false; }
+        // A new co-op run replaces the previous ticket using the normal atomic writer.
+        internal static GameSaveStore FreshRoom(string path) => new GameSaveStore(path, fresh:true);
+        public GameSaveStore(string path) : this(path, fresh:false) { }
+        private GameSaveStore(string path, bool fresh)
         {
             Path = path;
-            Load();
+            if(fresh){document.legacyAllowed=false;Dirty=true;}
+            else Load();
         }
         public bool Contains(string key) => index.TryGetValue(key, out var entry) && !entry.deleted;
         public bool IsKnown(string key) => index.ContainsKey(key);
@@ -121,6 +126,7 @@ namespace MiningSimulator.Ores
         }
         internal void FlushInBackground()
         {
+            if (Path == null) { Dirty = false; return; }
 #if UNITY_WEBGL && !UNITY_EDITOR
             Flush();
 #else
@@ -154,6 +160,7 @@ namespace MiningSimulator.Ores
 
         public bool Flush()
         {
+            if (Path == null) { Dirty = false; return true; }
 #if !UNITY_WEBGL || UNITY_EDITOR
             CompleteWrite(true);
 #endif
@@ -168,6 +175,7 @@ namespace MiningSimulator.Ores
 
         private string WriteSnapshot(Document snapshot, bool preserveBackup)
         {
+            if (Path == null) return null;
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
@@ -201,30 +209,107 @@ namespace MiningSimulator.Ores
             { return ex.Message; }
         }
 
-        /// <summary>Only called by explicit New Game/reset. Archive all old files before replacing them.</summary>
-        public bool Reset()
+        internal IEnumerable<string> SectionKeys => index.Keys;
+
+        // Commit the archive and new active state together. Failed IO never clears the live index.
+        internal bool ArchiveAndClearRun(IEnumerable<string> runKeys, string archiveKey)
         {
 #if !UNITY_WEBGL || UNITY_EDITOR
             CompleteWrite(true);
 #endif
+            if (!Writable) return false;
+            var keys = new HashSet<string>(runKeys, StringComparer.Ordinal);
+            var next = new Document { version = document.version, legacyAllowed = document.legacyAllowed };
+            var archived = new Document { legacyAllowed = false };
+            foreach (var entry in document.sections)
+            {
+                if (keys.Contains(entry.key))
+                {
+                    if (!entry.deleted) archived.sections.Add(entry);
+                }
+                else if (entry.key != archiveKey) next.sections.Add(entry);
+            }
+
+            if (archived.sections.Count == 0) return true;
+            foreach (string key in keys) next.sections.Add(new Entry { key = key, deleted = true });
+            next.sections.Add(new Entry { key = archiveKey, value = JsonUtility.ToJson(archived) });
+            LastError = WriteSnapshot(next, recovered);
+            if (LastError != null) return false;
+            document = next;
+            index.Clear();
+            foreach (var entry in document.sections) index.Add(entry.key, entry);
+            Dirty = recovered = false;
+            return true;
+        }
+
+        /// <summary>Only called by explicit New Game/reset. Archive all old files before replacing them.</summary>
+        public bool Reset()
+        {
+            if (Path == null) { document = new Document { legacyAllowed = false }; index.Clear(); Dirty = false; return true; }
+#if !UNITY_WEBGL || UNITY_EDITOR
+            CompleteWrite(true);
+#endif
+            string suffix = ".reset-" + Guid.NewGuid().ToString("N");
+            var archived = new List<string>(3);
             try
             {
-                string suffix = ".reset-" + Guid.NewGuid().ToString("N");
                 foreach (string file in new[] { Path, Path + ".bak", Path + ".tmp" })
-                    if (File.Exists(file)) File.Move(file, file + suffix);
-                document = new Document { legacyAllowed = false };
-                index.Clear(); Writable = true; Dirty = true; recovered = false;
-                return Flush();
+                {
+                    if (!File.Exists(file)) continue;
+                    File.Move(file, file + suffix);
+                    archived.Add(file);
+                }
+
+                var cleared = new Document { legacyAllowed = false };
+                string error = WriteSnapshot(cleared, preserveBackup: false);
+                if (error != null) throw new IOException(error);
+
+                document = cleared;
+                index.Clear();
+                Writable = true;
+                Dirty = recovered = false;
+                LastError = null;
+                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            { Writable = false; LastError = ex.Message; return false; }
+            {
+                LastError = ex.Message;
+                // The active document remains untouched. Restore the expected on-disk names too.
+                foreach (string file in archived)
+                {
+                    try { File.Copy(file + suffix, file, overwrite: true); }
+                    catch (Exception rollback) when (rollback is IOException || rollback is UnauthorizedAccessException)
+                    {
+                        Writable = false;
+                        LastError += " Could not restore " + System.IO.Path.GetFileName(file) +
+                            "; the reset archive was kept: " + rollback.Message;
+                    }
+                }
+                return false;
+            }
         }
     }
 
     /// <summary>Compatibility boundary: gameplay uses JSON; graphics/audio/keybind preferences stay separate.</summary>
     public static class GameSave
     {
-        private static GameSaveStore store;
+        private static GameSaveStore store, solo;
+        internal static bool InRoom => solo != null;
+        internal static void BeginRoom()
+        {
+            if (solo != null) return;
+            var skins = GetString(CharacterSkinManager.SaveKey);
+            solo = Store;
+            store = CoopRoom.Current?.TakeStore() ?? CoopRoom.Current?.NewRunStore() ?? new GameSaveStore();
+            store.Set(CharacterSkinManager.SaveKey, skins);
+        }
+        internal static void EndRoom()
+        {
+            if (solo == null) return;
+            store = solo;
+            solo = null;
+            WorldRestoreFailed = false;
+        }
         internal static bool SuppressWrites {get;set;}
         public static bool WorldRestoreFailed { get; private set; }
         public static string WorldRestoreError => MiningLocalization.Text(
@@ -248,7 +333,7 @@ namespace MiningSimulator.Ores
         public static string FilePath => System.IO.Path.Combine(Application.persistentDataPath, "Saves", "profile.json");
         public static GameSaveStore Store => ExistingStore ?? (store = new GameSaveStore(FilePath));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ClearRuntime() { store = null; SuppressWrites=false; WorldRestoreFailed = false; }
+        private static void ClearRuntime() { solo = store = null; SuppressWrites=false; WorldRestoreFailed = false; }
         private static bool Legacy(string key) => Store.Writable && Store.LegacyAllowed && !Store.IsKnown(key) && PlayerPrefs.HasKey(key);
         public static bool HasKey(string key) => !UseFiles ? PlayerPrefs.HasKey(key) : Store.Contains(key) || Legacy(key);
         public static string GetString(string key, string fallback = "")

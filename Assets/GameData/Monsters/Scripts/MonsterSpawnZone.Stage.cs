@@ -7,8 +7,6 @@ namespace MiningSimulator.Ores
     public sealed partial class MonsterSpawnZone
     {
         private float overtimeCredit;
-        private float? pendingOvertimeMusicPosition;
-        private AudioClip FirstOvertimeTrack => UsesStageDirector && CurrentStage == 1 ? spawnSettings.firstOvertimeTrack : null;
         private Canvas stageCanvas;
         private TMP_Text shrinePrompt;
         private Camera stageCamera;
@@ -18,7 +16,7 @@ namespace MiningSimulator.Ores
         private MonsterSpawnEntry overtimeEntry;
         public event System.Action OnFinalSwarmStarted;
         internal int HudEnemyCount => LivingCountOnField();
-        internal int HudEnemyCap => !HordeOnly && !IsOvertime && StagePhase is { } phase
+        internal int HudEnemyCap => !HordeOnly && RegularStageWavesActive && StagePhase is { } phase
             ? StageRosterLimit(phase)
             : LivingMonsterLimit;
 
@@ -30,6 +28,10 @@ namespace MiningSimulator.Ores
         internal float GhostSurgeSpeed => OvertimeMinutes >= GhostTuning.surgeAtMinute ? GhostTuning.surgeSpeedMultiplier : 1f;
 
         public bool IsOvertime => spawnSettings && !StageRunComplete && spawnElapsedSeconds >= CurrentStageDuration;
+        private float GhostWaveStartSeconds => Mathf.Max(CurrentStageDuration, GhostTuning.startAtMinute * 60f);
+        private bool IsPreGhostRegularWave => UsesStageDirector && IsOvertime && spawnSettings.overtimeEnemy &&
+            spawnElapsedSeconds < GhostWaveStartSeconds;
+        private bool RegularStageWavesActive => !StageRunComplete && (!IsOvertime || IsPreGhostRegularWave);
 
         private void InitializeStage()
         {
@@ -48,13 +50,13 @@ namespace MiningSimulator.Ores
             scaler.referenceResolution = new Vector2(1920,1080);
             scaler.matchWidthOrHeight = .5f;
             shrinePrompt = CreateStageLabel("Stage portal prompt", -92, 520, 38, 21);
-            chestWorldLabel = new WorldProximityLabel(transform, "Chest price (world)");
-            shrineWorldLabel = new WorldProximityLabel(transform, "Boss shrine (world)");
+            chestWorldLabel = new WorldProximityLabel(transform, "Chest price (world)", withBubble: true);
+            shrineWorldLabel = new WorldProximityLabel(transform, "Shrine interaction (world)");
+            bossShrineFeatures = FindAnyObjectByType<MapFeaturePopulator>();
             var combatHud = FindAnyObjectByType<HordeHudController>();
             if (combatHud)
             {
                 combatHud.Bind(this, player ? player.GetComponent<PlayerStats>() : null, wallet, stageCanvas);
-                FloatingDamagePoolManager.Instance?.Bind(stageCanvas);
             }
             hud.AddComponent<SurvivorPlayHud>().Initialize(this, player, wallet, (RectTransform)stageCanvas.transform, combatHud);
             shrinePrompt.transform.parent.SetAsLastSibling();
@@ -134,38 +136,88 @@ namespace MiningSimulator.Ores
             }
 
             var chest = stageLoot ? stageLoot.NearbyChest() : null;
-            if (chest)
-                chestWorldLabel.Show(chest.transform, stageCamera, stageLoot.WorldPriceText(),
-                    stageLoot.CanAffordNext ? new Color32(255, 218, 125, 255) : new Color32(255, 142, 121, 255));
+            if (stageLoot && stageLoot.CourierReplying)
+                chestWorldLabel.Show(stageLoot.CourierAnchor, stageCamera,
+                    MiningLocalization.TextKey("KITE_GOING", "I'm going!"), new Color32(138, 255, 250, 255), reply: true);
+            else if (chest)
+                chestWorldLabel.Show(chest.transform, stageCamera, stageLoot.WorldPriceText(chest),
+                    chest.Prepaid || stageLoot.CanAffordNext ? new Color32(255, 218, 125, 255) : new Color32(255, 142, 121, 255));
+            else if (stageLoot && stageLoot.NearbyFreeChestVisual() is { } freeChest)
+                chestWorldLabel.Show(freeChest, stageCamera,
+                    MiningLocalization.TextKey("SURVIVOR_CHEST_VIEW_PROMPT", "[E]  View chest"),
+                    new Color32(255, 218, 125, 255));
+            else if (stageLoot && stageLoot.NearbyPhone() is { } booth)
+                chestWorldLabel.Show(booth, stageCamera, stageLoot.PhonePrompt(),
+                    new Color32(154, 255, 242, 255), centered: true);
+            else if (stageLoot && stageLoot.CanTalkToCourier)
+                chestWorldLabel.Show(stageLoot.CourierAnchor, stageCamera,
+                    MiningLocalization.TextKey("KITE_TALK", "[E] Courier"), new Color32(255, 218, 125, 255));
             else chestWorldLabel.Hide();
 
-            var shrine = !IsOvertime && !StageRunComplete && !RuneStation.PlayerUsesRuneTime &&
-                (!UsesStageBossShrines || CanActivateStagePortal)
-                ? FindNearbyShrine() : null;
-            if (shrine != null)
-                shrineWorldLabel.Show(shrine.instance.transform, stageCamera,
-                    godBoss ? MiningLocalization.TextKey("SURVIVOR_GOD_ALREADY_ACTIVE", "Boss is already active") :
-                        MiningLocalization.TextKey("SURVIVOR_SUMMON_BOSS_WORLD", "Summon Boss"),
-                    new Color32(255, 226, 179, 255));
+            var forest = bossShrineFeatures ? bossShrineFeatures.NearbyForestShrine : null;
+            var boss = FocusedBossShrine();
+            Transform target = boss != null ? boss.instance.transform :
+                forest && forest.NeedsActivation ? forest.transform : null;
+            if (target && CanFocusShrine)
+                shrineWorldLabel.Show(target, stageCamera,
+                    boss != null && HasActiveShrineBoss ? MiningLocalization.TextKey("SURVIVOR_GOD_ALREADY_ACTIVE", "Boss is already active") :
+                        MiningLocalization.TextKey("FOREST_SHRINE_ACTIVATE", "[E] Activate"),
+                    new Color32(255, 226, 179, 255), centered: true);
             else shrineWorldLabel.Hide();
+        }
+
+        private const int BlackGhostSpawnsPerFrame = 24;
+        private const float BlackGhostSpawnsPerSecond = 300f;
+        private const float GhostSpawnsPerMinuteRamp = 35f;
+        private const float GhostRefillTargetSeconds = 4f;
+
+        private bool OvertimeSaturatesField => spawnElapsedSeconds >= GhostTuning.blackAtMinute * 60f;
+
+        private float GhostRate
+        {
+            get
+            {
+                if (!spawnSettings || !spawnSettings.overtimeEnemy || !IsOvertime || SkullCutoffReached ||
+                    spawnElapsedSeconds < GhostWaveStartSeconds) return 0f;
+
+                float whiteRate = spawnSettings.GhostsPerSecond((spawnElapsedSeconds - GhostWaveStartSeconds) / 60f, SpawnDifficulty);
+                if (!OvertimeSaturatesField) return whiteRate;
+
+                float minutesSinceBlack = spawnElapsedSeconds / 60f - GhostTuning.blackAtMinute;
+                return Mathf.Max(whiteRate, (BlackGhostSpawnsPerSecond + minutesSinceBlack * GhostSpawnsPerMinuteRamp) * SpawnDifficulty);
+            }
+        }
+
+        private int PlanOvertimeSpawns(float dt, int room, out float period)
+        {
+            period = 0f;
+            float rate = GhostRate;
+            if (dt <= 0f || rate <= 0f) return 0;
+            if (room <= 0) { overtimeCredit = 0f; return 0; }
+
+            bool refill = OvertimeSaturatesField;
+            int perFrame = refill ? BlackGhostSpawnsPerFrame : StageSpawnsPerFrame;
+            if (refill) rate = Mathf.Max(rate, room / GhostRefillTargetSeconds);
+            period = 1f / rate;
+
+            // Keep the white opening batch and discard any debt beyond one frame of work.
+            int burst = Mathf.Min(StageSpawnsPerFrame, ScaledBatchSize(spawnSettings.overtimeBatchSize));
+            overtimeCredit = !refill && spawnElapsedSeconds - dt < GhostWaveStartSeconds
+                ? burst * period : Mathf.Min(overtimeCredit + dt, perFrame * period);
+
+            return Mathf.Min(Mathf.Min(room, perFrame), Mathf.FloorToInt(overtimeCredit * rate + .00001f));
         }
 
         private void TickOvertime(float dt)
         {
-            float firstGhost = GhostTuning.startAtMinute * 60f;
-            if (!IsOvertime || !spawnSettings.overtimeEnemy || dt <= 0 || spawnElapsedSeconds < firstGhost) return;
-            float minutes = OvertimeMinutes;
-            float interval = Mathf.Max(Mathf.Max(.1f, spawnSettings.overtimeMinimumInterval),
-                spawnSettings.overtimeInterval / (SpawnDifficulty * Mathf.Pow(1.15f, Mathf.Floor(minutes * 4f))));
-            overtimeCredit += spawnElapsedSeconds - dt < firstGhost ? interval : dt;
-            if (overtimeCredit < interval) return;
-            overtimeCredit = 0;
+            int count = PlanOvertimeSpawns(dt, LivingMonsterLimit - LivingCountOnField(), out float period);
+            if (count <= 0) return;
             var entry = GetOvertimeEntry();
-            if (entry == null) return;
-
-            int count = ScaledBatchSize(spawnSettings.overtimeBatchSize);
             for (int i = 0; i < count; i++)
+            {
                 if (!SpawnOne(entry, overtime: true)) break;
+                overtimeCredit = Mathf.Max(0f, overtimeCredit - period);
+            }
         }
 
         private MonsterSpawnEntry GetOvertimeEntry()
@@ -177,10 +229,17 @@ namespace MiningSimulator.Ores
             return overtimeEntry;
         }
 
-        private bool TryGetOvertimeCandidate(out Vector3 position)
+        private bool TryGetOvertimeCandidate(out Vector3 position, bool widenSearch)
         {
             float min = spawnSettings.overtimeMinDistance;
             float max = Mathf.Max(min, spawnSettings.overtimeMaxDistance);
+            if (widenSearch)
+            {
+                // Give a blocked late wave more valid ground without spawning outside the recycle radius.
+                float outer = max + 18f;
+                if (hordeDespawnRadius > 0f) outer = Mathf.Min(outer, hordeDespawnRadius - 4f);
+                max = Mathf.Max(max, outer);
+            }
             float angle = Random.Range(0, 2 * Mathf.PI);
             float radius = Mathf.Sqrt(Random.Range(min * min, max * max));
             position = player.transform.position + new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle)) * radius;

@@ -45,7 +45,7 @@ public sealed class MiningLocalizationTool : EditorWindow
     private static LeanLocalization FindLocalization()
     {
         LeanLocalization lean =
-            UnityEngine.Object.FindFirstObjectByType<LeanLocalization>(
+            UnityEngine.Object.FindAnyObjectByType<LeanLocalization>(
                 FindObjectsInactive.Include);
 
         if (lean == null)

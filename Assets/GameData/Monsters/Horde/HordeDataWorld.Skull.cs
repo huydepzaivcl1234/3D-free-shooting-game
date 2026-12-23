@@ -92,7 +92,7 @@ namespace MiningSimulator.Ores
             ReleaseSkullDeathSlot();
             skullRecycleSlot = handleSlot;
             skullDeathSpecies = speciesIds[dense];
-            skullDeathTime = Time.time;
+            skullDeathTime = Time.unscaledTime;
             skullDeathPoint = positions[dense];
             skullDeathYaw = yaw[dense];
             skullDeathScale = tuning[skullDeathSpecies].modelScale * scales[dense];
@@ -107,7 +107,7 @@ namespace MiningSimulator.Ores
         private void DrawSkullDeath(Camera camera, Bounds bounds)
         {
             if (skullDeathSpecies < 0) return;
-            float phase = (Time.time - skullDeathTime) / .12f;
+            float phase = (Time.unscaledTime - skullDeathTime) / .12f;
             if (phase >= 1f) { ReleaseSkullDeathSlot(); return; }
             if (!camera) return;
             var point = skullDeathPoint + new float3(0f, 1.35f * phase, 0f);

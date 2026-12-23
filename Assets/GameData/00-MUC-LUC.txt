@@ -1,0 +1,37 @@
+JUST SURVIVAL • MỤC LỤC GAMEDATA
+
+01   QUEST     Unity → Game Data → 01 - Quests
+Quests/MiningQuestData.asset
+    Lọc nhiệm vụ ngày và tuần, tìm ID hoặc tên, mở dòng để chỉnh.
+    Target Amount là mục tiêu. Dùng {0} trong tên tiếng Anh và tiếng Việt.
+    Chọn Money hoặc Random Money để đặt số xu cố định hoặc khoảng thưởng.
+    Bật Danh sách đầy đủ để thêm, xóa, sắp thứ tự hoặc chỉnh lịch reset.
+    Khi thêm quest, đặt ID duy nhất. Giữ nguyên ID cũ để bảo toàn tiến độ.
+Quests/Scripts    Theo dõi tiến độ, nhận thưởng và bảng nhiệm vụ.
+Quests/Editor     Công cụ Inspector.
+
+02   SHOP      Unity → Game Data → 02 - Kite Shop
+Shop/MiningShopData.asset
+    Coin Packs xếp theo thứ tự trên kệ. Coins là xu nhận, Gem Cost là gem trả.
+    Icon nhận Sprite trong Shop/Icons/Coins. Gói thiếu icon sẽ không hiện.
+    Lucky Wheel đặt giá quay và phần thưởng riêng, kể cả vật phẩm.
+Shop/Scripts     Giao dịch, quầy Kite, vòng quay và giao diện trong trận.
+Shop/Editor      Công cụ Inspector và test giao dịch.
+Player/Scripts/Core/PlayerWallet.cs    Ví xu và gem.
+
+03   MENU VÀ NGÔN NGỮ
+Survivor/UI/MainMenu/Resources/Capsule Bonk UI Style.asset
+Survivor/UI/MainMenu/Diorama/Approved/Just Survival Style.asset
+    Gold Currency là icon ví. Cả hai dùng Shop/Icons/Coins/Coin.png.
+Localization/English.txt và Vietnamese.txt    Tìm KITE_SHOP_ để sửa lời thoại và nút.
+Survivor/UI/MainMenu/Scripts    Menu chính, trang skin và trang quest.
+UI/Runtime    Giao diện và mã dùng chung.
+
+04   GAMEPLAY
+Player, Combat, Monsters, Spawning, Tower    Nhân vật, chiến đấu, quái và tháp.
+Items, Cards, Runes, Upgrades, Rebirth    Vật phẩm và tiến trình nâng cấp.
+Maps, World, Navigation, Base, DayNight    Môi trường, địa hình và định vị.
+Survivor, Game, Achievements    Luật chơi, dữ liệu chế độ và thành tích.
+Multiplayer, Save    Phòng chơi, đồng bộ và lưu tiến độ.
+Audio, Animations    Âm thanh và chuyển động.
+Resources, Tools    Tài nguyên tải lúc chạy và tiện ích phát triển.

@@ -16,9 +16,8 @@ MonoBehaviour:
   pauseGameplay: 1
   englishTitle: MINING SIMULATOR
   vietnameseTitle: "M\xD4 PH\u1ECENG \u0110\xC0O M\u1ECE"
-  englishSubtitle: "Mine ores \u2022 Hire miners \u2022 Upgrade"
-  vietnameseSubtitle: "\u0110\xE0o qu\u1EB7ng \u2022 Thu\xEA th\u1EE3 m\u1ECF \u2022
-    N\xE2ng c\u1EA5p"
+  englishSubtitle: Survive the horde
+  vietnameseSubtitle: "Sống sót giữa bầy quái"
   englishGemAmountFormat: 'GEMS: {0}'
   vietnameseGemAmountFormat: "NG\u1ECCC: {0}"
   englishPlayLabel: PLAY

@@ -319,6 +319,13 @@ namespace MiningSimulator.Ores
         private const string ProgressSaveKey = "MiningSimulator.PlayerProgress.v1";
         private bool dirty, saveBlocked;
         private float nextSave;
+        public double RunDamage { get; private set; }
+        private double savedRunDamage;
+
+        internal void RecordHostileDamage(float lostHealth)
+        {
+            if (lostHealth > 0f && float.IsFinite(lostHealth)) RunDamage += lostHealth;
+        }
         [System.Serializable]
         private sealed class SavedProgress
         {
@@ -327,6 +334,7 @@ namespace MiningSimulator.Ores
             public float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
             public int appetiteKills; public float appetiteMaxHealth; public bool appetiteUnlocked;
             public int bossesDefeated;
+            public double runDamage;
             public int orbDrafts, orbBanishMask, orbRerollsUsed, orbBanishesUsed, chaosRarity, legacyChaosDrafts;
             public SurvivorUpgradeId[] blessingSlots;
             public int[] upgradeLevels;
@@ -349,7 +357,7 @@ namespace MiningSimulator.Ores
             var leech = FindBlessing(SurvivorUpgradeId.BlessLifeSteal);
             if (leech) LifeStealHealFraction = leech.healPercentOfDamage * .01f;
             gunSpecials=GetComponent<GameData.Player.Script.GunSpecialUpgrades>();
-            itemEffects = FindFirstObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
+            itemEffects = FindAnyObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
             if (coreData != null) SetProgress(coreData.startingLevel, coreData.startingExperience, coreData.experienceRequired);
             else if (data != null) SetProgress(data.startingLevel, data.startingExperience, data.experienceRequired);
             LoadProgress();ApplyBodySize();
@@ -418,6 +426,7 @@ namespace MiningSimulator.Ores
                     Debug.LogWarning("Player progression save is invalid or from an unsupported version. It is preserved until Reset Data.", this);
                     return;
                 }
+                savedRunDamage = RunDamage = double.IsFinite(saved.runDamage) ? System.Math.Max(0d, saved.runDamage) : 0d;
                 appetiteKills = Mathf.Max(0, saved.appetiteKills);
                 appetiteMaxHealth = SafeBonus(saved.appetiteMaxHealth);
                 appetiteUnlocked = saved.appetiteUnlocked;
@@ -472,10 +481,10 @@ namespace MiningSimulator.Ores
         }
         internal void SaveProgress(bool checkpoint = false)
         {
-            if (!Application.isPlaying || !dirty || saveBlocked || (data == null && coreData == null) ||
+            if (!Application.isPlaying || (!dirty && (!checkpoint || savedRunDamage == RunDamage)) || saveBlocked || (data == null && coreData == null) ||
                 (!checkpoint && MonsterSpawnZone.UsesCheckpointSaves)) return;
             GameSave.SetString(ProgressSaveKey, JsonUtility.ToJson(new SavedProgress
-            { appetiteKills=appetiteKills, appetiteMaxHealth=appetiteMaxHealth, appetiteUnlocked=appetiteUnlocked, legacyPhysicalPercent=legacyPhysicalPercent,legacyArmorFlat=legacyArmorFlat,legacyMagicFlat=legacyMagicFlat,legacyRegenFlat=legacyRegenFlat,bossesDefeated=BossesDefeated,upgradeLevels=upgradeLevels,upgradeTotals=upgradeTotals,level = Level, experience = Experience, requiredExperience = ExperienceRequired,
+            { runDamage=RunDamage, appetiteKills=appetiteKills, appetiteMaxHealth=appetiteMaxHealth, appetiteUnlocked=appetiteUnlocked, legacyPhysicalPercent=legacyPhysicalPercent,legacyArmorFlat=legacyArmorFlat,legacyMagicFlat=legacyMagicFlat,legacyRegenFlat=legacyRegenFlat,bossesDefeated=BossesDefeated,upgradeLevels=upgradeLevels,upgradeTotals=upgradeTotals,level = Level, experience = Experience, requiredExperience = ExperienceRequired,
                 orbDrafts = orbDrafts, orbBanishMask = orbBanishMask, orbRerollsUsed = orbRerollsUsed, orbBanishesUsed = orbBanishesUsed, chaosRarity = chaosRarity,
                 blessingSlots = blessingSlots, legacyChaosDrafts = legacyChaosDrafts, chaosTotals = chaosTotals,
                 cardDamage = CardDamage, cardHealth = CardHealth, cardAttackSpeed = CardAttackSpeed,
@@ -484,6 +493,7 @@ namespace MiningSimulator.Ores
                 cardRegenReductionPercent = CardRegenReductionPercent, cardHealingPercent = CardHealingPercent,
                 gunCardDamagePercent = GunCardDamagePercent, gunCardMagazineBonus = GunCardMagazineBonus,
                 gunCardBulletSpeedPercent = GunCardBulletSpeedPercent }));
+            savedRunDamage = RunDamage;
             GameSave.SetInt("MiningSimulator.SaveExists.v1", 1);
             GameSave.Save();
             dirty = false;
@@ -492,10 +502,11 @@ namespace MiningSimulator.Ores
         {
             GameSave.DeleteKey(ProgressSaveKey);
             GameSave.DeleteKey(RuneUpgradeProgress.SaveKey);
-            foreach (var player in FindObjectsByType<PlayerStats>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var player in FindObjectsByType<PlayerStats>(FindObjectsInactive.Include))
             {
                 var defaults = player.Data;
                 player.RuneUpgrades.Reset();
+                player.savedRunDamage = player.RunDamage = 0d;
                 player.ResetSkullWeakness(); player.appetiteKills = 0; player.appetiteMaxHealth = 0f; player.appetiteUnlocked = false;
                 System.Array.Clear(player.upgradeLevels,0,player.upgradeLevels.Length);System.Array.Clear(player.upgradeTotals,0,player.upgradeTotals.Length);
                 System.Array.Clear(player.chaosTotals, 0, player.chaosTotals.Length);

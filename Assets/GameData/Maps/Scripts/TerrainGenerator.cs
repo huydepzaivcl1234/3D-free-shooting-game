@@ -66,7 +66,7 @@ namespace MiningSimulator.Ores
         private string SizeKey => SeedKey + "/World Size";
         private string TerraceVersionKey => SeedKey + "/Terrace Version";
         private string LayoutKey => SeedKey + "/Layout";
-        private bool legacyTerraces, fillSurfaceDips;
+        private bool legacyTerraces, fillSurfaceDips, flattenTerraceSurfaces;
         private float terraceDescent, surfaceRelief;
 
         public int Seed => seed;
@@ -86,7 +86,7 @@ namespace MiningSimulator.Ores
             MigratesLegacyRun = resume && !GameSave.HasKey(SeedKey);
             int nextSeed = resume
                 ? GameSave.GetInt(SeedKey, GameSave.GetInt("Survivor.UnityTerrain.Seed/" + gameObject.scene.path, GameSave.GetInt(previousKey, seed)))
-                : randomizeNewRun ? Guid.NewGuid().GetHashCode() : seed;
+                : CoopRoom.Playing ? CoopRoom.Seed : randomizeNewRun ? Guid.NewGuid().GetHashCode() : seed;
             if (resume)
             {
                 worldSize = Mathf.Max(80f, GameSave.GetFloat(SizeKey, 160f));
@@ -108,6 +108,11 @@ namespace MiningSimulator.Ores
                     fillSurfaceDips = islandSettings.layout.fillSurfaceDips;
                     MigratesLegacyRun = true;
                 }
+                if (islandSettings && UsesBlocks && flattenTerraceSurfaces != islandSettings.layout.flattenTerraceSurfaces)
+                {
+                    flattenTerraceSurfaces = islandSettings.layout.flattenTerraceSurfaces;
+                    MigratesLegacyRun = true;
+                }
                 GenerateCurrentLayout(nextSeed);
             }
             else Generate(nextSeed);
@@ -121,7 +126,7 @@ namespace MiningSimulator.Ores
             GameSave.SetString(LayoutKey, JsonUtility.ToJson(new SurvivorIslandSettings.Layout
             {
                 worldSize = worldSize, tilesPerSide = tilesPerSide, terraceSteps = terraceSteps, maxHeight = maxHeight,
-                fillSurfaceDips = fillSurfaceDips,
+                fillSurfaceDips = fillSurfaceDips, flattenTerraceSurfaces = flattenTerraceSurfaces,
                 hilliness = hilliness, cliffSharpness = cliffSharpness, noiseScale = noiseScale,
                 terraceDescent = terraceDescent, surfaceRelief = surfaceRelief,
                 rampHalfWidth = rampHalfWidth, rampHalfLength = rampHalfLength,
@@ -155,6 +160,7 @@ namespace MiningSimulator.Ores
         {
             if (layout == null) return;
             fillSurfaceDips = layout.fillSurfaceDips;
+            flattenTerraceSurfaces = layout.flattenTerraceSurfaces;
             worldSize = Mathf.Clamp(layout.worldSize, 80f, 480f);
             tilesPerSide = Mathf.Clamp(layout.tilesPerSide, 4, 32);
             terraceSteps = Mathf.Clamp(layout.terraceSteps, 2, 7);
@@ -201,11 +207,21 @@ namespace MiningSimulator.Ores
                 RasterizeTiles(tiers, slopes, heights, dirt, relief);
                 if (PrepareSpawns(heights, dirt, cells, random))
                 {
-                    if (!fillSurfaceDips || relief == null) break;
-                    // Validate the original terrain first so filling dips doesn't pick a different map for this seed.
-                    for (int z = 0; z < relief.GetLength(0); z++)
-                    for (int x = 0; x < relief.GetLength(1); x++)
-                        relief[z, x] = Mathf.Max(0f, relief[z, x]);
+                    // Keep the original seed/layout validation before changing the terrace surface.
+                    if (fillSurfaceDips && relief != null)
+                    {
+                        for (int z = 0; z < relief.GetLength(0); z++)
+                        for (int x = 0; x < relief.GetLength(1); x++)
+                            relief[z, x] = Mathf.Max(0f, relief[z, x]);
+                        RasterizeTiles(tiers, slopes, heights, dirt, relief);
+                        if (!PrepareSpawns(heights, dirt, cells, new System.Random(seed)))
+                        {
+                            heights = null;
+                            continue;
+                        }
+                    }
+                    if (!flattenTerraceSurfaces || relief == null) break;
+                    relief = null;
                     RasterizeTiles(tiers, slopes, heights, dirt, relief);
                     if (PrepareSpawns(heights, dirt, cells, new System.Random(seed))) break;
                 }
@@ -237,7 +253,7 @@ namespace MiningSimulator.Ores
                 data.size = new Vector3(worldSize, maxHeight, worldSize);
                 terrain.terrainData = data;
                 data.SetHeights(0, 0, heights);
-                data.terrainLayers = layers;
+                data.terrainLayers = Application.isPlaying ? OpalBiomeGraphics.TerrainLayers(layers) : layers;
                 surfaceCollider.terrainData = null;
                 surfaceCollider.terrainData = data;
                 Paint(data, dirt);

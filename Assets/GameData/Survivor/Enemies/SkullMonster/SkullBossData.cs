@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace MiningSimulator.Ores
 {
@@ -13,12 +14,13 @@ namespace MiningSimulator.Ores
         [Min(0f)] public float armor = 1000f, magicResistance = 1000f;
         [Min(.01f)] public float initialSpeed = .12f, speedPerSecond = .055f;
         [Min(1.01f)] public float chaseSpeedOverPlayer = 1.15f;
-        [Min(.01f)] public float initialAttackSpeed = .1f, maximumAttackSpeed = 5f;
-        [Min(1f)] public float rampSeconds = 600f;
+        [FormerlySerializedAs("maximumAttackSpeed"), Min(.01f)] public float attackSpeed = 5f;
+        [FormerlySerializedAs("rampSeconds"), Min(1f)] public float controlRampSeconds = 600f;
         [Min(.1f)] public float attackRange = 2f;
         [Range(0,100)] public float lifeStealPercent = 20f;
-        [Min(0f)] public float initialPhysicalDamage = 1f, initialMagicDamage = 1f, damagePerStep = 1f, maximumDamage = 10000f;
-        [Min(.1f)] public float damageStepSeconds = 10f;
+        [FormerlySerializedAs("initialPhysicalDamage"), Min(0f)] public float physicalDamage = 1000f;
+        [FormerlySerializedAs("initialMagicDamage"), Min(0f)] public float magicDamage = 1f;
+        [Range(0,100)] public float biteTrueMaxHealthPercent = 5f;
 
         [Header("Boss skills")]
         [Min(.1f)] public float healInterval = 2f, meteorInterval = 10f, meteorTravel = 3f, meteorRadius = 5f;

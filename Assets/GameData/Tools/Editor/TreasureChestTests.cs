@@ -122,9 +122,12 @@ public sealed class TreasureChestTests
             Assert.That(cost.text, Is.EqualTo(chest.RepairCost.ToString("0.##")));
             Assert.That(chest.RepairCost, Is.GreaterThan(0));
             Assert.That(button.gameObject.activeSelf, Is.False);
-            Assert.That(((UnityEngine.UI.Image)button.targetGraphic).sprite, Is.EqualTo(chest.Data.repairButtonSprite));
-            Assert.That(chest.Data.repairButtonSprite, Is.Not.Null);
-            Assert.That(button.GetComponent<RectTransform>().sizeDelta, Is.EqualTo(new Vector2(340,89)));
+            Assert.That(((UnityEngine.UI.Image)button.targetGraphic).sprite, Is.EqualTo(chest.Data.levelBadge).And.Not.Null);
+            Assert.That(button.GetComponent<RectTransform>().sizeDelta, Is.EqualTo(new Vector2(498,36)));
+            chest.Health.DealDamage(500f, CombatDamageType.True);
+            typeof(TreasureChestHud).GetMethod("Refresh", flags).Invoke(hud, null);
+            Assert.That(chest.IsBroken, Is.True);
+            Assert.That(button.gameObject.activeSelf, Is.True);
         }
         finally { Object.DestroyImmediate(root); }
     }
@@ -198,7 +201,7 @@ public sealed class TreasureChestTests
         {
             var zone = root.AddComponent<MonsterSpawnZone>();
             Assert.That(zone.CalculateDailyMonsterCount(999, day), Is.EqualTo(expected));
-            Assert.That(MonsterSpawnZone.MaximumLivingMonsters, Is.EqualTo(50));
+            Assert.That(MonsterSpawnZone.MaximumLivingMonsters, Is.EqualTo(3000));
         }
         finally { Object.DestroyImmediate(root); }
     }
@@ -323,7 +326,7 @@ Assert.That(health.MaxHealth,Is.EqualTo(d.MaxHealth(2)));
             var valid = typeof(MonsterSpawnZone).GetMethod("IsValidSpawnDistance", flags);
             for (int i = 0; i < 128; i++)
             {
-                var args = new object[] { Vector3.zero };
+                var args = new object[] { Vector3.zero, false };
                 Assert.That((bool)sample.Invoke(zone, args), Is.True);
                 var point = (Vector3)args[0];
                 Assert.That(Vector3.Distance(point, chest.transform.position), Is.InRange(11.999f, 16.001f));
@@ -352,7 +355,7 @@ Assert.That(health.MaxHealth,Is.EqualTo(d.MaxHealth(2)));
             typeof(TreasureChest).GetMethod("Awake", flags).Invoke(chest, null);
             chest.Health.ConfigureSpawnHealth(500);
             chest.Health.DealDamage(250, CombatDamageType.True);
-            typeof(TreasureChest).GetField("<Experience>k__BackingField", flags).SetValue(chest, 5f);
+            typeof(TreasureChest).GetField("<Experience>k__BackingField", flags).SetValue(chest, chest.ExperienceRequired * .5f);
             var hud = root.GetComponent<TreasureChestHud>(); hud.Bind(chest);
             var hp = (UnityEngine.UI.Image)typeof(TreasureChestHud).GetField("hp", flags).GetValue(hud);
             var xp = (UnityEngine.UI.Image)typeof(TreasureChestHud).GetField("xp", flags).GetValue(hud);
@@ -362,8 +365,9 @@ Assert.That(health.MaxHealth,Is.EqualTo(d.MaxHealth(2)));
             Assert.That(xp.fillAmount, Is.EqualTo(.5f).Within(.001f));
             Assert.That(hp.sprite.texture.width, Is.GreaterThan(100));
             Assert.That(hp.type, Is.EqualTo(UnityEngine.UI.Image.Type.Sliced));
-            Assert.That(hp.rectTransform.sizeDelta.x, Is.EqualTo(243f).Within(.01f));
-            Assert.That(hp.rectTransform.anchoredPosition.x, Is.EqualTo(4f));
+            var track = (RectTransform)hp.rectTransform.parent;
+            Assert.That(hp.rectTransform.rect.width, Is.EqualTo((track.rect.width - 6f) * .5f).Within(.01f));
+            Assert.That(hp.rectTransform.anchoredPosition.x, Is.EqualTo(3f));
             Assert.That(hp.sprite.border.x, Is.GreaterThan(0));
             var frame = root.GetComponentsInChildren<UnityEngine.UI.Image>(true);
             Assert.That(System.Array.Exists(frame, image => image.name == "Panel frame" && image.sprite != null), Is.True);
@@ -377,7 +381,7 @@ Assert.That(health.MaxHealth,Is.EqualTo(d.MaxHealth(2)));
     }
 
 
-[Test] public void SameDayResetRebuildsExhaustedEncounterSchedule()
+[Test] public void SameDayResetClearsExhaustedTimedEncounterAndPendingBatch()
     {
         var root = new GameObject("Isolated encounter reset"); root.SetActive(false);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -392,17 +396,25 @@ Assert.That(health.MaxHealth,Is.EqualTo(d.MaxHealth(2)));
             typeof(MonsterSpawnZone).GetField("monsters", flags).SetValue(zone,
                 new System.Collections.Generic.List<MonsterSpawnEntry> { new MonsterSpawnEntry { prefab = prefab, minimumPlayerLevel = 1 } });
             typeof(MonsterSpawnZone).GetField("scheduledDay", flags).SetValue(zone, clock.DayNumber);
-            typeof(MonsterSpawnZone).GetField("nextWave", flags).SetValue(zone, 99);
+            var type = typeof(MonsterSpawnZone);
+            type.GetField("nextWave", flags).SetValue(zone, 99);
+            type.GetField("spawnElapsedSeconds", flags).SetValue(zone, 730f);
+            type.GetField("spawnCredit", flags).SetValue(zone, 7f);
+            type.GetField("nextTimedRetry", flags).SetValue(zone, 15f);
+            type.GetField("spawnKills", flags).SetValue(zone, 20);
+            type.GetField("pendingStageSpawns", flags).SetValue(zone, 4);
+            type.GetField("initialMonsterSpawned", flags).SetValue(zone, true);
             int day = clock.DayNumber;
             zone.ResetEncounter();
             Assert.That(zone.ForecastDay, Is.EqualTo(day));
-            Assert.That(typeof(MonsterSpawnZone).GetField("nextWave", flags).GetValue(zone), Is.EqualTo(0));
-            Assert.That(zone.DailyForecast.Count, Is.GreaterThan(0));
-            foreach (var entry in zone.DailyForecast)
-            {
-                Assert.That(entry.Remaining, Is.GreaterThan(0));
-                Assert.That(entry.Skipped, Is.Zero);
-            }
+            Assert.That(zone.SpawnElapsedSeconds, Is.Zero);
+            Assert.That(zone.SpawnKills, Is.Zero);
+            Assert.That(type.GetField("nextWave", flags).GetValue(zone), Is.EqualTo(0));
+            Assert.That(type.GetField("spawnCredit", flags).GetValue(zone), Is.EqualTo(0f));
+            Assert.That(type.GetField("nextTimedRetry", flags).GetValue(zone), Is.EqualTo(0f));
+            Assert.That(type.GetField("pendingStageSpawns", flags).GetValue(zone), Is.EqualTo(0));
+            Assert.That(type.GetField("initialMonsterSpawned", flags).GetValue(zone), Is.EqualTo(false));
+            Assert.That(zone.CurrentSpawnsPerSecond, Is.GreaterThan(0f));
         }
         finally { Object.DestroyImmediate(root); Random.state = state; }
     }

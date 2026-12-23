@@ -9,20 +9,35 @@ namespace MiningSimulator.Ores
         // Indexed by stable handle so dense swaps never move the animation state.
         private NativeArray<int> barSlots;
         private NativeArray<float2> barTransitions;
+        private PeriodicBarDamage[] pendingBars;
         private NativeList<int> damagedBars;
         private HordeHealthBarRenderer healthBars;
 
         private void InitializeHealthBars(int capacity)
         {
+            pendingBars = new PeriodicBarDamage[capacity];
             barSlots = new NativeArray<int>(capacity, Allocator.Persistent);
             barTransitions = new NativeArray<float2>(capacity, Allocator.Persistent);
             damagedBars = new NativeList<int>(capacity, Allocator.Persistent);
             healthBars = new HordeHealthBarRenderer(capacity + 256);
         }
 
-        private void TrackBarDamage(int id, float previousRatio)
+        internal float DisplayBarRatio(int id, int dense, double now)
+        {
+            float maximum = maxHPs[dense];
+            return pendingBars[id].Display(currentHPs[dense], maximum, now) / maximum;
+        }
+
+        private void TrackBarDamage(int id, float previousRatio, float periodicAmount = 0)
         {
             float now = Time.time;
+            ref var bar = ref pendingBars[id];
+            if (bar.pending > 0)
+            {
+                float max = maxHPs[denseByHandle[id]];
+                previousRatio = bar.Display(previousRatio * max, max, Time.timeAsDouble) / max;
+            }
+            if (periodicAmount > 0) bar.Record(periodicAmount, Time.timeAsDouble);
             float ghostRatio = previousRatio;
             if (barSlots[id] < 0)
             {
@@ -54,11 +69,19 @@ namespace MiningSimulator.Ores
             if (restored <= currentHPs[dense]) return;
             currentHPs[dense] = restored;
             int id = handles[dense].index;
+            if (restored >= max) pendingBars[id] = default;
             if (restored >= max && !IsElite(dense)) RemoveHealthBar(id);
-            else barTransitions[id] = new float2(restored / max, Time.time);
+            else barTransitions[id] = new float2(restored / max, barTransitions[id].y);
         }
 
-        internal int DenseIndexForHealthBar(int id) => denseByHandle[id];
+        internal int VisibleBarIndex(int id,float lastVisibleHit)
+        {
+            int dense=denseByHandle[id];
+            // Healing can reset the ghost fill, but never extends the last damage deadline.
+            if (affiliations[dense]!=0 || barTransitions[id].y>lastVisibleHit) return dense;
+            RemoveHealthBar(id);
+            return -1;
+        }
 
         internal float3 HealthBarAnchor(int dense) => positions[dense] +
             new float3(0f, tuning[speciesIds[dense]].barHeight * scales[dense] + .16f, 0f);

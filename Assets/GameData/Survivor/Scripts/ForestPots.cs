@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
+    [Unity.Burst.BurstCompile]
     internal sealed class ForestPots : MonoBehaviour
     {
         internal static ForestPots Active { get; private set; }
@@ -14,6 +15,7 @@ namespace MiningSimulator.Ores
         private int count;
         private CharacterHealth actor;
         private XPGemManager pickups;
+        private MiningAudioManager audioManager;
         private Camera view;
         private Bounds bounds;
 
@@ -25,6 +27,7 @@ namespace MiningSimulator.Ores
             actor = player;
             view = Camera.main;
             pickups = XPGemManager.For(stats);
+            audioManager = FindAnyObjectByType<MiningAudioManager>();
             pickups.PrepareNativePickups();
             instances = new NativeArray<HordeGpuInstance>(Capacity, Allocator.Persistent);
             batch = new HordeIndirectBatch(BuildPot(), Capacity, null, new Color(.74f,.36f,.19f), ownMesh:true);
@@ -69,21 +72,43 @@ namespace MiningSimulator.Ores
             batch.Draw(instances,count,view,bounds);
         }
 
-        internal void Strike(float3 from,float3 to,float radius)
+        // Only 30 pots exist. Do the broad-phase in Burst, but leave swap-removal,
+        // RNG and reward callbacks here, in their original descending order.
+        [Unity.Burst.BurstCompile]
+        private static uint CollectHits(ref NativeArray<HordeGpuInstance> pots, int count,
+            in float3 from, in float3 to, float radius)
         {
             float3 delta = to-from;
             float inv = 1f/math.max(.00001f,math.lengthsq(delta));
+            uint hits = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                float3 p = pots[i].matrix.c3.xyz + new float3(0,.45f,0);
+                float t = math.saturate(math.dot(p-from,delta)*inv);
+                if (math.distancesq(p,from+t*delta) < radius*radius) hits |= 1u << i;
+            }
+            return hits;
+        }
+
+        internal void Strike(float3 from,float3 to,float radius)
+        {
+            if (count == 0) return;
+            uint hits = CollectHits(ref instances, count, from, to, radius);
+            if (hits == 0) return;
+            Vector3? soundPosition = null;
             for (int i=count-1;i>=0;i--)
             {
+                if ((hits & (1u << i)) == 0) continue;
                 float3 p = instances[i].matrix.c3.xyz + new float3(0,.45f,0);
-                float t = math.saturate(math.dot(p-from,delta)*inv);
-                if (math.distancesq(p,from+t*delta) >= radius*radius) continue;
                 instances[i] = instances[--count];
+                soundPosition ??= (Vector3)p;
                 float roll = UnityEngine.Random.value;
                 if (roll < .65f) pickups.DropPickup(PickupType.Gold,p,1f);
                 else if (roll < .90f) pickups.DropPickup(PickupType.Heal,p,.15f);
                 else pickups.DropPickup(PickupType.MagnetAll,p,1f);
             }
+            if (soundPosition is { } position && audioManager)
+                audioManager.PlayPotBreakSfx(position);
         }
 
         private static Mesh BuildPot()

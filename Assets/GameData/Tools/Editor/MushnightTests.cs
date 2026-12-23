@@ -83,7 +83,7 @@ public sealed class MushnightTests
         finally { Object.DestroyImmediate(root); }
     }
 
-    [Test] public void NightRosterUsesSeparateNonAttackingSpecies()
+    [Test] public void NightThiefIsSeparateAndRetainsPlayerHuntContactDamage()
     {
         var roster = AssetDatabase.LoadAssetAtPath<MonsterSpawnRoster>("Assets/Resources/MonsterSpawnRoster.asset");
         Assert.That(roster.nightThief.prefab, Is.Not.Null);
@@ -92,7 +92,8 @@ public sealed class MushnightTests
         Assert.That(data, Is.Not.Null);
         Assert.That(data.mushnight.enabled, Is.True);
         Assert.That(data.boss.enabled, Is.False);
-        Assert.That(data.combat.damage, Is.Zero);
+        // Player hunt uses combat data. In chest defense the thief runs its steal behavior instead.
+        Assert.That(data.combat.damage, Is.EqualTo(.1f));
         Assert.That(data.mushnight.stealSeconds, Is.EqualTo(3));
         foreach (var entry in roster.Entries) Assert.That(entry.prefab, Is.Not.SameAs(roster.nightThief.prefab));
     }

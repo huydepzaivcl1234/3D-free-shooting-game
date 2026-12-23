@@ -21,8 +21,11 @@ namespace GameData.Player.Script
         private int startupSlot;
         private bool saveBlocked;
         private const string Key="Survivor.DailyLoot.v1";
-        [Serializable] private sealed class BoxProgress {public bool shiny,collected,bonus;public SurvivorLootBox.SavedBox runtime;}
-        [Serializable] private sealed class Progress {public int version=5,day=-1,rerollsUsed,paidOpenCount,pendingSupportReward,queuedFreeRewards;public uint supportBanishMask;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
+        [Serializable] private sealed class BoxProgress {public Shipment shipment;public bool shiny,collected,bonus;public SurvivorLootBox.SavedBox runtime;}
+        [Serializable] private sealed class Progress {
+            public int phoneCalls, phoneSeed;
+            public List<Vector3> phoneSpots;
+            public bool courierReward;public float courierCooldown;public int courierOrderSize,courierUnitCents;public int version=5,day=-1,rerollsUsed,paidOpenCount,pendingSupportReward,queuedFreeRewards;public uint supportBanishMask;public bool shiny,collected,exhaustionRolled;public Vector3 origin;public float layoutAngle;public List<BoxProgress> boxes=new();public List<SurvivorUpgradeId> chestBanishes=new();}
         private Progress progress=new();
         internal IReadOnlyList<SurvivorUpgradeId> ChestBanishes => progress.chestBanishes;
         internal void BanishChestAbility(SurvivorUpgradeId id)
@@ -70,6 +73,7 @@ namespace GameData.Player.Script
 
         private void Start()
         {
+            phoneData = Resources.Load<KitePhoneBoothData>("KitePhone/Kite Phone Booth");
             mapFeatures = FindAnyObjectByType<MapFeaturePopulator>();
             wallet = cards && cards.Player ? cards.Player.GetComponent<PlayerWallet>() : null;
             if (!wallet) wallet = FindAnyObjectByType<PlayerWallet>();
@@ -80,10 +84,13 @@ namespace GameData.Player.Script
         private bool freeRewardNeedsSave;
         private void Update()
         {
+            if (UpdateCourierOffer()) return;
             if (!saveBlocked && Time.timeScale > 0f && Time.time >= retryAt &&
                 (progress.version < 4 || !CollectedToday || !progress.exhaustionRolled)) RefreshMorning();
 
             if (Time.timeScale <= 0f) return;
+            if (!HasPendingSupportReward && progress.queuedFreeRewards == 0) TickCourier();
+            if (kite) PlacePhones();
             if (progress.queuedFreeRewards > 0 && TryPrepareFreeSupportReward(1))
                 progress.queuedFreeRewards--;
             if (HasPendingSupportReward)
@@ -99,16 +106,32 @@ namespace GameData.Player.Script
 
             if (keyboard?.eKey.wasPressedThisFrame != true) return;
             var target = NearbyChest();
-            if (!target) return;
+            if (!target)
+            {
+                if (ClaimsNearbyFreeChest) return;
+                if (NearbyPhone()) OpenPhone();
+                else if (CanTalkToCourier) OpenCourierOffer();
+                return;
+            }
             interactionFrame = Time.frameCount;
             SurvivorChestRewardPanel.Show(this, target);
         }
 
-        internal float NextGoldPrice => (float)Math.Round(
-            5d * Math.Pow(1.0125d, Mathf.Clamp(progress.paidOpenCount, 0, 51)), 2, MidpointRounding.AwayFromZero);
+        internal float NextGoldPrice => data ? PaidChestGoldPrice(data, progress.paidOpenCount) : 0f;
 
-        internal string PriceLabel => NextGoldPrice.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-        internal bool CanAffordNext => wallet && wallet.CurrentMoney >= NextGoldPrice;
+        internal static float PaidChestGoldPrice(SurvivorLootData data, int paidOpenCount)
+        {
+            int increases = Mathf.Clamp(paidOpenCount, 0, 51);
+            // The first chest has the base price; the fifth uses the fourth increase.
+            int early = Mathf.Min(increases, Mathf.Max(1, data.earlyChestCount) - 1);
+            double gold = Mathf.Max(0f, data.startingChestGoldPrice) *
+                Math.Pow(1d + Mathf.Max(0f, data.earlyChestPriceIncreasePercent) * .01d, early) *
+                Math.Pow(1d + Mathf.Max(0f, data.lateChestPriceIncreasePercent) * .01d, increases - early);
+            return (float)Math.Round(gold, 2, MidpointRounding.AwayFromZero);
+        }
+
+        internal string PriceLabel => MiningMoneyFormatter.Format(NextGoldPrice);
+        internal bool CanAffordNext => data && wallet && wallet.CurrentMoney >= NextGoldPrice;
         internal PlayerStats RewardPlayer => cards ? cards.Player : null;
         internal bool HasSupportChestReward => RewardPlayer && RewardPlayer.Support &&
             RewardPlayer.Support.HasChestReward(progress.supportBanishMask);
@@ -120,10 +143,13 @@ namespace GameData.Player.Script
                 upgrades.TryGrantReward(reward, pillarKey);
         }
 
+        private bool CanPrepareFreeSupportReward => isActiveAndEnabled && Time.timeScale > 0f &&
+            !HasPendingSupportReward && !saveBlocked && cards && cards.CanCollect && RewardPlayer && RewardPlayer.Support &&
+            RewardPlayer.Support.CanReceiveReward;
+
         internal bool TryPrepareFreeSupportReward(int rewards)
         {
-            if (HasPendingSupportReward || saveBlocked || RunCheckpoint.IsRestoring || GameSave.SuppressWrites ||
-                !GameSave.Store.Writable || !cards || !cards.CanCollect || !RewardPlayer || !RewardPlayer.Support ||
+            if (!CanPrepareFreeSupportReward ||
                 !RewardPlayer.Support.TryRollReward(1.5f + Mathf.Max(0f, RewardPlayer.LuckBonus), progress.supportBanishMask, out var reward))
                 return false;
             progress.pendingSupportReward = (int)reward + 1;
@@ -141,11 +167,24 @@ namespace GameData.Player.Script
             GameSaveHost.RequestCheckpoint();
         }
 
+        internal bool AutoRollCourier => progress.courierReward && HasPendingSupportReward;
         internal bool HasPendingSupportReward => progress.pendingSupportReward > 0;
         internal SupportUpgradeId PendingSupportReward => (SupportUpgradeId)(progress.pendingSupportReward - 1);
         internal int SupportBanishesRemaining => data ? Mathf.Max(0, data.supportBanishesPerRun -
             Unity.Mathematics.math.countbits(progress.supportBanishMask)) : 0;
-        internal bool ClaimsInteract => interactionFrame == Time.frameCount || NearbyChest();
+        internal bool ClaimsPaidChestInteract => interactionFrame == Time.frameCount || NearbyChest();
+        internal bool ClaimsInteract => ClaimsPaidChestInteract || CanTalkToCourier || ClaimsNearbyFreeChest || NearbyPhone();
+        private bool ClaimsNearbyFreeChest =>
+            (TryGetOpenableFreeChests(out var gems) && gems.HasNearbyFreeChest);
+
+        internal Transform NearbyFreeChestVisual() =>
+            TryGetOpenableFreeChests(out var gems) ? gems.NearbyFreeChestVisual() : null;
+
+        private bool TryGetOpenableFreeChests(out XPGemManager gems)
+        {
+            gems = null;
+            return CanPrepareFreeSupportReward && HasSupportChestReward && RewardPlayer.TryGetComponent(out gems);
+        }
 
         internal SurvivorLootBox NearbyChest()
         {
@@ -164,11 +203,24 @@ namespace GameData.Player.Script
             return nearest;
         }
 
-        internal string WorldPriceText()
+        private int displayedChestPriceIndex = -1;
+        private SurvivorLootData displayedLootData;
+        private string displayedLanguage, displayedPrice;
+
+        internal string WorldPriceText(SurvivorLootBox chest)
         {
             if (!HasSupportChestReward)
                 return MiningLocalization.Text("Maxed", "Đã tối đa");
-            return "[E] " + PriceLabel + " " + MiningLocalization.Text("gold", "vàng");
+            if (chest.Prepaid) return MiningLocalization.TextKey("SURVIVOR_CHEST_VIEW_PROMPT", "[E]  View chest");
+            string language = MiningLocalization.CurrentLanguageName;
+            if (displayedChestPriceIndex != progress.paidOpenCount || displayedLanguage != language || displayedLootData != data)
+            {
+                displayedChestPriceIndex = progress.paidOpenCount;
+                displayedLanguage = language;
+                displayedLootData = data;
+                displayedPrice = "[E] " + PriceLabel + " " + MiningLocalization.Text("gold", "vàng");
+            }
+            return displayedPrice;
         }
         private void Load()
         {
@@ -221,7 +273,7 @@ namespace GameData.Player.Script
             foreach (var box in boxes) if (box) { box.gameObject.SetActive(false); Destroy(box.gameObject); }
             boxes.Clear();
         }
-        public void ResetProgress(){GameSave.DeleteKey(Key);progress=new();saveBlocked=false;ClearBoxes();retryAt=0;}
+        public void ResetProgress(){ResetCourier();GameSave.DeleteKey(Key);progress=new();saveBlocked=false;ClearBoxes();retryAt=0;}
         public bool RefreshMorning() => RefreshMorning(false);
 
         internal bool PrepareStartupStep()
@@ -302,7 +354,7 @@ namespace GameData.Player.Script
                 {
                     point = record.runtime.falling ? record.runtime.landing : record.runtime.position;
                     Vector3 savedPosition = point;
-                    if (terrain != null)
+                    if (terrain != null && record.shipment != Shipment.Delivered)
                     {
                         var grid = WorldNavigationGrid.Instance;
                         bool validGround = terrain.TryGetFlatSupport(point, rule.clearance, out point, out _) &&
@@ -316,9 +368,15 @@ namespace GameData.Player.Script
                     }
                     correctSavedPosition = record.runtime.falling || (savedPosition - point).sqrMagnitude > .000001f;
                 }
+                else if (CoopRoom.Guest && !record.bonus)
+                {
+                    if (!CoopRoom.Current.TryChest(i, out point, out record.shiny)) continue;
+                }
                 else if (!TryFindPosition(i, densityOrigin, out point))
                     continue;
 
+                if (CoopRoom.Playing && !CoopRoom.Guest && !record.bonus)
+                    CoopRoom.Current.ShareChest(i, point, record.shiny);
                 SpawnBox(i, point);
                 lootPositions.Add(point);
                 if (terrain != null)
@@ -344,6 +402,7 @@ namespace GameData.Player.Script
             boxes[index] = box;
 
             box.Configure(this, record.shiny);
+            box.Shipping = record.shipment;
             if (record.runtime != null) box.RestoreRuntime(record.runtime);
             WorldActorVisibility.Attach(go);
             BoxesSpawned++;
@@ -469,7 +528,7 @@ namespace GameData.Player.Script
         internal bool TryOpenFromPanel(SurvivorLootBox box, RectTransform panel, out SupportUpgradeId reward)
         {
             reward = default;
-            var coordinator = FindFirstObjectByType<UiPanelCoordinator>();
+            var coordinator = FindAnyObjectByType<UiPanelCoordinator>();
             return coordinator && coordinator.isActiveAndEnabled && !coordinator.IsMainMenuOpen &&
                 coordinator.IsOpenPanel(panel) && TryPurchase(box, true, out reward);
         }
@@ -483,6 +542,7 @@ namespace GameData.Player.Script
 
             // Consume the pending offer before notifying listeners that could re-enter this method.
             progress.pendingSupportReward = 0;
+            progress.courierReward = false;
             if (banish)
                 progress.supportBanishMask |= 1u << (int)id;
             else if (!RewardPlayer.Support.TryGrantReward(id))
@@ -506,7 +566,7 @@ namespace GameData.Player.Script
                 !cards.Player.TryGetComponent<CharacterHealth>(out var health) || health.Health <= 0 ||
                 !wallet || saveBlocked || GameSave.SuppressWrites || !GameSave.Store.Writable || RunCheckpoint.IsRestoring)
                 return false;
-            if ((cards.Player.transform.position - box.transform.position).sqrMagnitude > data.pickupRadius * data.pickupRadius)
+            if (!box.Prepaid && (cards.Player.transform.position - box.transform.position).sqrMagnitude > data.pickupRadius * data.pickupRadius)
                 return false;
 
             opening = true;
@@ -514,9 +574,9 @@ namespace GameData.Player.Script
             {
                 float boost = box.Shiny ? 1f + Mathf.Max(0, data.shinyRarityBonusPercent) * .01f : 1f;
                 var upgrades = PlayerSupportUpgrades.For(cards.Player);
-                if (!upgrades || !CanAffordNext ||
+                if (!upgrades || (!box.Prepaid && !CanAffordNext) ||
                     !upgrades.TryRollReward(boost + Mathf.Max(0f, cards.Player.LuckBonus), progress.supportBanishMask, out reward) ||
-                    !wallet.TrySpend(NextGoldPrice)) return false;
+                    (!box.Prepaid && !wallet.TrySpend(NextGoldPrice))) return false;
 
                 progress.pendingSupportReward = (int)reward + 1;
                 progress.boxes[index].collected = true;

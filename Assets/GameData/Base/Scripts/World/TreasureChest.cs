@@ -380,7 +380,7 @@ public static void ResetSavedProgress()
             GameSave.DeleteKey("BaseTreasureChest.v1.Level");
             GameSave.DeleteKey("BaseTreasureChest.v1.XP");
             GameSave.DeleteKey("BaseTreasureChest.v1.Health");
-            foreach (var chest in FindObjectsByType<TreasureChest>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var chest in FindObjectsByType<TreasureChest>(FindObjectsInactive.Include))
             {
                 if (chest.transform.parent != null &&
                     chest.transform.parent.GetComponentInParent<TreasureChest>() != null) continue;

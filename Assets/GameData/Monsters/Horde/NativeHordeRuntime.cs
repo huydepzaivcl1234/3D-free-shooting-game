@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
+    [Unity.Burst.BurstCompile]
     [DefaultExecutionOrder(10002), DisallowMultipleComponent]
     public sealed class NativeHordeRuntime : MonoBehaviour
     {
@@ -21,7 +22,7 @@ namespace MiningSimulator.Ores
         private TerrainGenerator terrain;
         private MapFeaturePopulator forest;
         private GameData.Player.Script.SurvivorDailyLoot forestLoot;
-        private readonly Vector4[] forestCircles = new Vector4[HordeEnvironmentGrid.MaximumCircleObstacles];
+        private readonly HordeObstacle[] forestCircles = new HordeObstacle[HordeEnvironmentGrid.MaximumCircleObstacles];
         private float nextForestRefresh;
         private int forestCircleCount = -1;
         private float forestLargestBody;
@@ -29,6 +30,8 @@ namespace MiningSimulator.Ores
         private Camera view;
         private MonsterSpawnZone owner;
         private CharacterHealth player;
+        internal CharacterHealth RoomPlayer => player;
+        internal MonsterSpawnZone Zone => owner;
         private int benchmarkEnemies, benchmarkProjectiles, benchmarkPickupCount;
         private float3 benchmarkGoal;
         private Unity.Mathematics.Random random = new(20183u);
@@ -77,6 +80,9 @@ namespace MiningSimulator.Ores
             player = actor;
             try
             {
+#if ENABLE_MONO && UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                HordeWarmup.Prepare();
+#endif
                 BakeTerrain();
                 enemies = new HordeDataWorld(species, enemyCapacity, roster, zone ? zone.GhostTuning : MonsterSpawnZone.DefaultGhostSettings)
                 {
@@ -122,6 +128,7 @@ namespace MiningSimulator.Ores
         public EnemyHandle SpawnHordeEnemy(HordeSpeciesData data, float3 point, float yaw, float hpMultiplier, float speedMultiplier)
         {
             if (enemies == null || !data || data.skullBoss || (owner && owner.SkullCutoffReached)) return default;
+            if (AtFieldLimit) return default;
             RecycleAtCapacity();
             return enemies.Spawn(point, data: data, healthFactor: hpMultiplier, yRotation: yaw, speedMultiplier: speedMultiplier);
         }
@@ -154,14 +161,18 @@ namespace MiningSimulator.Ores
                 RecycledSlotsAvailable + enemies.RecycleOutOfRange(player.transform.position, DespawnRadius));
         }
 
-        public EnemyHandle Spawn(Vector3 point) =>
-            owner && owner.SkullCutoffReached ? default : enemies?.Spawn(point) ?? default;
+        private bool AtFieldLimit => owner && !IsBenchmark && owner.HudEnemyCount >= owner.LivingMonsterLimit;
 
-        internal EnemyHandle Spawn(Vector3 point, HordeSpeciesData data, float size, int level, float health, float damage, bool summon = false, StageEnemyVariant variant = StageEnemyVariant.Normal, byte ghostAppearance = 0, int challengeId = 0)
+        public EnemyHandle Spawn(Vector3 point) =>
+            AtFieldLimit || (owner && owner.SkullCutoffReached) ? default : enemies?.Spawn(point) ?? default;
+
+        internal EnemyHandle Spawn(Vector3 point, HordeSpeciesData data, float size, int level, float health, float damage, bool summon = false, StageEnemyVariant variant = StageEnemyVariant.Normal, byte ghostAppearance = 0, int challengeId = 0, float? baseHealth = null)
         {
-            if (owner && owner.SkullCutoffReached && (!data || !data.skullBoss)) return default;
+            if (AtFieldLimit || (owner && owner.SkullCutoffReached && (!data || !data.skullBoss))) return default;
             RecycleAtCapacity();
-            var result = enemies.Spawn(point, data: data, size: size, level: level, healthFactor: health, damageFactor: damage, summon: summon, variant: variant, ghostAppearance: ghostAppearance, challengeId: challengeId);
+            var result = enemies.Spawn(point, data: data, size: size, level: level, healthFactor: health, damageFactor: damage,
+                summon: summon, variant: variant, ghostAppearance: ghostAppearance, challengeId: challengeId,
+                ordinaryDefense: owner ? owner.OrdinaryEnemyDefense : null, baseHealth: baseHealth);
             if (!summon && result.generation != 0 && RecycledSlotsAvailable > 0) RecycledSlotsAvailable--;
             return result;
         }
@@ -194,7 +205,7 @@ namespace MiningSimulator.Ores
 
         internal void DamageArea(Vector3 center, float radius, float amount, CombatDamageType type, GameObject source,
             bool planar = false, bool rollCrit = false, bool abilityProc = false, float targetMaxHealthFraction = 0f,
-            bool weaponHit = false, float radialKnockback = 0f)
+            bool weaponHit = false, float radialKnockback = 0f, bool deferBarDamage = false)
         {
             if (enemies == null) return;
             enemies.QuerySphere(center, radius, areaTargets, planar);
@@ -202,11 +213,20 @@ namespace MiningSimulator.Ores
             if (skull >= 0 && enemies.SkullBodyDistanceSquared(skull, center, planar: true) <= radius * radius &&
                 !areaTargets.Contains(enemies.handles[skull]))
                 areaTargets.Add(enemies.handles[skull]);
-            var stats = rollCrit ? CombatDamage.AttackerStats(source) : null;
-            float chance = stats ? stats.CriticalChance : 0f;
-            float multiplier = stats ? stats.CriticalMultiplier : 2f;
-            foreach (var handle in areaTargets)
+            if (areaTargets.Count == 0) return;
+            var stats = CombatDamage.AttackerStats(source);
+            var area = new HordeDataWorld.AreaDamageContext(stats, source, weaponHit, abilityProc);
+            float chance = rollCrit && stats ? stats.CriticalChance : 0f;
+            float multiplier = rollCrit && stats ? stats.CriticalMultiplier : 2f;
+            // Large queries return dense order. Remove from the tail to avoid moving survivors on each kill.
+            bool reverse = radius > 32f;
+            // Grid order at <=32 m is observable through loot rolls and ally spawns.
+            using var rewards = areaTargets.Count >= 512 && owner ? owner.BatchHordeRewards() : default;
+            // Snapshot once for a pulse, then refresh after any kill can change stats.
+            float? armorStrike = weaponHit && stats && (rollCrit || area.attacker) ? HordeDataWorld.ArmorStrikeBonus(stats) : null;
+            for (int i = 0; i < areaTargets.Count; i++)
             {
+                var handle = areaTargets[reverse ? areaTargets.Count - 1 - i : i];
                 int tier = chance > 0f ? CombatCritical.RollTier(chance, UnityEngine.Random.value) : 0;
                 int index = enemies.Resolve(handle);
                 if (index < 0) continue;
@@ -217,13 +237,16 @@ namespace MiningSimulator.Ores
                     float2 away = enemies.positions[index].xz - ((float3)center).xz;
                     impulse.xz = math.normalizesafe(away) * radialKnockback;
                 }
-                enemies.Damage(handle, CombatCritical.Scale(damage, multiplier, tier), type, source, impulse, tier, abilityProc, weaponHit);
+                enemies.DamageResolved(area, index, handle, CombatCritical.Scale(damage, multiplier, tier), type, source, impulse, tier, abilityProc, weaponHit, armorStrike: armorStrike, deferBarDamage: deferBarDamage);
+                if (armorStrike.HasValue && (index >= enemies.Count || enemies.handles[index] != handle) && enemies.Resolve(handle) < 0)
+                    armorStrike = HordeDataWorld.ArmorStrikeBonus(stats);
             }
             areaTargets.Clear();
         }
 
         internal void Capture(List<MonsterSpawnZone.SavedMonster> records) => enemies?.Capture(records);
-        internal bool Restore(MonsterSpawnZone.SavedMonster record, HordeSpeciesData data = null) => enemies?.Restore(record, data) == true;
+        internal bool Restore(MonsterSpawnZone.SavedMonster record, HordeSpeciesData data = null) =>
+            enemies?.Restore(record, data, owner ? owner.OrdinaryEnemyDefense : null) == true;
 
         public float Damage(EnemyHandle target, float amount, CombatDamageType type, GameObject source, int critTier = 0)
         {
@@ -249,6 +272,36 @@ namespace MiningSimulator.Ores
                 if (!math.isfinite(y) || p.y - radius < y) return false;
             }
             return true;
+        }
+
+        // Lift only enough to clear a walkable crest. A ledge or wall still blocks the shot.
+        internal bool TryOrbPath(Vector3 from, Vector3 to, float radius, out float lift) =>
+            ProbeArc(ref environment, (float3)from, (float3)to, radius, out lift) != 0;
+
+        [Unity.Burst.BurstCompile]
+        private static int ProbeArc(ref HordeEnvironmentGrid environment, in float3 from, in float3 to, float radius, out float lift)
+        {
+            lift = 0f;
+            float3 delta = to - from;
+            int steps = math.max(1, (int)math.ceil(math.length(delta) / (HordeEnvironmentGrid.CellSize * .5f)));
+            float previous = environment.Ground(from);
+            for (int i = 1; i <= steps; i++)
+            {
+                float t = (float)i / steps;
+                float3 p = from + delta * t;
+                float floor = environment.Ground(p);
+                if (!math.isfinite(floor)) return 0;
+                float overlap = floor + radius + .025f - p.y;
+                if (overlap > 0)
+                {
+                    if (i == steps || floor - previous > .32f ||
+                        environment.GroundNormal(p).y <= MonsterTerrainRules.WallNormalY) return 0;
+                    lift = math.max(lift, (overlap + .06f) / (4f * t * (1f - t)));
+                    if (lift > 2.5f) return 0;
+                }
+                previous = floor;
+            }
+            return 1;
         }
 
         private void BakeTerrain()
@@ -286,15 +339,15 @@ namespace MiningSimulator.Ores
                     if (chests[i] && chests[i].isActiveAndEnabled && chests[i].ReadyToOpen)
                     {
                         Vector3 p = chests[i].transform.position;
-                        forestCircles[count++] = new Vector4(p.x,p.y-.5f,p.z,.65f);
+                        forestCircles[count++] = new HordeObstacle { circle = new float4(p.x,p.y-.5f,p.z,.65f), top = p.y + 1.1f };
                     }
             }
             float largest = enemies.MaximumRadius;
             bool changed = count != forestCircleCount || largest != forestLargestBody;
             for (int i=0; !changed && i<count; i++)
             {
-                float4 point = forestCircles[i];
-                changed = math.any(point != environment.circleObstacles[i]);
+                var old = environment.circleObstacles[i];
+                changed = old.top != forestCircles[i].top || math.any(old.circle != forestCircles[i].circle);
             }
             if (!changed) return;
             environment.SetCircleObstacles(forestCircles,count,largest);
@@ -305,7 +358,7 @@ namespace MiningSimulator.Ores
         private void Update()
         {
             if (enemies == null || Time.deltaTime <= 0f || RunCheckpoint.IsRestoring || RuneStation.PlayerUsesRuneTime) return;
-            if (!IsBenchmark && player && player.IsTargetable && DespawnRadius > 0f && Time.time >= nextRecycle)
+            if (!CoopRoom.Guest && !IsBenchmark && player && player.IsTargetable && DespawnRadius > 0f && Time.time >= nextRecycle)
             {
                 nextRecycle = Time.time + .5f;
                 RecycleOutOfRangeEnemies();
@@ -325,7 +378,7 @@ namespace MiningSimulator.Ores
             projectiles.StepThrows(dt, enemies, player);
             if (IsBenchmark)
             {
-                benchmarkPickups.Step(dt, benchmarkGoal, 5.5f, out _, out _, out _, terrain: environment);
+                benchmarkPickups.Step(dt, benchmarkGoal, 5.5f, out _, out _, out _, out _, terrain: environment);
                 RefillBenchmark();
             }
         }
@@ -342,9 +395,14 @@ namespace MiningSimulator.Ores
             benchmarkPickups?.Draw(view, bounds, Time.time);
         }
 
-        private void OnDefeated(EnemyHandle handle, Vector3 point, float angle, GameObject killer, HordeSpeciesData data, int level, StageEnemyVariant variant, int challengeId)
+        private static readonly Unity.Profiling.ProfilerMarker HandleNativeHordeDefeatMarker = new("Horde.HandleNativeHordeDefeat");
+
+        private void OnDefeated(EnemyHandle handle, Vector3 point, float angle, GameObject killer, HordeSpeciesData data,
+            int level, StageEnemyVariant variant, int challengeId, byte ghostAppearance)
         {
-            if (owner) owner.HandleNativeHordeDefeat(point, angle, killer, data, level, variant, challengeId);
+            using var sample = HandleNativeHordeDefeatMarker.Auto();
+            if (CoopRoom.Playing && !CoopRoom.Guest && !variant.IsPersonalEncounter()) CoopRoom.Current.Death(handle);
+            if (owner) owner.HandleNativeHordeDefeat(point, angle, killer, data, level, variant, challengeId, ghostAppearance);
         }
 
         internal void SpawnCompanion(Vector3 point, int level, MonsterSpawnSettings.AllySettings settings, HordeSpeciesData data = null)

@@ -8,8 +8,33 @@ using UnityEngine.SceneManagement;
 
 namespace MiningSimulator.Ores
 {
+    // A display-only debt. HP, death and on-hit effects are applied immediately.
+    internal struct PeriodicBarDamage
+    {
+        internal double due;
+        internal float pending;
+
+        internal float Display(float health, float maximum, double now)
+        {
+            if (pending > 0 && now >= due) pending = 0;
+            return math.min(maximum, health + pending);
+        }
+
+        internal void Record(float amount, double now)
+        {
+            if (!(amount > 0)) return;
+            if (pending <= 0 || now >= due)
+            {
+                due = now + 3d;
+                pending = 0;
+            }
+            pending += amount;
+        }
+    }
+
     internal sealed class HordeHealthBarRenderer : IDisposable
     {
+        internal const float VisibleSeconds = 3f;
         internal const float GhostDelay = .05f;
         internal const float GhostDuration = .3f;
         private static readonly ProfilerMarker Marker = new("Horde.HealthBars");
@@ -82,12 +107,15 @@ namespace MiningSimulator.Ores
                 robot.TryBar(out var robotAnchor, out float robotHealth, out var robotGhost))
                 Append(robotAnchor, robotHealth, robotGhost);
 
+            double now = Time.timeAsDouble;
+            float lastVisibleHit=Time.time-VisibleSeconds;
             if (damaged.IsCreated)
                 for (int n = 0; n < damaged.Length && count < upload.Length; n++)
                 {
                     int id = damaged[n];
-                    int i = world.DenseIndexForHealthBar(id);
-                    Append(world.HealthBarAnchor(i), world.currentHPs[i] / world.maxHPs[i], transitions[id], world.IsElite(i));
+                    int i = world.VisibleBarIndex(id,lastVisibleHit);
+                    if (i < 0) { n--; continue; } // Check the entry swapped into this slot.
+                    Append(world.HealthBarAnchor(i), world.DisplayBarRatio(id, i, now), transitions[id], world.IsElite(i));
                 }
             if (count == 0) return;
             instances.SetData(upload, 0, 0, count);

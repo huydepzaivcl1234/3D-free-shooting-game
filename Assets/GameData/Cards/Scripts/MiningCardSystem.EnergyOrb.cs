@@ -51,9 +51,8 @@ namespace MiningSimulator.Ores
         }
 
         private readonly SurvivorUpgradeId[] weaponStats = new SurvivorUpgradeId[6];
-        private void RollOrbDraft()
+        private void RollOrbDraft(bool reroll = false)
         {
-            orbOffers.Clear();
             int count = 0;
             AddCandidate(SurvivorUpgradeId.OrbRank);
             AddCandidate(SurvivorUpgradeId.AuraRank);
@@ -63,6 +62,20 @@ namespace MiningSimulator.Ores
                 foreach (var blessing in player.CoreData.blessings)
                     if (blessing) AddCandidate(blessing.stat);
 
+            if (reroll)
+            {
+                int fresh = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    var candidate = orbCandidates[i];
+                    if (WasInOrbDraft(candidate)) continue;
+                    (orbCandidates[fresh], orbCandidates[i]) = (orbCandidates[i], orbCandidates[fresh]);
+                    fresh++;
+                }
+                if (fresh >= 3) count = fresh;
+            }
+
+            orbOffers.Clear();
             for (int i = 0; i < Mathf.Min(3, count); i++)
             {
                 int swap = Random.Range(i, count);
@@ -75,6 +88,13 @@ namespace MiningSimulator.Ores
                 if (count < orbCandidates.Length && player.CanDraftLoadout(id) &&
                     System.Array.IndexOf(orbCandidates, id, 0, count) < 0) orbCandidates[count++] = id;
             }
+        }
+
+        private bool WasInOrbDraft(SurvivorUpgradeId item)
+        {
+            foreach (var offer in orbOffers)
+                if (offer.item == item) return true;
+            return false;
         }
 
         private SurvivorUpgradeData.Offer RollLoadoutOffer(SurvivorUpgradeId item, int rarity)
@@ -144,6 +164,7 @@ namespace MiningSimulator.Ores
 
         private Sprite DraftIcon(SurvivorUpgradeId item) => item switch
         {
+            SurvivorUpgradeId.Count => SurvivorHudIcons.Load("Gold"),
             SurvivorUpgradeId.OrbRank => OrbWeapon.icon,
             SurvivorUpgradeId.AuraRank => player.CoreData.aura.icon,
             SurvivorUpgradeId.RapierRank => player.CoreData.magicRapier.icon,
@@ -171,7 +192,7 @@ namespace MiningSimulator.Ores
         internal void CompleteDraftReroll()
         {
             if (!orbChoice) { CompleteAbilityReroll(); return; }
-            RollOrbDraft();
+            RollOrbDraft(reroll: true);
             if (panelView) RefreshOrbCards();
             else RefreshPresentation();
             RevealOffers();
@@ -205,10 +226,10 @@ namespace MiningSimulator.Ores
             { panelView.later.gameObject.SetActive(false); orbHiddenLater = true; }
             if (!orbActions)
             {
-                orbActions = Box(choicePanel, "Energy Orb draft actions", Vector2.zero, Vector2.one, Color.clear);
+                orbActions = Box(rustLayout ? rustLayout.DraftRoot : choicePanel, "Energy Orb draft actions", Vector2.zero, Vector2.one, Color.clear);
                 orbActions.anchorMin = orbActions.anchorMax = new Vector2(1f, 0f);
                 orbActions.pivot = new Vector2(1f, 0f);
-                orbActions.anchoredPosition = new Vector2(-64f, 36f);
+                orbActions.anchoredPosition = rustLayout ? new Vector2(-64f, 41f) : new Vector2(-64f, 36f);
                 orbActions.sizeDelta = new Vector2(584f, 42f);
                 orbActions.GetComponent<Image>().raycastTarget = false;
                 orbReroll = MakeButton("Orb reroll", 0f, RerollOrbDraft, out orbRerollText);
@@ -228,13 +249,15 @@ namespace MiningSimulator.Ores
             Button MakeButton(string name, float x, UnityEngine.Events.UnityAction callback, out TMP_Text label)
             {
                 var rect = Box(orbActions, name, Vector2.zero, Vector2.one, Hex("315363"));
-                Pixel(rect, x, 0f, 184f, 42f);
+                Pixel(rect, x, 0f, 184f, rustLayout ? 36f : 42f);
                 var image = rect.GetComponent<Image>();
                 image.raycastTarget = true;
                 var button = rect.gameObject.AddComponent<Button>();
                 button.targetGraphic = image;
+                StoneSettings.RewardButton(button, destructive: name == "Orb banish");
+                if(rustLayout && name=="Orb reroll")image.color=new Color32(112,238,229,255);
                 button.onClick.AddListener(callback);
-                label = Label(rect, "Label", "", 0, 0, 184, 42, 17, Color.white);
+                label = Label(rect, "Label", "", 0, 0, 184, rustLayout ? 36 : 42, 17, StoneSettings.Ink);
                 label.alignment = TextAlignmentOptions.Center;
                 return button;
             }
@@ -243,7 +266,7 @@ namespace MiningSimulator.Ores
         private string OrbDetail(SurvivorUpgradeData.Offer offer)
         {
             if (offer.item == SurvivorUpgradeId.Count)
-                return string.Format(OrbText("ENERGY_ORB_GOLD_DETAIL", "+{0:0.##} Gold"), offer.amount);
+                return string.Format(OrbText("ENERGY_ORB_GOLD_DETAIL", "+{0} Gold"), MiningMoneyFormatter.Format(offer.amount));
             if (offer.item == SurvivorUpgradeId.BlessChaos)
                 return OrbText("CHAOS_BLESS_PREVIEW", "+1 Random Stat");
             if (offer.amount <= 0f) return OrbText("DRAFT_NO_STAT_BONUS", "No stat bonus");
@@ -257,8 +280,9 @@ namespace MiningSimulator.Ores
                 string name = EnergyOrbWeaponData.IsStat(id) ? EnergyOrbWeaponData.StatName(id) : OrbText("DRAFT_STAT_" + id, id.ToString());
                 bool percent = EnergyOrbWeaponData.IsPercent(id) || MagicRapierWeaponData.IsPercent(id) || id is SurvivorUpgradeId.RocketSpeed or SurvivorUpgradeId.RocketSize or SurvivorUpgradeId.RocketCritChance or SurvivorUpgradeId.RocketCritDamage || BlessingData.IsBlessing(id) && id != SurvivorUpgradeId.BlessQuantity ||
                     id == SurvivorUpgradeId.MaxHealth;
-                return string.Format(OrbText("ENERGY_ORB_STAT_DETAIL", "{0} +{1:0.##}{2}"),
-                    name, amount, percent ? "%" : id == SurvivorUpgradeId.AuraSize ? " m" : "");
+                string display = percent ? GameplayNumberFormatter.Format(amount) : GameplayNumberFormatter.FormatCompact(amount);
+                return string.Format(OrbText("ENERGY_ORB_STAT_DETAIL", "{0} +{1}{2}"),
+                    name, display, percent ? "%" : id == SurvivorUpgradeId.AuraSize ? " m" : "");
             }
         }
     }

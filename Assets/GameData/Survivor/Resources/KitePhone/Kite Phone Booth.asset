@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 482a923fc479f7841938d2cf96121e83, type: 3}
+  m_Name: Kite Phone Booth
+  m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.KitePhoneBoothData
+  boothPrefab: {fileID: 3647892548785220727, guid: 698f92d5804f7ff44800b54daa0fbb9c, type: 3}
+  boothsPerMap: 5
+  interactionRange: 3
+  startingPrice: 5
+  priceStep: 10
+  callDuration: 3
+  ringback: {fileID: 8300000, guid: 874f3835b109d3647baf377c193d60c3, type: 3}
+  declined: {fileID: 8300000, guid: d5afc0c6240e9b749a7f61e064d972b6, type: 3}

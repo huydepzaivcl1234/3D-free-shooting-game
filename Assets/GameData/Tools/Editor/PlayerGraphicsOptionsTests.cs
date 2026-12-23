@@ -8,6 +8,22 @@ using UnityEngine.Rendering.Universal;
 public sealed class PlayerGraphicsOptionsTests
 {
     [Test]
+    public void LightPresetPreservesDisplayAndLowerBudgets()
+    {
+        var v = new PlayerGraphicsPreferences { renderScale=.65f, shadowDistance=12, aaMode=2,
+            msaa=8, cascades=4, width=2560, height=1440, vsync=true, motionBlur=true, depthOfField=true };
+        v.ApplyLightweight();
+        v.ApplyLightweight();
+        Assert.AreEqual(.65f, v.renderScale);
+        Assert.AreEqual(12f, v.shadowDistance);
+        Assert.AreEqual(1, v.cascades);
+        Assert.AreEqual(1, v.msaa);
+        Assert.AreEqual(1, v.aaMode);
+        Assert.IsFalse(v.ambientOcclusion || v.motionBlur || v.depthOfField);
+        Assert.IsTrue(v.bloom && v.vsync && v.width == 2560 && v.height == 1440);
+    }
+
+    [Test]
     public void PartialAndCorruptPreferencesPreserveSafeDefaults()
     {
         var defaults=new PlayerGraphicsPreferences {shadowDistance=85,msaa=4,renderDistance=225};

@@ -29,7 +29,7 @@ public sealed class TowerConstructionTests
     {WithInventory((items,wallet,data)=>{items.TryAddItem(data.inventoryItem,items.Capacity*data.inventoryItem.MaximumStack);var other=UnityEngine.Object.Instantiate(data.inventoryItem);try{Set(other,"tower",data);data.inventoryItem=other;data.price=100;Assert.IsFalse(TowerShopPanel.PrepareInventory(data,items,wallet));Assert.AreEqual(1000,wallet.CurrentMoney);}finally{UnityEngine.Object.DestroyImmediate(other);}});}
     [Test] public void BuildShortcutBelongsToLivePlayerMapAndCanBeRebound()
     {
-        var asset=AssetDatabase.LoadAssetAtPath<InputActionAsset>("Assets/Starter Assets/Runtime/InputSystem/StarterAssets.inputactions");
+        var asset=AssetDatabase.LoadAssetAtPath<InputActionAsset>("Assets/GameData/Player/Input system/PlayerController.inputactions");
         var copy=UnityEngine.Object.Instantiate(asset);
         try {var build=copy.FindAction("Player/Build",true);Assert.AreEqual("<Keyboard>/t",build.bindings[0].path);build.ApplyBindingOverride(0,"<Keyboard>/y");Assert.AreEqual("<Keyboard>/y",build.bindings[0].effectivePath);Assert.AreEqual("<Keyboard>/t",asset.FindAction("Player/Build").bindings[0].effectivePath);}
         finally{UnityEngine.Object.DestroyImmediate(copy);}

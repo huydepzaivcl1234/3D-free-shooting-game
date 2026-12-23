@@ -31,7 +31,7 @@ namespace MiningSimulator.Ores
             int count = Mathf.Min(godShrines.Count, BossShrineCount);
             for (int i = 0; i < count; i++) points.Add(godShrines[i].point);
         }
-        public GodBossController ActiveGodBoss => godBoss;
+        public GodBossController ActiveGodBoss => portalGodBosses.Count > 0 ? portalGodBosses[0] : godBoss;
         internal int TotalShrines => godShrines.Count;
 
         internal Transform ShrineMarker(int index)
@@ -58,6 +58,26 @@ namespace MiningSimulator.Ores
                 return Mathf.Clamp(count, 0, SurvivorIslandSettings.Interactables.MaximumPerType);
             }
         }
+
+        private int stageInteractFrame = -1;
+
+        // Portals, boss shrines and map shrines are polled by different components.
+        // Resolve the same priority for both the visible prompt and the E key.
+        private bool CanFocusShrine => stageInteractFrame != Time.frameCount && Time.timeScale > 0f &&
+            !RunCheckpoint.IsRestoring && !restoringWorld && !RuneStation.PlayerUsesRuneTime &&
+            (!uiCoordinator || !uiCoordinator.BlocksGameplay) && (!stageMenu || !stageMenu.IsOpen) &&
+            (!stageLoot || !stageLoot.ClaimsInteract) && StagePortalPrompt() == null;
+
+        // The stage-exit variant keeps its old rules. The independent encounter
+        // stays available through overtime until the final Skull cleanup begins.
+        private bool GodShrineWindowOpen => !StageRunComplete && !SkullCutoffReached &&
+            (!IsOvertime || !UsesStageBossShrines || HasFoeShrines);
+
+        private GodShrineState FocusedBossShrine() =>
+            GodShrineWindowOpen && !DebugSpawningPaused && !HordeOnly &&
+            (HasFoeShrines || !UsesStageBossShrines || CanActivateStagePortal) ? FindNearbyShrine() : null;
+
+        internal bool ForestShrineHasFocus => CanFocusShrine && FocusedBossShrine() == null;
 
         private GodShrineState FindNearbyShrine()
         {
@@ -90,13 +110,14 @@ namespace MiningSimulator.Ores
                 if (godShrines.Count < count) PopulateGodShrines(count);
             }
 
-            if (!(uiCoordinator && uiCoordinator.BlocksGameplay) &&
-                UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
-                (!stageLoot || !stageLoot.ClaimsInteract))
+            if (UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
+                CanFocusShrine && FocusedBossShrine() is { } shrine)
             {
-                var shrine = FindNearbyShrine();
-                if (UsesStageBossShrines) TryStartShrineBoss(shrine);
-                else if (!godBoss) TrySummonGod(shrine);
+                stageInteractFrame = Time.frameCount;
+                bool activated = HasFoeShrines ? TrySummonFoe(shrine) :
+                    UsesStageBossShrines ? TryStartShrineBoss(shrine) : !godBoss && TrySummonGod(shrine);
+                if (activated && audioManager)
+                    audioManager.PlayBossShrineSfx(shrine.point + Vector3.up);
             }
         }
 
@@ -148,13 +169,15 @@ namespace MiningSimulator.Ores
         {
             if (!godBossData.shrinePrefab) return;
             var instance = Instantiate(godBossData.shrinePrefab, shrine.point, Quaternion.identity, transform);
-            instance.name = "God Boss Shrine";
+            instance.name = HasFoeShrines ? "Boss Shrine" : "God Boss Shrine";
             shrine.instance = instance;
         }
 
         private bool TrySummonGod(GodShrineState shrine)
         {
-            if (HordeOnly || shrine == null || shrine.used || godBoss || LivingCountOnField() >= LivingMonsterLimit) return false;
+            if (!GodShrineWindowOpen || HordeOnly || shrine == null || shrine.used || godBoss) return false;
+            int living = LivingCountOnField();
+            if (living > LivingMonsterLimit) return false;
 
             var motor = godBossData.prefab.GetComponent<CharacterController>();
             if (!motor) return false;
@@ -169,8 +192,18 @@ namespace MiningSimulator.Ores
                     ~LayerMask.GetMask("Ragdoll"), QueryTriggerInteraction.Ignore)) continue;
 
                 int appearance = Mathf.Max(1, GameSave.GetInt(GodAppearanceKey) + 1);
-                godBoss = RentEnemy(godBossData.prefab, ground.point + Vector3.up * .1f, Quaternion.identity);
-                if (!godBoss) return false;
+                var summoned = RentEnemy(godBossData.prefab, ground.point + Vector3.up * .1f, Quaternion.identity);
+                if (!summoned) return false;
+                // At saturation the ghost refill otherwise wins every available slot.
+                // Recycle only after both placement and renting succeeded; no kill or loot.
+                if (living == LivingMonsterLimit &&
+                    (!nativeHorde || nativeHorde.Enemies == null ||
+                     !nativeHorde.Enemies.TryRecycleForGodShrine(player.transform.position)))
+                {
+                    legacyPool.Return(summoned.gameObject);
+                    return false;
+                }
+                godBoss = summoned;
                 godBoss.Initialize(this, player, SpawnDayNumber, appearance, godBossData.ShrineMultiplier(spawnElapsedSeconds));
                 godBoss.Defeated += OnGodDefeated;
                 shrine.used = true;
@@ -197,12 +230,13 @@ namespace MiningSimulator.Ores
                     xpMultiplier,boss.AppearanceNumber,ResolveSupportKillPlayer(boss.Health.LastDamageSource));
             }
             NotifyDefeated(boss.transform.position);
-            godBoss = null; ForecastChanged?.Invoke();
+            if (godBoss == boss) godBoss = null;
+            ForecastChanged?.Invoke();
         }
         public void SummonGodMinions(GodBossController boss, float missingHealth)
         {
             if (DebugSpawningPaused) return;
-            if (!boss || boss != godBoss || !godBossData) return;
+            if (!boss || (boss != godBoss && !portalGodBosses.Contains(boss)) || !godBossData) return;
             godSummons.RemoveAll(m => !m || !m.Health || m.Health.Health <= 0 || m.IsDespawning);
             var entries = new List<MonsterSpawnEntry>(monsters);
             if (additionalRoster)
@@ -254,6 +288,7 @@ namespace MiningSimulator.Ores
         }
         private void ResetGodEncounter()
         {
+            ResetFoeAndPortalEncounters();
             if (godBoss) { godBoss.Defeated -= OnGodDefeated; legacyPool.Return(godBoss.gameObject); }
             foreach (var shrine in godShrines)
             {

@@ -123,7 +123,7 @@ namespace MiningSimulator.Ores
             Rule(rect,"Rim",24,1,320,1,new Color(accent.r,accent.g,accent.b,.38f));
             L(rect,"Category",def!=null&&def.Ability?"ABILITY  /  PASSIVE":"CORE STAT  /  PERMANENT",20,202,328,20,12,accent,false,true);
             var heading=L(rect,"OfferName",has?data.survivorUpgrades.Title(offer.id):"",24,256,320,44,34,Hex("F5E0AB"),true);heading.enableAutoSizing=true;heading.fontSizeMin=27;heading.fontSizeMax=34;
-            string description=def==null?"":def.Ability?data.survivorUpgrades.Description(offer.id):$"{def.description}: +{offer.amount:0.##}{def.unit}";
+            string description=def==null?"":def.Ability?data.survivorUpgrades.Description(offer.id):$"{def.description}: +{GameplayNumberFormatter.Format(offer.amount)}{def.unit}";
             Hide(rect,"OfferDescription");
             var area=Node(rect,"Description area");var desc=L(area,"Text",description,0,0,320,1000,18,Hex("C1CED3"));float preferred=desc.GetPreferredValues(description,320,1000).y;float dh=94;Pixel(area,24,313,320,dh);Pixel(desc.rectTransform,0,0,320,Mathf.Max(dh,preferred));desc.overflowMode=TextOverflowModes.Overflow;
             if(!area.GetComponent<RectMask2D>())area.gameObject.AddComponent<RectMask2D>();var hit=area.GetComponent<Image>();if(!hit)hit=area.gameObject.AddComponent<Image>();hit.color=Color.clear;hit.raycastTarget=true;
@@ -146,7 +146,7 @@ namespace MiningSimulator.Ores
             L(crest,"Level",player?player.Level.ToString():"1",0,0,55,55,20,Hex("F5E0AB"),true).alignment=TextAlignmentOptions.Center;
             L(root,"Heading","YOUR BUILD",72,0,376,35,24,Hex("F5E0AB"),true);L(root,"Caption","Shape your next encounter.",72,34,376,22,13,Hex("9FB4BF"));
             var stats=Node(root,"Stats");Pixel(stats,0,79,448,208);Paint(stats,"Fill",Hex("0D1923"),Hex("0D1923"),Color.clear,16);L(stats,"Heading","CURRENT STATS",24,20,400,20,12,Hex("8FA4B1"),false,true);
-            var combat=player?player.GetComponent<SurvivorAutoCombat>():null;string[] names={"Damage","Attack speed","Attack range","Projectile speed"};string[] values=combat?new[]{$"{combat.EffectiveDamage:0.##}",$"{combat.ShotsPerSecond:0.##} /s",$"{combat.AttackRange:0.##} m",$"{combat.ProjectileSpeed:0.##} m/s"}:new[]{"—","—","—","—"};
+            var combat=player?player.GetComponent<SurvivorAutoCombat>():null;string[] names={"Damage","Attack speed","Attack range","Projectile speed"};string[] values=combat?new[]{$"{GameplayNumberFormatter.FormatDamage(combat.EffectiveDamage)}",$"{GameplayNumberFormatter.Format(combat.ShotsPerSecond)} /s",$"{GameplayNumberFormatter.Format(combat.AttackRange)} m",$"{GameplayNumberFormatter.Format(combat.ProjectileSpeed)} m/s"}:new[]{"—","—","—","—"};
             for(int i=0;i<4;i++){L(stats,"Stat "+i,names[i],24,52+i*36,230,26,18,Hex("C1CED3"));L(stats,"Value "+i,values[i],240,52+i*36,184,26,20,Hex("F5E0AB"),false,true).alignment=TextAlignmentOptions.TopRight;}
             var owned=Node(root,"Owned");Pixel(owned,0,308,448,250);Paint(owned,"Fill",Hex("12202A"),Hex("12202A"),Color.clear,16);L(owned,"Heading","OWNED CARDS",20,18,300,26,18,Hex("F5E0AB"),true);
             var scrollRoot=Node(owned,"Scroll");Pixel(scrollRoot,20,60,408,172);var viewport=Node(scrollRoot,"Viewport");Pixel(viewport,0,0,390,172);if(!viewport.GetComponent<RectMask2D>())viewport.gameObject.AddComponent<RectMask2D>();

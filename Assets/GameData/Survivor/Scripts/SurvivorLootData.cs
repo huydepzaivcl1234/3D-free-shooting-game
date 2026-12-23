@@ -17,6 +17,11 @@ namespace GameData.Player.Script
         [Range(0, 1)] public float farEdgeFraction = .85f;
         [Min(0)] public int rerollsPerRun = 3;
         [Min(0)] public int supportBanishesPerRun = 3;
+        [Header("Paid Support chest pricing")]
+        [Min(0)] public float startingChestGoldPrice = 15f;
+        [Min(1)] public int earlyChestCount = 5;
+        [Min(0)] public float earlyChestPriceIncreasePercent = 1.75f;
+        [Min(0)] public float lateChestPriceIncreasePercent = 2.5f;
         [Header("Sparkling box — Anime Star VFX")]
         public GameObject shinyVfx;
         [Min(.01f)] public float shinyVfxScale=.65f;

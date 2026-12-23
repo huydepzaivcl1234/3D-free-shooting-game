@@ -40,9 +40,9 @@ namespace MiningSimulator.Ores
         public void MarkDeployed(string id) => PlacementId = id;
         public void Sell()
         {
-            var wallet = FindFirstObjectByType<PlayerWallet>();
+            var wallet = FindAnyObjectByType<PlayerWallet>();
             if (!IsAlive || wallet == null) return;
-            var player = FindFirstObjectByType<PlayerStats>();
+            var player = FindAnyObjectByType<PlayerStats>();
             if (player == null || Vector3.Distance(player.transform.position, transform.position) > 4f) return;
             TowerWorldSave.Remove(this);
             wallet.AddMoney(paidPrice * .35f);
@@ -117,7 +117,7 @@ namespace MiningSimulator.Ores
         {
             nextPlayerCollisionCheck = Time.unscaledTime + .5f;
             if (collisionPlayer == null || !collisionPlayer.gameObject.activeInHierarchy)
-                collisionPlayer = FindFirstObjectByType<PlayerStats>() ?? FindFirstObjectByType<PlayerStats>(FindObjectsInactive.Include);
+                collisionPlayer = FindAnyObjectByType<PlayerStats>() ?? FindAnyObjectByType<PlayerStats>(FindObjectsInactive.Include);
             if (collisionPlayer == null) return;
             GetComponentsInChildren(true, towerColliders);
             collisionPlayer.GetComponentsInChildren(true, playerColliders);

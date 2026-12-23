@@ -13,6 +13,7 @@ namespace MiningSimulator.Ores
         private CharacterHealth playerHealth;
         private UiPanelCoordinator panels;
         private Camera viewer;
+        private Canvas repairCanvas;
         private float heldSeconds, nextLookup;
         private bool interrupted;
         private RectTransform repair, warning;
@@ -35,7 +36,7 @@ namespace MiningSimulator.Ores
         {
             if (chest == null || chest.Data == null) { enabled = false; return; }
             repair = CreateCard("Hold E repair", transform, new Vector2(400, 60), out repairText);
-            var world = repair.gameObject.AddComponent<Canvas>();
+            var world = repairCanvas = repair.gameObject.AddComponent<Canvas>();
             world.renderMode = RenderMode.WorldSpace;
             repairFill = new GameObject("Repair progress", typeof(RectTransform), typeof(UnityEngine.UI.Image))
                 .GetComponent<UnityEngine.UI.Image>();
@@ -62,8 +63,8 @@ namespace MiningSimulator.Ores
         {
             if (player != null || Time.unscaledTime < nextLookup) return;
             nextLookup = Time.unscaledTime + 1;
-            player = FindFirstObjectByType<PlayerStats>();
-            panels = FindFirstObjectByType<UiPanelCoordinator>();
+            player = FindAnyObjectByType<PlayerStats>();
+            panels = FindAnyObjectByType<UiPanelCoordinator>();
             if (player == null) return;
             playerHealth = player.GetComponent<CharacterHealth>();
             if (playerHealth != null) playerHealth.Damaged += Interrupt;
@@ -109,7 +110,7 @@ namespace MiningSimulator.Ores
                 float unit = chest.Data.panelWorldScale;
                 repair.localScale = new Vector3(unit / Mathf.Max(.001f, Mathf.Abs(scale.x)),
                     unit / Mathf.Max(.001f, Mathf.Abs(scale.y)), unit / Mathf.Max(.001f, Mathf.Abs(scale.z)));
-                repair.GetComponent<Canvas>().worldCamera = viewer;
+                if (repairCanvas.worldCamera != viewer) repairCanvas.worldCamera = viewer;
             }
             bool distant = player != null && Vector3.Distance(player.transform.position, transform.position) >
                 Mathf.Max(chest.Data.panelNearDistance, chest.Data.panelHideDistance);

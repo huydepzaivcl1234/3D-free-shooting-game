@@ -16,10 +16,16 @@ public sealed class CharacterHealthInspector : Editor
         if(linked){
             root.Add(new HelpBox("Player health, defenses and regeneration come from Player Stats → Core Data. The values below include active bonuses.",HelpBoxMessageType.Info));
             root.Add(new Button(()=>{Selection.activeObject=stats.CoreData;EditorGUIUtility.PingObject(stats.CoreData);}){text="Edit Survivor Stats"});
-            var totals=new Label();root.Add(totals);
-            void Refresh(){if(!health)return;totals.text=$"Health: {health.Health:0.##} / {health.MaxHealth:0.##}\nArmor: {health.Armor:0.##}   Magic resistance: {health.MagicResistance:0.##}\nRegeneration: {health.EffectiveRegenAmount:0.##} HP / {health.RegenInterval:0.##} s";}
-            Refresh();root.schedule.Execute(Refresh).Every(200);
         }
+        var totals=new Label();root.Add(totals);
+        void Refresh()
+        {
+            if(!health)return;
+            totals.text=$"Health: {GameplayNumberFormatter.FormatHealthPair(health.Health, health.MaxHealth)}";
+            if(linked)
+                totals.text+=$"\nArmor: {health.Armor:0.##}   Magic resistance: {health.MagicResistance:0.##}\nRegeneration: {GameplayNumberFormatter.FormatHealth(health.EffectiveRegenAmount)} HP / {health.RegenInterval:0.##} s";
+        }
+        Refresh();root.schedule.Execute(Refresh).Every(200);
         var property=serializedObject.GetIterator();bool enter=true;
         while(property.NextVisible(enter)){
             enter=false;

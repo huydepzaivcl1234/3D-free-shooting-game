@@ -9,13 +9,14 @@ namespace MiningSimulator.Ores
         private const int ThrowCapacity = 1024;
         private NativeList<ThrownShot> throws;
         private NativeArray<HordeGpuInstance> throwGpu;
-        private HordeIndirectBatch throwRenderer;
+        private HordeIndirectBatch throwRenderer, throwWarnings;
         private readonly RaycastHit[] boltObstacles = new RaycastHit[32];
 
         private struct ThrownShot
         {
             public float3 origin, lastPoint, direction;
             public EnemyHandle target;
+            public MonsterThrowLanding landing;
             public float age, duration, arc, radius, damage, speed, remainingDistance;
             public int species, level, potion, visual;
             public bool playerTarget;
@@ -27,6 +28,7 @@ namespace MiningSimulator.Ores
             throwGpu = new NativeArray<HordeGpuInstance>(ThrowCapacity, Allocator.Persistent);
             throwRenderer = new HordeIndirectBatch(HordeEffectMesh.Octahedron("Horde throw"), ThrowCapacity, null,
                 new Color(.84f, .64f, .33f), ownMesh: true);
+            throwWarnings = HordeDataWorld.CreateContactWarningBatch(ThrowCapacity, "Horde Throw Warning");
         }
 
         public bool SpawnThrow(HordeDataWorld world, int attacker, EnemyHandle target, bool playerTarget,
@@ -79,6 +81,9 @@ namespace MiningSimulator.Ores
             }
             else return false;
 
+            if (shot.playerTarget && (data is PotionMonsterData or BreadMonsterData) &&
+                (throwWarnings == null || !MonsterThrowLanding.TryLock(player, out shot.landing))) return false;
+
             if (shot.playerTarget && world.IsElite(attacker))
             {
                 shot.duration *= 1.35f;
@@ -112,22 +117,47 @@ namespace MiningSimulator.Ores
                     continue;
                 }
 
-                float3 end = shot.playerTarget ? (float3)player.transform.position + new float3(0f, .6f, 0f) : world.HitCenter(target);
+                float3 end = shot.landing.IsSet ? (float3)shot.landing.End : world.HitCenter(target);
                 shot.age += dt;
                 float fraction = math.saturate(shot.age / math.max(.1f, shot.duration));
-                if (fraction >= 1f)
+                float3 point = math.lerp(shot.origin, end, fraction) + new float3(0f, 4f * shot.arc * fraction * (1f - fraction), 0f);
+                if (shot.landing.IsSet && MonsterThrowLanding.Blocked(shot.lastPoint, point))
                 {
-                    ResolveThrow(shot, world, player, target);
                     RemoveThrow(i);
                     continue;
                 }
-
-                float3 point = math.lerp(shot.origin, end, fraction) + new float3(0f, 4f * shot.arc * fraction * (1f - fraction), 0f);
+                if (fraction >= 1f)
+                {
+                    if (!shot.landing.IsSet || shot.landing.Contains(player))
+                        ResolveThrow(shot, world, player, target);
+                    RemoveThrow(i);
+                    continue;
+                }
                 shot.direction = math.normalizesafe(point - shot.lastPoint, math.up());
                 if (shot.visual == 0) throwGpu[i] = BoltPose(point, shot.direction, shot.radius, 0);
                 shot.lastPoint = point;
                 throws[i++] = shot;
             }
+        }
+
+        private void DrawThrowWarnings(Camera camera, Bounds bounds)
+        {
+            if (throwWarnings == null || !camera) return;
+            int count = 0;
+            for (int i = 0; i < throws.Length; i++)
+            {
+                var shot = throws[i];
+                if (!shot.landing.IsSet) continue;
+                float radius = MonsterThrowLanding.Radius;
+                var rotation = Quaternion.FromToRotation(Vector3.up, shot.landing.Normal);
+                fallbackGpu[count++] = new HordeGpuInstance
+                {
+                    matrix = float4x4.TRS(shot.landing.Center + shot.landing.Normal * .045f, rotation,
+                        new float3(radius, 1f, radius)),
+                    pose = new float4(math.saturate(shot.age / math.max(.1f, shot.duration)), 1f, 0f, 0f)
+                };
+            }
+            throwWarnings.Draw(fallbackGpu, count, camera, bounds);
         }
 
         private void RemoveThrow(int index)

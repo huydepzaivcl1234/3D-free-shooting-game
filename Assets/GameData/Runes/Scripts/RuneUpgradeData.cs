@@ -26,7 +26,6 @@ namespace MiningSimulator.Ores
     {
         [Tooltip("AS, damage and HP use percentage points; MR and armor use flat points.")]
         public RuneUpgradeTrack[] tracks = new RuneUpgradeTrack[5];
-        public AudioClip ambience;
         public AudioClip purchaseSfx;
         [Min(.1f)] public float radius = 4f;
         [Min(0f)] public float revealDistance = 8f;

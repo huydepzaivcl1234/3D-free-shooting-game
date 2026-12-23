@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.CharacterSkinData
   skinId: hazard
   displayName: Hazard Yellow
-  description: The safety paint used on the old mine equipment.
+  description: A golden tunic inspired by the old mines.
   rarityStars: 3
   cardIcon: {fileID: 21300000, guid: b293e9db5f290bc45b3832af6aff7ab3, type: 3}
   bodyTint: {r: 0.92941177, g: 0.7254902, b: 0.21960784, a: 1}

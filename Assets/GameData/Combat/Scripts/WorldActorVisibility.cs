@@ -163,7 +163,8 @@ namespace MiningSimulator.Ores
         private void SetHidden(bool value, bool cullAnimation, bool farFromPlayer = false)
         {
             if (!cached) return;
-            bool persistentPursuit = TryGetComponent<MushroomMonster>(out var monster) && monster.FollowsStageDirector;
+            bool persistentPursuit = TryGetComponent<FoeBossController>(out _) ||
+                (TryGetComponent<MushroomMonster>(out var monster) && monster.FollowsStageDirector);
             SetSimulationPaused(value && farFromPlayer && !persistentPursuit &&
                 (!GameplayPerformanceData.Current || GameplayPerformanceData.Current.freezeOffscreenSimulation));
             cullOffscreenPose = value && farFromPlayer && cullAnimation;

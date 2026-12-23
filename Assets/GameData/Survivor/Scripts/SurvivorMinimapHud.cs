@@ -23,7 +23,7 @@ namespace MiningSimulator.Ores
         private static readonly Color32 VoidColor = new(12, 15, 22, 255);
         private static readonly Vector2 TopRight = Vector2.one;
 
-        private enum Icon { Player, Lantern, Shrine, Chest, Portal, OpenPortal, AbilityBox }
+        private enum Icon { Player, Lantern, Shrine, Chest, Portal, OpenPortal, Kite, Phone, AbilityBox }
 
         private static readonly string[][] Glyphs =
         {
@@ -32,13 +32,16 @@ namespace MiningSimulator.Ores
             new[] { ".#.....#.", ".#.....#.", "..#####..", ".#######.", ".#+###+#.", ".#######.", "...#.#...", "...###...", "........." },
             new[] { ".........", "..#####..", ".#######.", "#########", "###++####", "#########", ".#######.", ".#######.", "........." },
             new[] { "..#####..", ".##...##.", "##.....##", "##..#..##", "##..#..##", "##.....##", "##.....##", "#########", "........." },
-            new[] { "..#####..", ".##+++##.", "##++#++##", "##+#+++##", "##+++#.##", "##+##++##", "##+++++##", "#########", "........." }
+            new[] { "..#####..", ".##+++##.", "##++#++##", "##+#+++##", "##+++#.##", "##+##++##", "##+++++##", "#########", "........." },
+            new[] { "....+....", "....#....", "..#####..", ".#######.", "##.+.+.##", "##.+.+.##", ".#.....#.", "..#####..", "...#.#..." },
+            new[] { ".##......", "#++#.....", "#++#.....", ".##......", ".###.....", "..###.##.", "...###++#", "....##++#", ".....###." }
         };
 
         private static readonly Color32[] IconColors =
         {
             new(90, 212, 255, 255), new(255, 189, 72, 255), new(255, 111, 111, 255),
-            new(249, 220, 132, 255), new(183, 123, 255, 255), new(220, 145, 255, 255)
+            new(249, 220, 132, 255), new(183, 123, 255, 255), new(220, 145, 255, 255),
+            new(255, 185, 60, 255), new(77, 255, 170, 255)
         };
 
         private readonly (Component source, Icon icon)[] markers = new (Component, Icon)[MarkerSourceCapacity];
@@ -54,6 +57,7 @@ namespace MiningSimulator.Ores
         private SurvivorDailyLoot loot;
         private SurvivorAbilityLoot abilityLoot;
         private RectTransform disk, playerArrow;
+        private Image kiteMarker;
         private CanvasGroup visibility;
         private RawImage groundImage, fogImage;
         private Texture2D fogTexture;
@@ -110,8 +114,8 @@ namespace MiningSimulator.Ores
             var edge = MakeImage("Rim", root, diskSprite, Diameter, Diameter);
             edge.color = new Color32(12, 13, 20, 255);
             var trim = MakeImage("Inset rim", root, diskSprite, Diameter - 4f, Diameter - 4f);
-            trim.color = new Color32(132, 124, 139, 255);
-            var face = MakeImage("Map window", root, diskSprite, Diameter - 8f, Diameter - 8f);
+            trim.color = new Color32(215, 173, 96, 255);
+            var face = MakeImage("Map window", root, diskSprite, Diameter - 10f, Diameter - 10f);
             face.color = VoidColor;
             face.gameObject.AddComponent<Mask>();
             disk = face.rectTransform;
@@ -146,6 +150,9 @@ namespace MiningSimulator.Ores
                 marker.enabled = false;
                 markerViews[i] = marker;
             }
+            // Keep the moving courier above the pooled loot icons, below the player arrow.
+            kiteMarker = MakeImage("Kite", disk, iconSprites[(int)Icon.Kite], ArtworkMarkerSize, ArtworkMarkerSize);
+            kiteMarker.enabled = false;
             playerArrow = MakeImage("Player", disk, iconSprites[(int)Icon.Player], 20f, 20f).rectTransform;
             AddDirection("N", Vector2.up);
             AddDirection("E", Vector2.right);
@@ -332,7 +339,12 @@ namespace MiningSimulator.Ores
                     if (stage.ShrineMarker(i) is { } marker) AddMarker(marker, Icon.Shrine);
             }
 
-            if (loot) AddLootMarkers(loot.CurrentBoxes, Icon.Chest);
+            if (loot && loot.isActiveAndEnabled)
+            {
+                var phones = loot.PhoneBooths;
+                for (int i = 0; i < phones.Count; i++) AddMarker(phones[i], Icon.Phone);
+                AddLootMarkers(loot.CurrentBoxes, Icon.Chest);
+            }
             if (abilityLoot && abilityLoot.isActiveAndEnabled)
                 AddLootMarkers(abilityLoot.CurrentBoxes, Icon.AbilityBox);
             if (previousCount > markerCount) System.Array.Clear(markers, markerCount, previousCount - markerCount);
@@ -370,6 +382,7 @@ namespace MiningSimulator.Ores
 
             int used = 0;
             float pixelsPerMeter = disk.rect.width / ViewWidth;
+            DrawKite(center, pixelsPerMeter);
             for (int i = 0; i < markerCount && used < markerViews.Length; i++)
             {
                 var (source, icon) = markers[i];
@@ -377,7 +390,7 @@ namespace MiningSimulator.Ores
                 if (!Explored(source.transform.position)) continue;
                 Vector3 delta = source.transform.position - center;
                 var offset = new Vector2(delta.x, delta.z) * pixelsPerMeter;
-                float size = icon is Icon.AbilityBox or Icon.Chest or Icon.Lantern or Icon.Portal ? ArtworkMarkerSize : MarkerSize;
+                float size = icon is Icon.Phone or Icon.AbilityBox or Icon.Chest or Icon.Lantern or Icon.Portal ? ArtworkMarkerSize : MarkerSize;
                 float radius = disk.rect.width * .5f - Mathf.Ceil(size * .5f);
                 if (offset.sqrMagnitude > radius * radius) continue;
                 Icon display = source is StagePortalVisual portal && portal.IsOpeningOrOpen ? Icon.OpenPortal : icon;
@@ -400,6 +413,23 @@ namespace MiningSimulator.Ores
             for (int i = used; i < visibleMarkerCount; ++i) markerViews[i].enabled = false;
             visibleMarkerCount = used;
 
+        }
+
+        private void DrawKite(Vector3 center, float pixelsPerMeter)
+        {
+            // Re-read the live anchor each minimap tick: reset/reload can replace it between discovery passes.
+            Transform courier = loot && loot.isActiveAndEnabled ? loot.CourierAnchor : null;
+            bool show = false;
+            if (courier && courier.gameObject.activeInHierarchy)
+            {
+                var point = courier.position;
+                var offset = new Vector2(point.x - center.x, point.z - center.z) * pixelsPerMeter;
+                float radius = (disk.rect.width - ArtworkMarkerSize) * .5f;
+                show = offset.sqrMagnitude <= radius * radius && Explored(point);
+                if (show && kiteMarker.rectTransform.anchoredPosition != offset)
+                    kiteMarker.rectTransform.anchoredPosition = offset;
+            }
+            if (kiteMarker.enabled != show) kiteMarker.enabled = show;
         }
 
         private void Reveal(Vector3 position)
@@ -449,6 +479,7 @@ namespace MiningSimulator.Ores
             for (int icon = 0; icon < Glyphs.Length; ++icon)
             {
                 var rows = Glyphs[icon];
+                var accent = icon == (int)Icon.Kite ? new Color32(77, 235, 255, 255) : new Color32(255, 246, 210, 255);
                 for (int y = 0; y < rows.Length; ++y)
                 for (int x = 0; x < rows[y].Length; ++x)
                 {
@@ -461,7 +492,7 @@ namespace MiningSimulator.Ores
                         int neighbor = index + dy * width + dx;
                         if (pixels[neighbor].a == 0) pixels[neighbor] = new Color32(10, 10, 17, 255);
                     }
-                    pixels[index] = pixel == '+' ? new Color32(255, 246, 210, 255) : IconColors[icon];
+                    pixels[index] = pixel == '+' ? accent : IconColors[icon];
                 }
             }
 

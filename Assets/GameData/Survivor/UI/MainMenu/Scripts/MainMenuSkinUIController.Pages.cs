@@ -12,14 +12,13 @@ namespace MiningSimulator.Ores
         [SerializeField] private RectTransform questRows, questRowTemplate;
         [SerializeField] private ScrollRect questScroll;
         private MiningQuestSystem quests;
-        private MonsterSpawnZone questEncounter;
         private MiningAudioSettingsPanel menuSettings;
         private MiningQuestPeriod questPeriod;
         private MiningQuestDefinition selectedQuest;
-        [SerializeField] private TMP_Text dailyClock, weeklyClock, questTitle, questProgress, questReward, questClaimLabel, questNotice, npcProgress;
+        [SerializeField] private TMP_Text dailyClock, weeklyClock, questTitle, questProgress, questReward, questClaimLabel, questNotice;
         [SerializeField] private UnityEngine.UI.Image questFill;
         [SerializeField] private Button questBack, claimQuest, dailyTab, weeklyTab;
-        private readonly List<(MiningQuestDefinition definition, TMP_Text title, TMP_Text progress, UnityEngine.UI.Image edge)> questViews = new();
+        private readonly List<(MiningQuestDefinition definition, TMP_Text title, TMP_Text progress, UnityEngine.UI.Image edge, UnityEngine.UI.Image icon)> questViews = new();
         private float nextQuestRefresh;
         private float? claimedQuestGold;
 
@@ -33,6 +32,37 @@ namespace MiningSimulator.Ores
             dailyTab.onClick.AddListener(() => SelectQuestPeriod(MiningQuestPeriod.Daily));
             weeklyTab.onClick.AddListener(() => SelectQuestPeriod(MiningQuestPeriod.Weekly));
             claimQuest.onClick.AddListener(ClaimSelectedQuest);
+        }
+
+        private bool fromCollection;
+        internal CharacterSkinData ShopSelection => fromCollection ? selected : collection.Equipped;
+
+        internal bool EnterShop()
+        {
+            if (!standalone || returningPage || startupTransition != null ||
+                page is not (Page.MainMenu or Page.SkinSelect)) return false;
+            fromCollection = page == Page.SkinSelect;
+            selector.gameObject.SetActive(false);
+            BeginApproach();
+            page = Page.Shop;
+            home.gameObject.SetActive(false);
+            currencies.gameObject.SetActive(false);
+            if (diorama && diorama.Avatar) diorama.Avatar.gameObject.SetActive(false);
+            return true;
+        }
+
+        internal void LeaveShop()
+        {
+            if (page != Page.Shop) return;
+            currencies.gameObject.SetActive(true);
+            if (diorama && diorama.Avatar) diorama.Avatar.gameObject.SetActive(true);
+            if (!isActiveAndEnabled) return;
+            if (!fromCollection) { FinishMenuPage(shopButton); return; }
+            fromCollection = false;
+            page = Page.SkinSelect;
+            ShowPage(true);
+            Choose(selected);
+            Focus(actionButton.interactable ? actionButton : backButton);
         }
 
         internal void PrepareSettingsPage()
@@ -52,12 +82,19 @@ namespace MiningSimulator.Ores
 
         private void CloseMenuPages()
         {
+            LeaveShop();
             if (menuSettings) menuSettings.PanelClosed -= ReturnFromSettings;
             StopQuestListening();
             if (questPage) questPage.gameObject.SetActive(false);
         }
 
         private void ExitMenuPage(Button focus)
+        {
+            if (page == Page.Quests) BeginReturn(questPage);
+            else FinishMenuPage(focus);
+        }
+
+        private void FinishMenuPage(Button focus)
         {
             if (page == Page.Quests)
             {
@@ -74,13 +111,15 @@ namespace MiningSimulator.Ores
             if (page != Page.MainMenu) return false;
             quests = FindAnyObjectByType<MiningQuestSystem>();
             if (!quests || !quests.Data || !questPage) return false;
-            questEncounter = FindAnyObjectByType<MonsterSpawnZone>();
             page = Page.Quests;
             home.gameObject.SetActive(false);
             questPage.gameObject.SetActive(true);
             questPage.alpha = 0f;
+            questPage.interactable = questPage.blocksRaycasts = true;
+            detailsEntrance.Finish();
+            catalogEntrance.Begin(journal, Vector2.down * 80f, .93f, .30f);
             quests.QuestsChanged += RefreshQuestPage;
-            MiningLocalization.LanguageChanged += RefreshQuestPage;
+            MiningLocalization.LanguageChanged += RefreshJournalLanguage;
             SelectQuestPeriod(questPeriod);
             nextQuestRefresh = 0f;
             TickQuestPage();
@@ -91,7 +130,7 @@ namespace MiningSimulator.Ores
         private void StopQuestListening()
         {
             if (quests) quests.QuestsChanged -= RefreshQuestPage;
-            MiningLocalization.LanguageChanged -= RefreshQuestPage;
+            MiningLocalization.LanguageChanged -= RefreshJournalLanguage;
         }
 
 #if UNITY_EDITOR
@@ -168,8 +207,6 @@ namespace MiningSimulator.Ores
             claimQuest = Action(details, "Claim", 31, 313, 465, 78, PlayFill, null, 31);
             questClaimLabel = claimQuest.GetComponentInChildren<TMP_Text>();
             questNotice = Label(details, "", 31, 403, 465, 48, 22, style.muted, false);
-            npcProgress = Label(questPage.transform, "", 1315, 766, 506, 122, 22, style.ink, false);
-            npcProgress.color = style.ink;
             questPage.gameObject.SetActive(false);
         }
 #endif
@@ -194,7 +231,7 @@ namespace MiningSimulator.Ores
                 instance.gameObject.SetActive(true);
                 var targetQuest = definition;
                 row.onClick.AddListener(() => { selectedQuest = targetQuest; claimedQuestGold = null; RefreshQuestPage(); });
-                questViews.Add((definition, title, progress, edge));
+                questViews.Add((definition, title, progress, edge, edge.transform.Find("Objective").GetComponent<UnityEngine.UI.Image>()));
                 selectedQuest ??= definition;
             }
             LayoutRebuilder.ForceRebuildLayoutImmediate(questRows);
@@ -212,9 +249,21 @@ namespace MiningSimulator.Ores
             {
                 var definition = item.definition;
                 item.title.text = definition.GetLocalizedName();
-                item.progress.text = QuestState(definition, out _);
-                item.edge.enabled = definition == selectedQuest;
+                item.progress.text = QuestState(definition, out int done);
+                bool selectedRow = definition == selectedQuest;
+                bool taken = quests.IsClaimed(definition.QuestId);
+                bool ready = !taken && done >= definition.TargetAmount;
+                item.edge.enabled = selectedRow;
+                item.title.color = selectedRow ? Paper : InkBrown;
+                item.progress.color = selectedRow ? Paper : ready ? ForestInk : Rust;
+                if (ready || taken) item.progress.text = taken ? MiningLocalization.TextKey("CLAIMED","CLAIMED") :
+                    MiningLocalization.TextKey("CLAIM","CLAIM");
+                item.icon.sprite =
+                    taken || ready ? stamp : ObjectiveArt(definition);
+                item.icon.color =
+                    taken ? new Color(1,1,1,.55f) : Color.white;
             }
+            UpdateJournal();
             questNotice.text = claimedQuestGold.HasValue
                 ? Format("MENU_QUEST_REWARD_RECEIVED", "+{0} GOLD", MiningMoneyFormatter.Format(claimedQuestGold.Value))
                 : "";
@@ -223,7 +272,7 @@ namespace MiningSimulator.Ores
             {
                 questTitle.text = MiningLocalization.TextKey("MENU_QUEST_EMPTY", "No quests this period");
                 questProgress.text = questReward.text = "";
-                questFill.rectTransform.sizeDelta = new Vector2(0, 14);
+                questFill.rectTransform.anchorMax = Vector2.up;
                 return;
             }
 
@@ -236,7 +285,9 @@ namespace MiningSimulator.Ores
             questClaimLabel.text = claimed ? MiningLocalization.TextKey("CLAIMED", "CLAIMED") :
                 claimQuest.interactable ? MiningLocalization.TextKey("CLAIM", "CLAIM") :
                 MiningLocalization.TextKey("IN PROGRESS", "IN PROGRESS");
-            questClaimLabel.color = claimQuest.interactable ? PlayInk : style.ink;
+            questClaimLabel.color = claimQuest.interactable ? Paper : claimed ? ForestInk : Rust;
+            claimQuest.targetGraphic.color = claimQuest.interactable ? ForestInk : Color.clear;
+            claimStamp.enabled = claimed;
         }
 
         private string QuestState(MiningQuestDefinition definition, out int progress)
@@ -252,6 +303,13 @@ namespace MiningSimulator.Ores
             RefreshQuestPage();
         }
 
+        private void RefreshJournalLanguage()
+        {
+            RefreshQuestPage();
+            nextQuestRefresh = 0;
+            TickQuestPage();
+        }
+
         private void TickQuestPage()
         {
             if (Time.unscaledTime < nextQuestRefresh) return;
@@ -259,7 +317,6 @@ namespace MiningSimulator.Ores
             quests.RefreshPeriods();
             dailyClock.text = QuestCountdown(MiningQuestPeriod.Daily);
             weeklyClock.text = QuestCountdown(MiningQuestPeriod.Weekly);
-            npcProgress.text = questEncounter ? questEncounter.ActiveNpcQuestProgress : "";
         }
 
         private string QuestCountdown(MiningQuestPeriod period)

@@ -11,8 +11,8 @@ namespace MiningSimulator.Ores
         public static WorldNavigationBootstrap Instance { get; private set; }
         // Keep scene serialization intact; the runtime route backend is now Terrain A*.
         [SerializeField, HideInInspector] private NavMeshSurface surface;
-        [SerializeField, HideInInspector] private bool buildOnStart = true;
-        [SerializeField, HideInInspector] private float rebuildCoalesceDelay = .1f, minimumSecondsBetweenBuilds = 1;
+        [SerializeField, HideInInspector] internal bool buildOnStart = true;
+        [SerializeField, HideInInspector] internal float rebuildCoalesceDelay = .1f, minimumSecondsBetweenBuilds = 1;
         [Header("Terrain A* settings")]
         [Min(.1f)] [SerializeField] private float gridCellSize = .5f;
         [Min(.05f)] [SerializeField] private float gridActorRadius = .55f;

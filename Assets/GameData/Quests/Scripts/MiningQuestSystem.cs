@@ -57,12 +57,14 @@ namespace MiningSimulator.Ores
         {
             ResolveReferences();
             InitializeState();
+            GameSaveHost.BeforeCheckpoint += SaveProgress;
             Subscribe();
             RefreshPeriods();
         }
 
         private void OnDisable()
         {
+            GameSaveHost.BeforeCheckpoint -= SaveProgress;
             Unsubscribe();
             SaveState(true);
         }
@@ -184,6 +186,7 @@ namespace MiningSimulator.Ores
         /// <summary>Only called by the Settings full-data reset.</summary>
         public void ResetAllData()
         {
+            exhaustedCount = 0;
             if (data != null) GameSave.DeleteKey(data.SaveKey);
             states.Clear();
             initialized = false;
@@ -207,14 +210,31 @@ namespace MiningSimulator.Ores
 
         private void HandleXpCollected(float amount) => AddProgress(MiningQuestObjective.CollectXp, amount);
 
+        private int progressFrame = -1;
+        private readonly (MonsterRewardData species, bool boss)[] exhausted = new (MonsterRewardData, bool)[32];
+        private int exhaustedCount;
+
+        private void SaveProgress() => SaveState(false);
+
         private void AddProgress(MiningQuestObjective objective, float amount,
             MonsterRewardData species = null, bool boss = false)
         {
             if (!float.IsFinite(amount) || amount <= 0f || data == null) return;
-            RefreshPeriods();
-            bool changed = false;
-            foreach (MiningQuestDefinition quest in data.Quests)
+            if (progressFrame != Time.frameCount)
             {
+                exhaustedCount = 0;
+                progressFrame = Time.frameCount;
+                RefreshPeriods();
+            }
+            // A single blast can alternate species thousands of times in one frame.
+            if (species)
+                for (int i = 0; i < exhaustedCount; i++)
+                    if (ReferenceEquals(species, exhausted[i].species) && boss == exhausted[i].boss) return;
+            bool changed = false;
+            var quests = data.Quests;
+            for (int i = 0; i < quests.Count; i++)
+            {
+                var quest = quests[i];
                 if (quest == null || !quest.IsValid ||
                     !(objective == MiningQuestObjective.KillMonster ? quest.MatchesKill(species, boss) : quest.Objective == objective))
                     continue;
@@ -225,9 +245,14 @@ namespace MiningSimulator.Ores
                 state.Progress = Math.Min(quest.TargetAmount, state.Progress + amount);
                 changed = true;
             }
-            if (!changed) return;
+            if (!changed)
+            {
+                if (species && exhaustedCount < exhausted.Length)
+                    exhausted[exhaustedCount++] = (species, boss);
+                return;
+            }
             dirty = true;
-            SaveState(false);
+            if (!MonsterSpawnZone.UsesCheckpointSaves) SaveProgress();
             QuestsChanged?.Invoke();
         }
 
@@ -336,8 +361,8 @@ namespace MiningSimulator.Ores
 
         private void ResolveReferences()
         {
-            wallet ??= FindFirstObjectByType<PlayerWallet>(FindObjectsInactive.Include);
-            rebirthSystem ??= FindFirstObjectByType<MiningRebirthSystem>(
+            wallet ??= FindAnyObjectByType<PlayerWallet>(FindObjectsInactive.Include);
+            rebirthSystem ??= FindAnyObjectByType<MiningRebirthSystem>(
                 FindObjectsInactive.Include);
         }
 

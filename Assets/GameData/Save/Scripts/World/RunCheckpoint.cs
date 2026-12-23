@@ -84,15 +84,15 @@ namespace MiningSimulator.Ores
                 state.actors.Add(a);
             }
             void Shot(Component c,int kind,string[] names){var owner=RunStateFields.Get<MushroomMonster>(c,"owner");var victim=kind==1?RunStateFields.Get<CharacterHealth>(c,"victimHealth"):RunStateFields.Get<CharacterHealth>(c,"victim");if(!owner||!victim)return;state.shots.Add(new(){kind=kind,owner=RunStateFields.Id(owner.Health),target=RunStateFields.Id(victim),position=c.transform.position,rotation=c.transform.rotation,scale=c.transform.localScale,fields=RunStateFields.Capture(c,names)});}
-            foreach(var p in UnityEngine.Object.FindObjectsByType<BreadSliceProjectile>(FindObjectsSortMode.None))Shot(p,0,new[]{"start","end","side","age","healing","healingFlight","resolved"});
-            foreach(var p in UnityEngine.Object.FindObjectsByType<HomingMonsterProjectile>(FindObjectsSortMode.None))Shot(p,1,new[]{"age","travelled","launched","resolved"});
-            foreach(var p in UnityEngine.Object.FindObjectsByType<PotionMonsterProjectile>(FindObjectsSortMode.None))Shot(p,2,new[]{"start","age","kind","resolved","yellowDamage"});
+            foreach(var p in UnityEngine.Object.FindObjectsByType<BreadSliceProjectile>())Shot(p,0,new[]{"start","end","side","age","healing","healingFlight","resolved"});
+            foreach(var p in UnityEngine.Object.FindObjectsByType<HomingMonsterProjectile>())Shot(p,1,new[]{"age","travelled","launched","resolved"});
+            foreach(var p in UnityEngine.Object.FindObjectsByType<PotionMonsterProjectile>())Shot(p,2,new[]{"start","age","kind","resolved","yellowDamage"});
             var cardSystem=UnityEngine.Object.FindAnyObjectByType<MiningCardSystem>();
             if(cardSystem)state.queuedUpgrades=cardSystem.CaptureRuntimeQueue();
-            foreach(var c in UnityEngine.Object.FindObjectsByType<MiningWorldCard>(FindObjectsSortMode.None))state.cards.Add(c.CaptureRuntime());
-            foreach(var loot in UnityEngine.Object.FindObjectsByType<SurvivorDailyLoot>(FindObjectsSortMode.None))loot.SaveRuntime();
-            foreach(var drop in UnityEngine.Object.FindObjectsByType<MonsterItemPickup>(FindObjectsSortMode.None))state.loot.Add(drop.CaptureRuntime());
-            foreach(var drop in UnityEngine.Object.FindObjectsByType<WorldItemPickup>(FindObjectsSortMode.None))state.items.Add(drop.CaptureRuntime());
+            foreach(var c in UnityEngine.Object.FindObjectsByType<MiningWorldCard>())state.cards.Add(c.CaptureRuntime());
+            foreach(var loot in UnityEngine.Object.FindObjectsByType<SurvivorDailyLoot>())loot.SaveRuntime();
+            foreach(var drop in UnityEngine.Object.FindObjectsByType<MonsterItemPickup>())state.loot.Add(drop.CaptureRuntime());
+            foreach(var drop in UnityEngine.Object.FindObjectsByType<WorldItemPickup>())state.items.Add(drop.CaptureRuntime());
             state.random=JsonUtility.ToJson(UnityEngine.Random.state);var inventory=UnityEngine.Object.FindAnyObjectByType<MiningItemSystem>();if(inventory)state.effects=inventory.CaptureRuntimeEffects();return state;
         }
         public static void Restore(State state,CharacterHealth player){
@@ -109,9 +109,11 @@ namespace MiningSimulator.Ores
                 if(h.TryGetComponent<SurvivorAutoCombat>(out var combat))combat.RestoreBolts(a.bolts,actors);
                 if(a.boss!=null&&h.TryGetComponent<MushroomMonster>(out var mushroom))RunStateFields.Restore(RunStateFields.Get<BossSkillRuntime>(mushroom,"bossSkill"),a.boss,actors);
                 if(h.TryGetComponent<GodBossController>(out var god)){float distance=RunStateFields.Get<float>(god,"waveDistance");if(distance>=0){typeof(GodBossController).GetMethod("StartWave",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(god,null);RunStateFields.Restore(god,a.fields.Find(b=>b.type==typeof(GodBossController).AssemblyQualifiedName),actors);}}
-                if(h.TryGetComponent<PotionMonsterAbility>(out var potionAbility))potionAbility.RestoreHeldVisuals();h.RestoreEffectVisuals();if(h.TryGetComponent<PotionPlayerEffect>(out var potionStatus))potionStatus.RestoreVisuals();
+
+                if(h.TryGetComponent<PotionMonsterAbility>(out var potionAbility))potionAbility.RestoreHeldVisuals();
                 if(a.camera&&h.TryGetComponent<TopDownSurvivor>(out var view)&&view.viewCamera){view.viewCamera.transform.SetPositionAndRotation(a.cameraPosition,a.cameraRotation);view.viewCamera.fieldOfView=a.cameraFov;}
                 if(!a.ragdoll)foreach(var saved in a.animations){var t=At(h.transform,saved.path);var animator=t?t.GetComponent<Animator>():null;if(!animator||!animator.runtimeAnimatorController||saved.hash==0||!animator.HasState(saved.layer,saved.hash))continue;animator.speed=saved.speed;animator.SetLayerWeight(saved.layer,saved.weight);animator.Play(saved.hash,saved.layer,saved.time);if(saved.next!=0&&animator.HasState(saved.layer,saved.next))animator.CrossFade(saved.next,saved.duration,saved.layer,saved.nextTime,saved.transition);animator.Update(0);}
+                if (h.TryGetComponent<FoeBossController>(out var foe)) foe.RestoreBossVisual();
                 if (h == player && h.TryGetComponent<PlayerRespawn>(out var respawn))
                     respawn.RestoreCheckpointDeath();
                 if(a.ragdoll&&h.TryGetComponent<PlayerRagdoll>(out var ragdoll)){
@@ -124,18 +126,18 @@ namespace MiningSimulator.Ores
                 }
                 foreach(var saved in a.particles){var t=At(h.transform,saved.path);var particle=t?t.GetComponent<ParticleSystem>():null;if(!particle)continue;particle.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);particle.useAutoRandomSeed=false;particle.randomSeed=saved.seed;particle.Simulate(saved.time,false,true,true);if(saved.playing)particle.Play(false);else particle.Pause(false);}
             }
-            foreach(var p in UnityEngine.Object.FindObjectsByType<BreadSliceProjectile>(FindObjectsSortMode.None))SceneProjectilePool.Release(p.gameObject);
-            foreach(var p in UnityEngine.Object.FindObjectsByType<HomingMonsterProjectile>(FindObjectsSortMode.None))SceneProjectilePool.Release(p.gameObject);
-            foreach(var p in UnityEngine.Object.FindObjectsByType<PotionMonsterProjectile>(FindObjectsSortMode.None))SceneProjectilePool.Release(p.gameObject);
+            foreach(var p in UnityEngine.Object.FindObjectsByType<BreadSliceProjectile>())SceneProjectilePool.Release(p.gameObject);
+            foreach(var p in UnityEngine.Object.FindObjectsByType<HomingMonsterProjectile>())SceneProjectilePool.Release(p.gameObject);
+            foreach(var p in UnityEngine.Object.FindObjectsByType<PotionMonsterProjectile>())SceneProjectilePool.Release(p.gameObject);
             foreach(var s in state.shots){if(s.owner==null||s.target==null||!actors.TryGetValue(s.owner,out var owner)||!actors.TryGetValue(s.target,out var target))continue;var m=owner.GetComponent<MushroomMonster>();if(!m)continue;Component c=null;
                 if(s.kind==0&&m.SpeciesData is BreadMonsterData bread&&bread.sliceProjectile){var p=SceneProjectilePool.Rent<BreadSliceProjectile>(bread.sliceProjectile.gameObject,s.position,s.rotation,player.gameObject.scene,32);p.Launch(m,target.transform);c=p;}
                 else if(s.kind==1&&m.CombatData.projectile){var p=SceneProjectilePool.Rent<HomingMonsterProjectile>(m.CombatData.projectile.gameObject,s.position,s.rotation,player.gameObject.scene,32);p.Launch(m,target.transform);c=p;}
                 else if(s.kind==2&&m.SpeciesData is PotionMonsterData potion){int kind=s.fields.values.Find(v=>v.name=="kind").integer;var prefab=kind==0?potion.greenPotion:kind==1?potion.redPotion:potion.yellowPotion;if(!prefab)continue;var p=SceneProjectilePool.Rent<PotionMonsterProjectile>(prefab,s.position,s.rotation,player.gameObject.scene,32);p.Launch(m,target,kind);c=p;}
                 if(c){RunStateFields.Restore(c,s.fields,actors);c.transform.localScale=s.scale;c.gameObject.SetActive(true);}
             }
-            var cards=UnityEngine.Object.FindAnyObjectByType<MiningCardSystem>();if(cards){foreach(var c in UnityEngine.Object.FindObjectsByType<MiningWorldCard>(FindObjectsSortMode.None)){c.gameObject.SetActive(false);UnityEngine.Object.Destroy(c.gameObject);}foreach(var c in state.cards)MiningWorldCard.RestoreRuntime(cards,c);cards.RestoreRuntimeQueue(state.queuedUpgrades);}
-            foreach(var drop in UnityEngine.Object.FindObjectsByType<MonsterItemPickup>(FindObjectsSortMode.None)){drop.gameObject.SetActive(false);UnityEngine.Object.Destroy(drop.gameObject);}
-            foreach(var drop in UnityEngine.Object.FindObjectsByType<WorldItemPickup>(FindObjectsSortMode.None)){drop.gameObject.SetActive(false);UnityEngine.Object.Destroy(drop.gameObject);}
+            var cards=UnityEngine.Object.FindAnyObjectByType<MiningCardSystem>();if(cards){foreach(var c in UnityEngine.Object.FindObjectsByType<MiningWorldCard>()){c.gameObject.SetActive(false);UnityEngine.Object.Destroy(c.gameObject);}foreach(var c in state.cards)MiningWorldCard.RestoreRuntime(cards,c);cards.RestoreRuntimeQueue(state.queuedUpgrades);}
+            foreach(var drop in UnityEngine.Object.FindObjectsByType<MonsterItemPickup>())drop.Recycle();
+            foreach(var drop in UnityEngine.Object.FindObjectsByType<WorldItemPickup>())drop.Recycle();
             foreach(var drop in state.loot)MonsterItemPickup.RestoreRuntime(drop,player);
             foreach(var drop in state.items)WorldItemPickup.RestoreRuntime(drop);
             PlayerSupportUpgrades.For(player)?.RestoreCombat(state.supportCombat);

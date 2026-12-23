@@ -15,8 +15,9 @@ namespace MiningSimulator.Ores
             // Ownership survives the cannon being destroyed while its shot is in flight.
             HasPlayerOwner = source != null;
             velocity=heading.normalized*data.projectileSpeed;
-            damage=source!=null?source.Damage:data.damage;
-            remaining=(source!=null?source.Range:data.range)/Mathf.Max(.1f,data.projectileSpeed)+1;
+            bool configured = source && source.Data;
+            damage=configured?source.Damage:data.damage;
+            remaining=(configured?source.Range:data.range)/Mathf.Max(.1f,data.projectileSpeed)+1;
             launched = true;
         }
         private void Update()

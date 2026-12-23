@@ -14,12 +14,6 @@ namespace MiningSimulator.Ores
             go.GetComponent<BoxCollider>().enabled=!s.landed;
         }
     }
-    public sealed partial class CharacterHealth
-    {
-        public void RestoreEffectVisuals(){
-            if(burn.IsActive){var p=burnSource?burnSource.GetComponent<PlayerStats>():null;burnVisual=p?p.AbilityData.common.ignite.visual:GameData.Player.Script.SurvivorAbilityData.Fallback.common.ignite.visual;GameData.Player.Script.SurvivorLoopVfx.Set(ref burnEffect,burnVisual,transform,IsMonster&&health>0);}
-        }
-    }
 }
 namespace GameData.Player.Script
 {

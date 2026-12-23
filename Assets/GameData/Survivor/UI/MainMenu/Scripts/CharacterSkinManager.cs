@@ -6,7 +6,7 @@ namespace MiningSimulator.Ores
 {
     internal sealed class CharacterSkinManager
     {
-        private const string SaveKey = "Survivor.CapsuleBoy.Skins.v1";
+        internal const string SaveKey = "Survivor.CapsuleBoy.Skins.v1";
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private readonly PlayerWallet wallet;
         private readonly CharacterSkinData[] skins;
@@ -75,7 +75,7 @@ namespace MiningSimulator.Ores
                 var slots = renderer.sharedMaterials;
                 for (int i = 0; i < slots.Length; i++)
                 {
-                    if (slots[i] != original) continue;
+                    if (slots[i] != original && (!slots[i] || !slots[i].HasProperty("_ScoutTunic"))) continue;
                     renderer.GetPropertyBlock(properties, i);
                     properties.SetColor(BaseColor, skin.bodyTint);
                     renderer.SetPropertyBlock(properties, i);

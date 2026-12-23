@@ -25,8 +25,6 @@ namespace MiningSimulator.Ores
         public float NextMoneyMultiplier => rebirthData != null
             ? rebirthData.GetMoneyMultiplier(completedRebirths + 1)
             : 1f;
-        // Rebirth's permanent boost now applies to both money and NPC experience, at the
-        // same multiplier value.
         public float PermanentExperienceMultiplier => PermanentMoneyMultiplier;
         public float NextExperienceMultiplier => NextMoneyMultiplier;
         public bool CanRebirth => wallet != null && rebirthData != null &&
@@ -114,16 +112,16 @@ namespace MiningSimulator.Ores
 
             if (itemSystem == null)
             {
-                itemSystem = FindFirstObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
+                itemSystem = FindAnyObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
             }
             if (achievementSystem == null)
             {
-                achievementSystem = FindFirstObjectByType<MiningAchievementSystem>(
+                achievementSystem = FindAnyObjectByType<MiningAchievementSystem>(
                     FindObjectsInactive.Include);
             }
             if (questSystem == null)
             {
-                questSystem = FindFirstObjectByType<MiningQuestSystem>(
+                questSystem = FindAnyObjectByType<MiningQuestSystem>(
                     FindObjectsInactive.Include);
             }
         }

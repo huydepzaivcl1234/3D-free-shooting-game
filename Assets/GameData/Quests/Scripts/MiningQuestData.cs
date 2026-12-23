@@ -12,8 +12,6 @@ namespace MiningSimulator.Ores
 
     public enum MiningQuestObjective
     {
-        MineOre = 0,
-        PurchaseNpc = 1,
         Rebirth = 2,
         KillMonster = 3,
         KillBoss = 4,
@@ -76,6 +74,7 @@ namespace MiningSimulator.Ores
         public float RandomMoneyMaximum => Mathf.Max(RandomMoneyMinimum,
             Mathf.Max(randomMoneyMinimum, randomMoneyMaximum));
         public QuestDifficulty Difficulty => difficulty;
+        public QuestMonsterSpecies Species => species;
         public bool IsValid => !string.IsNullOrWhiteSpace(QuestId) &&
             (objective is MiningQuestObjective.Rebirth or MiningQuestObjective.KillBoss or
              MiningQuestObjective.KillMonster or MiningQuestObjective.CollectXp);

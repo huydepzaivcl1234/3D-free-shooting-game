@@ -20,7 +20,19 @@ namespace MiningSimulator.Ores
         private PlayerWallet wallet;
         private Canvas canvas, source;
         private RectTransform alertRect;
-        private Material timerOutline;
+        private readonly System.Collections.Generic.Dictionary<Material,Material> readoutMaterials = new();
+
+        // Keep a single outlined material per font atlas for the unboxed HUD labels.
+        private void OutlineReadout(TMP_Text label)
+        {
+            var sourceMaterial = label.fontSharedMaterial;
+            if (!readoutMaterials.TryGetValue(sourceMaterial, out var outlined))
+            {
+                outlined = StoneSettings.CreateHudOutline(sourceMaterial);
+                readoutMaterials.Add(sourceMaterial, outlined);
+            }
+            label.fontSharedMaterial = outlined;
+        }
         private Sprite xpSprite;
         private string levelFormat, stageFormat, enemyFormat, complete;
         private Image clockIcon;
@@ -37,20 +49,23 @@ namespace MiningSimulator.Ores
             xpFill.sprite = xpSprite;
             alertRect = (RectTransform)alert.transform;
             alert.alpha = 0f;
-            timerOutline = new Material(timerText.fontSharedMaterial);
-            timerOutline.SetFloat(ShaderUtilities.ID_OutlineWidth, .23f);
-            timerOutline.SetColor(ShaderUtilities.ID_OutlineColor, new Color32(12, 13, 16, 255));
-            timerText.fontSharedMaterial = timerOutline;
             clockNormal = SurvivorHudIcons.Load("Time");
             clockOvertime = SurvivorHudIcons.Load("Overtime");
             clockIcon = SurvivorHudIcons.Attach(timerText, clockNormal, 32f, -77f);
-            SurvivorHudIcons.Attach(goldText, SurvivorHudIcons.Load("Gold"), 20f);
+            SurvivorHudIcons.Attach(goldText, SurvivorHudIcons.Load("Gold"), 26f);
+            StoneSettings.StyleCombatBar(xpFill, levelText, timerText, stageText, enemyText, goldText);
             WarmLabel(levelText);
             WarmLabel(timerText);
             WarmLabel(stageText);
             WarmLabel(enemyText);
             WarmLabel(goldText);
             WarmLabel(alertText);
+            OutlineReadout(timerText);
+            OutlineReadout(levelText);
+            OutlineReadout(stageText);
+            OutlineReadout(enemyText);
+            OutlineReadout(goldText);
+
             RefreshLanguage();
             MiningLocalization.LanguageChanged += RefreshLanguage;
         }
@@ -81,7 +96,7 @@ namespace MiningSimulator.Ores
             if (director) director.OnFinalSwarmStarted -= StartAlert;
             if (stats) stats.ExperienceChanged -= SetXP;
             if (wallet) wallet.MoneyChanged -= SetGold;
-            if (timerOutline) Destroy(timerOutline);
+            foreach (var material in readoutMaterials.Values) Destroy(material);
             if (xpSprite) Destroy(xpSprite);
         }
 
@@ -114,10 +129,9 @@ namespace MiningSimulator.Ores
 
         public void SetGold(float value)
         {
-            value = Mathf.Floor(value);
             if (value == displayedGold) return;
             displayedGold = value;
-            goldText.SetText("{0:0}", value);
+            goldText.SetText(MiningMoneyFormatter.Format(value));
         }
 
         private void StartAlert() => alertRemaining = alertDuration;
@@ -174,7 +188,11 @@ namespace MiningSimulator.Ores
 
     internal static class SurvivorHudIcons
     {
-        public static Sprite Load(string icon) => Resources.Load<Sprite>("SurvivorHud" + icon);
+        public static Sprite Load(string icon)
+        {
+            if(icon=="Gold" && UIStyle.Shared is { } style && style.goldCurrency) return style.goldCurrency;
+            return Resources.Load<Sprite>("SurvivorHud" + icon);
+        }
 
         public static Image Attach(TMP_Text label, Sprite sprite, float size, float centeredOffset = 0f)
         {

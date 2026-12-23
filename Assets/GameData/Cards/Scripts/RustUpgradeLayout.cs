@@ -12,23 +12,69 @@ namespace MiningSimulator.Ores
     {
         private const float Width = 1440f, Height = 810f;
         private static UIStyle sharedStyle;
-        private static Color Teal => sharedStyle ? sharedStyle.accent : C(0x3DE6D2);
-        private static Color Panel => sharedStyle ? sharedStyle.panel : C(0x171412);
-        private static Color Tray => sharedStyle ? sharedStyle.tray : C(0x100E0C);
-        private static Color Card => sharedStyle ? sharedStyle.card : C(0x201C19);
-        private static Color Well => sharedStyle ? sharedStyle.slot : C(0x2C2723);
-        private static Color Ink => sharedStyle ? sharedStyle.ink : C(0xF1E3CB);
-        private static Color Muted => sharedStyle ? sharedStyle.muted : C(0xB8AFA3);
-        private static readonly Color Back = C(0x0E0C0B), Line = C(0x3B3029), Shadow = C(0x090706);
-        private static readonly Color ButtonFill = C(0x2C2520), ButtonEdge = C(0x584A3E);
-        private static readonly Color[] Rarity = { C(0x8A97A6), C(0x4FA36E), C(0x4C86D6), C(0x9B6BD1), C(0xD9A441) };
-        private static readonly int[] RarityTagWidths = { 73, 94, 49, 47, 91 };
+        private static Color Teal => StoneSettings.Selected;
+        private static Color Ink => StoneSettings.Ink;
+        private static readonly Color Muted = C(0xC1CFCA), Line = C(0x927745);
+        private static readonly Color Card = C(0x152427);
+        private static readonly Color Back = C(0x081213), Shadow = C(0x060B0C);
+        private static readonly Color ButtonFill = C(0x23423C), ButtonEdge = C(0xB79657);
+        private Texture2D relics;
 
         private RectTransform design;
+        internal RectTransform DraftRoot => design;
         private TMP_FontAsset body, pixel;
-        private Texture2D dither, hazard;
         private readonly UpgradeCardView[] cards = new UpgradeCardView[3];
         private bool descriptionsDirty;
+        private LevelAscensionArt ascent;
+        private TMP_Text rankTitle, rankHint, summaryTitle;
+        private readonly System.Collections.Generic.List<GameObject> standardArt=new();
+
+        internal void SetAscension(bool active,int level)
+        {
+            if(!ascent)
+            {
+                ascent=Rect(design,"Ascension",0,0,Width,Height).gameObject.AddComponent<LevelAscensionArt>();
+                ascent.raycastTarget=false;
+                ascent.transform.SetSiblingIndex(1);
+                Flat(ascent.transform,"Aurora",22,21,1396,155,new Color32(67,90,139,255)).sprite =
+                    Resources.Load<Sprite>("RunArt/Sky");
+                var shard=Flat(ascent.transform,"Experience shard",700,24,40,40,Color.white);
+                shard.sprite=Resources.Load<Sprite>("FieldJournal/Xp");
+                shard.preserveAspect=true;
+                rankTitle=Label(ascent.transform,"Rank gained","",460,60,520,64,51,StoneSettings.Gold,TextAlignmentOptions.Center,heading:true);
+                rankTitle.enableAutoSizing=true;
+                rankTitle.fontSizeMax=51;rankTitle.fontSizeMin=32;
+                rankHint=Label(ascent.transform,"Upgrade prompt","",314,121,812,35,21,Ink,TextAlignmentOptions.Center);
+                var side=design.Find("Run summary");
+                summaryTitle=side.Find("Current stats").GetComponent<TMP_Text>();
+                foreach(string key in new[]{"Window masonry","Recessed card tray","Heading rule","Mode","Subtitle","Title","Queued cards",
+                    "Run summary/Run summary frame","Run summary/Level badge","Run summary/Level badge shadow","Run summary/Player level"})
+                {
+                    var graphic=design.Find(key);
+                    if(graphic) standardArt.Add(graphic.gameObject);
+                }
+            }
+            ascent.gameObject.SetActive(active);
+            foreach(var graphic in standardArt)graphic.SetActive(!active);
+            summaryTitle.rectTransform.anchoredPosition=new Vector2(active?103:116,-211);
+            summaryTitle.color=active?C(0x77ECE3):Ink;
+            if(!active)return;
+            rankNumber=level;
+            RefreshRank();
+        }
+
+        private int rankNumber;
+        private void OnEnable()=>MiningLocalization.LanguageChanged+=RefreshRank;
+        private void OnDisable()=>MiningLocalization.LanguageChanged-=RefreshRank;
+        private void RefreshRank()
+        {
+            if(!ascent || !ascent.gameObject.activeSelf)return;
+            // The gameplay scene can contain an older baked Lean CSV cache.
+            var title=MiningLocalization.TextKey("DRAFT_LEVEL_UP","Level up");
+            rankTitle.text=string.Format(MiningLocalization.TextKey("DRAFT_ASCEND",title+"  ·  {0}"),rankNumber);
+            rankHint.text=MiningLocalization.TextKey("DRAFT_ASCEND_HINT",
+                MiningLocalization.Text("Choose one weapon or blessing upgrade","Chọn một nâng cấp vũ khí hoặc phước lành"));
+        }
 
         internal void Build(UpgradePanelView view, TMP_FontAsset fallback, Material backdrop)
         {
@@ -62,23 +108,22 @@ namespace MiningSimulator.Ores
             design.anchoredPosition = Vector2.zero;
             Fit();
             Surface(design, "Window shadow", 24, 24, 1398, 768, Shadow, Shadow, Shadow, 6, 0);
-            Surface(design, "Window outer frame", 21, 21, 1398, 768, Panel, C(0x0B0807), C(0x0B0807), 6, 2);
-            Surface(design, "Window inner frame", 25, 25, 1390, 760, Panel, C(0x4A423A), C(0x4A423A), 5, 1);
-            Flat(design, "Header light", 33, 27, 1374, 10, C(0x231D18));
-            Flat(design, "Bottom shade", 33, 774, 1374, 8, C(0x120D0B));
-            dither = Tile("Panel dither", 4, 4, (x, y) => (x / 2 + y / 2) % 2 == 0 ? new Color(.42f,.36f,.30f,.025f) : Color.clear);
-            Pattern(design, "Dither", 29, 29, 1382, 752, dither);
-            hazard = Tile("Teal hazard rail", 10, 4, (x, y) => (x + 3 - y) % 10 < 4 ? Teal : C(0x241C16));
-            Pattern(design, "Hazard rail", 55, 177, 240, 4, hazard);
-            foreach (float x in new[]{29f, 1408f})
-                foreach (float y in new[]{29f, 778f}) Flat(design, "Rivet", x, y, 3, 3, C(0x77695E));
-
-            Surface(design, "Recessed card tray", 38, 184, 1356, 532, Tray, C(0x44382F), C(0x0A0706), 5, 2, true);
-            Localize(Label(design, "Mode", "SURVIVOR / THE SANCTUARY", 55, 50, 400, 22, 14, Muted, bold:true), "DRAFT_HEADER");
-            view.title = Label(design, "Title", "", 55, 79, 820, 69, 52, Ink, heading:true);
-            Localize(Label(design, "Subtitle", "One choice. A stronger run.", 55, 145, 460, 26, 18, Muted), "DRAFT_SUBTITLE");
-            view.queueCount = Label(design, "Queued cards", "", 1140, 145, 236, 28, 14, Muted, TextAlignmentOptions.MidlineRight, bold:true);
-            view.close = Control(design, "Close", 1354, 47, 34, 32, "×", out _);
+            var sanctuary=Flat(design,"Window masonry",21,21,1398,768,Color.white);
+            sanctuary.color = Color.clear;
+            OutpostArt.Stage(sanctuary.transform, OutpostStage.Manuscript, 1438, 803);
+            var tome=Flat(sanctuary.transform,"Spellbook",41,12,152,152,Color.white);
+            tome.sprite=OutpostArt.Get(OutpostSceneArt.Grimoire);
+            tome.preserveAspect=true;
+            Flat(design, "Recessed card tray", 41, 184, 1354, 532, new Color32(9,12,26,120));
+            
+            Localize(Label(design, "Mode", "SURVIVOR / THE SANCTUARY", 222, 41, 640, 25, 17, Teal, bold:true), "DRAFT_HEADER");
+            view.title = Label(design, "Title", "", 221, 57, 845, 91, 50, StoneSettings.Gold, heading:true);
+            view.title.enableAutoSizing=true;
+            view.title.fontSizeMin=34;
+            view.title.fontSizeMax=50;
+            Localize(Label(design, "Subtitle", "One choice. A stronger run.", 224, 137, 680, 31, 20, Muted), "DRAFT_SUBTITLE");
+            view.queueCount = Label(design, "Queued cards", "", 1050, 127, 324, 36, 19, Muted, TextAlignmentOptions.MidlineRight, bold:true);
+            view.close = Control(design, "Close", 1322, 58, 48, 45, "×", out _);
             BuildOwned(view);
 
             view.cardsRoot = Rect(design, "Offers", 0, 0, Width, Height);
@@ -88,13 +133,13 @@ namespace MiningSimulator.Ores
                 cards[i] = BuildCard(view.cardsRoot, i);
                 view.slots[i] = cards[i].bindings;
             }
-            Flat(design, "Footer divider", 50, 726, 1338, 1, Line);
-            view.later = Control(design, "Later", 53, 748, 164, 33, "LATER", out var later);
+            Flat(design, "Footer divider", 50, 721, 1338, 1, Line);
+            view.later = Control(design, "Later", 53, 733, 164, 33, MiningLocalization.TextKey("CHOICE_LATER","LATER"), out var later);
             later.alignment = TextAlignmentOptions.MidlineLeft;
             later.margin = new Vector4(15, 0, 0, 0);
             Label((RectTransform)view.later.transform, "Esc", "Esc", 104, 0, 43, 33, 13, Muted, TextAlignmentOptions.MidlineRight);
-            Label(design, "Keys", "1–3", 420, 748, 42, 33, 17, Teal, bold:true);
-            Localize(Label(design, "Hint", "Choose an offer", 463, 748, 250, 33, 15, Ink), "DRAFT_KEYBOARD_HINT");
+            Label(design, "Keys", "1–3", 420, 733, 42, 33, 17, Teal, bold:true);
+            Localize(Label(design, "Hint", "Choose an offer", 463, 733, 250, 33, 15, Ink), "DRAFT_KEYBOARD_HINT");
             view.transparent = null;
             view.transparentLabel = null;
             view.sceneryCover = null;
@@ -102,13 +147,13 @@ namespace MiningSimulator.Ores
 
         internal Button BuildReroll(out TMP_Text label)
         {
-            return Control(design, "Lootbox reroll", 1190, 748, 187, 33, "", out label);
+            return Control(design, "Lootbox reroll", 1190, 733, 187, 33, "", out label);
         }
 
         private void BuildOwned(UpgradePanelView view)
         {
             var sidebar = Rect(design, "Run summary", 1000, 0, 0, 0);
-            Raised(sidebar, "Run summary frame", 48, 192, 341, 512, Card, ButtonEdge, 4);
+            StoneSettings.Trim(Flat(sidebar, "Run summary frame", 48, 192, 341, 512, Color.white), Finish.Ink);
             Raised(sidebar, "Level badge", 65, 209, 39, 34, ButtonFill, ButtonEdge, 3);
             view.playerLevel = Label(sidebar, "Player level", "", 65, 209, 39, 34, 20, Ink, TextAlignmentOptions.Center, bold:true);
             Localize(Label(sidebar, "Current stats", "CURRENT STATS", 116, 211, 205, 32, 22, Ink, heading:true), "DRAFT_CURRENT_STATS");
@@ -130,8 +175,7 @@ namespace MiningSimulator.Ores
             view.ownedContent.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             view.ownedEmpty = Localize(Label(view.ownedContent, "Empty", "Your journey begins here.", 0, 0, 302, 36, 15, Muted), "DRAFT_OWNED_EMPTY");
             var row = view.ownedRowTemplate = Rect(view.ownedContent, "Owned row template", 0, 0, 302, 41);
-            Flat(row, "Icon slot", 0, 3, 32, 32, Well);
-            Icons(row, 2, 5, 28, out _, out _);
+            Icons(row, 0, 3, 32, out _, out _);
             Label(row, "Name", "", 44, 0, 171, 38, 17, Ink);
             Label(row, "Level", "", 216, 0, 84, 38, 14, Muted, TextAlignmentOptions.MidlineRight, bold:true);
             Flat(row, "Divider", 44, 38, 256, 1, Line);
@@ -201,21 +245,24 @@ namespace MiningSimulator.Ores
             void Group(string name, string key)
             {
                 if (!grouped) return;
-                Localize(Label(stats.content, name, name, 3, top, 290, 23, 14, Teal, bold:true), key);
+                var title = Label(stats.content, name, name, 3, top, 290, 23, 14, Teal, bold:true);
+                title.overflowMode = TextOverflowModes.Truncate;
+                Localize(title, key);
                 top += 24f;
             }
 
             void Stat(string name, string key)
             {
                 var rowRoot = Rect(stats.content, name, 0, top, 302, 18);
+                if (!grouped && (index & 1)==0) Flat(rowRoot,"Readout",0,0,302,18,new Color(.45f,.79f,.98f,.055f));
                 if (grouped)
                 {
                     if ((index & 1) != 0) Flat(rowRoot, "Row shading", 0, 0, 302, 18, new Color(1, 1, 1, .04f));
                     Flat(rowRoot, "Row divider", 0, 17, 302, 1, new Color(1, 1, 1, .09f));
                 }
                 top += 18f;
-                Localize(Label(rowRoot, "Name", name, 3, 0, 191, 18, 14, Muted), key);
-                statsValues[index++] = Label(rowRoot, "Value", "", 188, 0, 109, 18, 14, Ink, TextAlignmentOptions.MidlineRight);
+                Localize(Label(rowRoot, "Name", name, 3, -2, 191, 22, 14, Muted), key);
+                statsValues[index++] = Label(rowRoot, "Value", "", 188, -2, 109, 22, 14, Ink, TextAlignmentOptions.MidlineRight);
             }
         }
 
@@ -266,33 +313,33 @@ namespace MiningSimulator.Ores
         internal void RefreshRunSummary(PlayerStats stats, CharacterHealth health, SurvivorAutoCombat combat)
         {
             if (statsValues == null || !stats) return;
-            const string number = "{0:0.00}";
-            const string percent = "{0:0.0}%";
+            static string Number(float value) => GameplayNumberFormatter.Format(value);
+            static string Percent(float value) => Number(value) + "%";
             int row = 0;
-            statsValues[row++].SetText(percent, MonsterSpawnZone.DifficultyFor(stats) * 100f);
-            statsValues[row++].SetText("{0:0.0} / {1:0.0}", health ? health.Health : stats.MaxHealth, stats.MaxHealth);
+            statsValues[row++].SetText(Percent(MonsterSpawnZone.DifficultyFor(stats) * 100f));
+            statsValues[row++].SetText(GameplayNumberFormatter.FormatHealthPair(health ? health.Health : stats.MaxHealth, stats.MaxHealth));
             float regen = health ? health.EffectiveRegenAmount : stats.RegenAmount;
             float interval = health ? health.RegenInterval : stats.RegenInterval;
-            statsValues[row++].SetText("{0:0.00} HP/s", regen / Mathf.Max(.01f, interval));
-            statsValues[row++].SetText(number, health ? health.Armor : stats.Armor);
-            statsValues[row++].SetText(number, health ? health.MagicResistance : stats.MagicResistance);
-            statsValues[row++].SetText(percent, stats.EvasionChance * 100f);
-            statsValues[row++].SetText(percent, stats.LifeStealChance * 100f);
-            statsValues[row++].SetText(number, (combat ? combat.EffectiveDamage : stats.Damage) * stats.BlessDamageMultiplier);
-            statsValues[row++].SetText("{0:0.00} /s", combat ? combat.ShotsPerSecond : stats.AttackSpeed);
-            statsValues[row++].SetText(percent, stats.CriticalChance * 100f);
-            statsValues[row++].SetText(percent, stats.CriticalMultiplier * 100f);
-            statsValues[row++].SetText("{0:0.0} m", combat ? combat.AttackRange : 0f);
-            statsValues[row++].SetText("{0:0.0} m/s", combat ? combat.ProjectileSpeed : 0f);
+            statsValues[row++].SetText(Number(regen / Mathf.Max(.01f, interval)) + " HP/s");
+            statsValues[row++].SetText(Number(health ? health.Armor : stats.Armor));
+            statsValues[row++].SetText(Number(health ? health.MagicResistance : stats.MagicResistance));
+            statsValues[row++].SetText(Percent(stats.EvasionChance * 100f));
+            statsValues[row++].SetText(Percent(stats.LifeStealChance * 100f));
+            statsValues[row++].SetText(GameplayNumberFormatter.FormatDamage((combat ? combat.EffectiveDamage : stats.Damage) * stats.BlessDamageMultiplier));
+            statsValues[row++].SetText(Number(combat ? combat.ShotsPerSecond : stats.AttackSpeed) + " /s");
+            statsValues[row++].SetText(Percent(stats.CriticalChance * 100f));
+            statsValues[row++].SetText(Percent(stats.CriticalMultiplier * 100f));
+            statsValues[row++].SetText(Number(combat ? combat.AttackRange : 0f) + " m");
+            statsValues[row++].SetText(Number(combat ? combat.ProjectileSpeed : 0f) + " m/s");
             statsValues[row++].SetText("+{0:0}", stats.BonusProjectileCount);
-            statsValues[row++].SetText(percent, stats.WeaponSizeMultiplier * 100f);
-            if (chestStats) statsValues[row++].SetText("{0:0.0} / {1:0.0} m/s", stats.WalkSpeed, stats.RunSpeed);
-            else statsValues[row++].SetText("{0:0.0} m/s", stats.WalkSpeed);
+            statsValues[row++].SetText(Percent(stats.WeaponSizeMultiplier * 100f));
+            if (chestStats) statsValues[row++].SetText(Number(stats.WalkSpeed) + " / " + Number(stats.RunSpeed) + " m/s");
+            else statsValues[row++].SetText(Number(stats.WalkSpeed) + " m/s");
             statsValues[row++].SetText("+{0:0}", stats.ExtraJumps);
-            statsValues[row++].SetText("+{0:0.0}%", stats.LuckBonus * 100f);
-            statsValues[row++].SetText(percent, stats.PickupRangeMultiplier * 100f);
-            statsValues[row++].SetText(percent, 100f + stats.UpgradeBonus(SurvivorUpgradeId.ChaosXpGain));
-            statsValues[row++].SetText(percent, stats.GoldGainMultiplier * 100f);
+            statsValues[row++].SetText("+" + Percent(stats.LuckBonus * 100f));
+            statsValues[row++].SetText(Percent(stats.PickupRangeMultiplier * 100f));
+            statsValues[row++].SetText(Percent(100f + stats.UpgradeBonus(SurvivorUpgradeId.ChaosXpGain)));
+            statsValues[row++].SetText(Percent(stats.GoldGainMultiplier * 100f));
             var stamina = stats.GetComponent<AnimationRunMana>();
             if (stamina && stats.CoreData) statsValues[row].SetText("{0:0} / {1:0}", stamina.CurrentMana, stats.CoreData.maxStamina);
             else statsValues[row].SetText("—");
@@ -336,37 +383,40 @@ namespace MiningSimulator.Ores
             var slot = row.bindings;
             slot.button = root.gameObject.AddComponent<Button>();
             slot.button.transition = Selectable.Transition.None;
-            var frame = Raised(root, "Card border", 0, 0, 312, 512, Card, Rarity[0], 4);
+            var frame = Raised(root, "Card border", 0, 0, 312, 512, Card, Back, 4);
             slot.button.targetGraphic = frame;
             frame.raycastTarget = true;
+            if (!relics) relics = Resources.Load<Texture2D>("DraftRelics");
+            // Each 180 x 280 portrait includes a 12-pixel transparent halo on every side.
+            var portrait = Rect(root, "Relic frame", -24, -24, 360, 560).gameObject.AddComponent<RawImage>();
+            portrait.raycastTarget = false;
+            portrait.texture = relics;
             root.gameObject.AddComponent<UpgradeChoiceFx>();
-            var rail = Flat(root, "Top rarity rail", 13, 4, 286, 2, Color.clear);
-            var tag = Flat(root, "Rarity tag", 22, 22, 75, 24, Color.clear);
-            slot.rarity = Label(root, "Rarity", "", 30, 22, 178, 24, 12, Muted, heading:true);
-            slot.number = Label(root, "Shortcut", "", 260, 22, 28, 24, 14, Teal, TextAlignmentOptions.MidlineRight, bold:true);
-
-            Raised(root, "Icon slot", 80, 54, 152, 152, Well, C(0x665548), 4);
-            Icons(root, 92, 66, 128, out slot.rasterIcon, out slot.vectorIcon);
-            Flat(root, "Header divider", 22, 220, 268, 1, Line);
-            slot.name = Label(root, "Title", "", 24, 235, 264, 45, 29, Ink, heading:true);
+            slot.rarity = Label(root, "Rarity", "", 43, 21, 226, 27, 20, Muted, TextAlignmentOptions.Center, heading:true);
+            slot.rarity.enableAutoSizing = true;
+            slot.rarity.fontSizeMin = 12;
+            slot.rarity.fontSizeMax = 20;
+            slot.number = Label(root, "Shortcut", "", 264, 22, 24, 24, 15, Ink, TextAlignmentOptions.Center, bold:true);
+            Icons(root, 96, 70, 120, out slot.rasterIcon, out slot.vectorIcon);
+            slot.name = Label(root, "Title", "", 22, 230, 268, 45, 29, Ink, TextAlignmentOptions.Center, heading:true);
             slot.name.enableAutoSizing = true;
             slot.name.fontSizeMin = 18;
             slot.name.fontSizeMax = 29;
-            var description = Rect(root, "Description scroll", 24, 280, 264, 65);
+            var description = Rect(root, "Description scroll", 24, 276, 264, 83);
             var scroll = description.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 22;
-            var viewport = Rect(description, "Description viewport", 0, 0, 256, 65);
+            var viewport = Rect(description, "Description viewport", 0, 0, 256, 83);
             viewport.gameObject.AddComponent<RectMask2D>();
-            Flat(viewport, "Description scroll target", 0, 0, 256, 65, Color.clear).raycastTarget = true;
-            slot.description = Label(viewport, "Description", "", 0, 0, 256, 65, 15, Muted);
+            Flat(viewport, "Description scroll target", 0, 0, 256, 83, Color.clear).raycastTarget = true;
+            slot.description = Label(viewport, "Description", "", 0, 0, 256, 83, 15, Muted);
             slot.description.textWrappingMode = TextWrappingModes.Normal;
             slot.description.overflowMode = TextOverflowModes.Overflow;
             scroll.viewport = viewport;
             scroll.content = slot.description.rectTransform;
-            var track = Flat(description, "Description scroll track", 260, 0, 4, 65, Line);
-            var handle = Flat(track.transform, "Handle", 0, 0, 4, 65, ButtonEdge);
+            var track = Flat(description, "Description scroll track", 260, 0, 4, 83, Line);
+            var handle = Flat(track.transform, "Handle", 0, 0, 4, 83, ButtonEdge);
             Stretch(handle.rectTransform);
             handle.raycastTarget = true;
             var scrollbar = track.gameObject.AddComponent<Scrollbar>();
@@ -375,57 +425,58 @@ namespace MiningSimulator.Ores
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
             scroll.verticalScrollbar = scrollbar;
             scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-            Flat(root, "Stat preview", 22, 351, 268, 61, Well);
-            slot.previewCaption = Label(root, "Metric", "", 34, 360, 242, 16, 11, Muted, bold:true);
-            slot.previewValue = Label(root, "Value", "", 34, 378, 242, 24, 20, Ink, bold:true);
+            var metric=Flat(root, "Stat preview", 24, 365, 264, 48, new Color32(4,11,21,146));
+            slot.previewCaption = Label(root, "Metric", "", 34, 365, 242, 20, 13, Muted, bold:true);
+            slot.previewValue = Label(root, "Value", "", 34, 385, 242, 24, 20, Ink, bold:true);
             slot.previewValue.enableAutoSizing = true;
             slot.previewValue.fontSizeMin = 12;
             slot.previewValue.fontSizeMax = 20;
-            slot.level = Label(root, "Level", "", 24, 422, 264, 23, 14, Muted, bold:true);
+            slot.previewCaption.enableAutoSizing=true;
+            slot.previewCaption.fontSizeMin=11; slot.previewCaption.fontSizeMax=13;
+            slot.level = Label(root, "Level", "", 24, 420, 264, 26, 14, Muted, bold:true);
             var progress = new Image[10];
             for (int i = 0; i < progress.Length; i++)
             {
-                Flat(root, "Track " + (i + 1), 24 + i * 27, 449, 21, 8, C(0x39302A));
+                Flat(root, "Track " + (i + 1), 24 + i * 27, 449, 21, 8, C(0x364949));
                 progress[i] = Flat(root, "Progress " + (i + 1), 24 + i * 27, 449, 21, 8, Color.clear);
             }
-            var action = Raised(root, "Select upgrade", 22, 473, 268, 27, ButtonFill, ButtonEdge, 3);
-            slot.actionLabel = Label(root, "Action", "SELECT UPGRADE", 22, 473, 268, 27, 14, Ink, TextAlignmentOptions.Center, bold:true);
-            row.RustStyle = new CardStyle(frame, action, tag, rail, progress, slot.rarity, slot.actionLabel, scroll, slot.description);
+            var action = Raised(root, "Select upgrade", 22, 467, 268, 33, ButtonFill, ButtonEdge, 3);
+            var seal = Flat(root, "Seal highlight", 26, 471, 260, 2, Color.white);
+            slot.actionLabel = Label(root, "Action", "SELECT UPGRADE", 22, 469, 268, 29, 14, Ink, TextAlignmentOptions.Center, bold:true);
+            row.RustStyle = new CardStyle(frame, action, portrait, seal, progress, slot.rarity, slot.actionLabel, scroll, slot.description,metric,slot.previewCaption,slot.previewValue);
             return row;
         }
 
         internal sealed class CardStyle
         {
             private readonly UpgradePixelSurface frame, action;
-            private readonly Image tag, rail;
+            private readonly RawImage portrait;
+            private readonly Image seal;
             private readonly Image[] cells;
             private readonly TMP_Text rarityLabel, actionLabel;
             private string selectText, selectedText;
             private readonly ScrollRect descriptionScroll;
-            private readonly TMP_Text description;
+            private readonly TMP_Text description,caption,value;
+            private readonly Image metric;
             private Color accent;
-            internal CardStyle(UpgradePixelSurface frame, UpgradePixelSurface action, Image tag, Image rail,
-                Image[] cells, TMP_Text rarityLabel, TMP_Text actionLabel, ScrollRect descriptionScroll, TMP_Text description)
+            internal CardStyle(UpgradePixelSurface frame, UpgradePixelSurface action, RawImage portrait, Image seal,
+                Image[] cells, TMP_Text rarityLabel, TMP_Text actionLabel, ScrollRect descriptionScroll, TMP_Text description,Image metric,TMP_Text caption,TMP_Text value)
             {
-                this.frame = frame; this.action = action; this.tag = tag; this.rail = rail;
+                this.frame = frame; this.action = action; this.portrait = portrait; this.seal = seal;
                 this.cells = cells; this.rarityLabel = rarityLabel; this.actionLabel = actionLabel;
                 this.descriptionScroll = descriptionScroll; this.description = description;
+                this.metric=metric;this.caption=caption;this.value=value;
             }
 
             internal void UpdateOffer(SurvivorUpgradeData.Offer offer, int level, string action = null, string selected = null, Color? draftAccent = null, int draftCap = 0)
             {
                 selectText = action;
                 selectedText = selected;
-                int rarity = Mathf.Clamp(offer.rarity, 0, Rarity.Length - 1);
-                accent = draftAccent ?? Rarity[rarity];
-                var bg = accent;
-                bg.a = rarity == 4 ? 1f : .15f;
-                tag.color = bg;
-                rarityLabel.color = rarity == 4 ? C(0x171206) : accent;
-                tag.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
-                    RarityTagWidths[rarity] + (offer.shiny ? 65 : 0));
-                rail.color = rarity is 1 or 4 ? accent : Color.clear;
-                rail.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, rarity == 4 ? 3 : 2);
+                int rarity = Mathf.Clamp(offer.rarity, 0, 4);
+                portrait.uvRect = new Rect(rarity * .2f, 0, .2f, 1);
+                accent = draftAccent ?? DraftRarity.Color(rarity);
+                rarityLabel.color = Color.Lerp(accent, Color.white, .46f);
+                seal.color = Color.Lerp(accent, Color.white, .25f);
                 int maximum = draftCap > 0 ? draftCap : SurvivorUpgradeData.LevelCap;
                 float progress = level * cells.Length / (float)maximum;
                 for (int i = 0; i < cells.Length; i++)
@@ -436,12 +487,28 @@ namespace MiningSimulator.Ores
                 PaintFocus(false, false);
             }
 
+            internal void SetMetricVisible(bool visible)
+            {
+                // For passive cards the level row already explains what will be gained.
+                if(metric.gameObject.activeSelf==visible)return;
+                metric.gameObject.SetActive(visible);
+                caption.gameObject.SetActive(visible);
+                value.gameObject.SetActive(visible);
+                float height=visible?83:133;
+                var axis=RectTransform.Axis.Vertical;
+                ((RectTransform)descriptionScroll.transform).SetSizeWithCurrentAnchors(axis,height);
+                descriptionScroll.viewport.SetSizeWithCurrentAnchors(axis,height);
+                descriptionScroll.viewport.Find("Description scroll target").GetComponent<RectTransform>().SetSizeWithCurrentAnchors(axis,height);
+                ((RectTransform)descriptionScroll.verticalScrollbar.transform).SetSizeWithCurrentAnchors(axis,height);
+            }
+
             internal void FitDescription()
             {
-                const float width = 256, viewportHeight = 65;
-                description.fontSize = 15;
+                const float width = 256;
+                float viewportHeight=descriptionScroll.viewport.rect.height;
+                description.fontSize = 18;
                 if (description.GetPreferredValues(description.text, width, Mathf.Infinity).y > viewportHeight)
-                    description.fontSize = 13;
+                    description.fontSize = 15;
                 float height = Mathf.Ceil(description.GetPreferredValues(description.text, width, Mathf.Infinity).y) + 2;
                 descriptionScroll.vertical = height > viewportHeight;
                 description.alignment = descriptionScroll.vertical ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
@@ -452,21 +519,27 @@ namespace MiningSimulator.Ores
 
             internal void PaintFocus(bool focused, bool acquired)
             {
-                var color = focused ? Teal : accent;
-                Paint(frame, Card, color, 4);
-                Paint(action, focused ? C(0x20352D) : ButtonFill, focused ? Teal : ButtonEdge, 3);
-                actionLabel.text = acquired ? selectedText ?? "ACQUIRED" : selectText ?? "SELECT UPGRADE";
-                actionLabel.color = focused ? Teal : Ink;
+                var edge = Color.Lerp(accent, Color.white, focused ? .68f : .14f);
+                Paint(frame, Card, edge, 4);
+                Paint(action, Color.Lerp(Back, accent, focused ? .49f : .26f), edge, 3);
+                actionLabel.text = acquired ? selectedText ?? "ACQUIRED" : selectText ?? MiningLocalization.TextKey("CHOICE_TAKE","SELECT UPGRADE");
+                actionLabel.color = focused ? Color.white : Ink;
             }
         }
 
         private Button Control(RectTransform parent, string name, float x, float y, float w, float h, string text, out TMP_Text label)
         {
             var root = Rect(parent, name, x, y, w, h);
-            var graphic = Raised(root, "Face", 0, 0, w, h, ButtonFill, ButtonEdge, 3);
+            var graphic = Flat(root, "Face", 0, 0, w, h, Color.white);
             graphic.raycastTarget = true;
             var button = root.gameObject.AddComponent<Button>();
             button.targetGraphic = graphic;
+            StoneSettings.RewardButton(button);
+            if(name=="Lootbox reroll")
+            {
+                StoneSettings.Trim(graphic,Finish.Arcane);
+                Flat(root,"Shuffle",8,5,23,23,Color.white).sprite=OutpostGlyphs.Get(OutpostGlyphs.Mark.Reroll);
+            }
             label = Label(root, "Label", text, 0, 0, w, h, 14, Ink, TextAlignmentOptions.Center, bold:true);
             return button;
         }
@@ -489,7 +562,7 @@ namespace MiningSimulator.Ores
             text.fontSize = size;
             text.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
             text.textWrappingMode = TextWrappingModes.NoWrap;
-            text.overflowMode = TextOverflowModes.Ellipsis;
+            text.overflowMode = text.font != null && text.font.HasCharacter('\u2026') ? TextOverflowModes.Ellipsis : TextOverflowModes.Truncate;
             text.richText = false;
             text.raycastTarget = false;
             text.alignment = alignment;
@@ -544,23 +617,6 @@ namespace MiningSimulator.Ores
             return g;
         }
 
-        private static Texture2D Tile(string name, int width, int height, System.Func<int, int, Color> pixelColor)
-        {
-            var tile = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
-            for (int y = 0; y < height; y++)
-                for (int x = 0; x < width; x++) tile.SetPixel(x, y, pixelColor(x, y));
-            tile.Apply(false, true);
-            return tile;
-        }
-
-        private static void Pattern(Transform parent, string name, float x, float y, float w, float h, Texture2D texture)
-        {
-            var graphic = Rect(parent, name, x, y, w, h).gameObject.AddComponent<RawImage>();
-            graphic.texture = texture;
-            graphic.uvRect = new Rect(0, 0, w / texture.width, h / texture.height);
-            graphic.raycastTarget = false;
-        }
-
         private void Fit()
         {
             if (!design) return;
@@ -582,11 +638,6 @@ namespace MiningSimulator.Ores
                 if (card && card.gameObject.activeInHierarchy) card.RustStyle.FitDescription();
         }
 
-        private void OnDestroy()
-        {
-            if (dither) Destroy(dither);
-            if (hazard) Destroy(hazard);
-        }
     }
 }
 

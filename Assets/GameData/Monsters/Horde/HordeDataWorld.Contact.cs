@@ -7,16 +7,19 @@ namespace MiningSimulator.Ores
     {
         private HordeIndirectBatch contactWarnings;
 
-        private void InitializeContactWarnings(int capacity)
+        private void InitializeContactWarnings(int capacity) =>
+            contactWarnings = CreateContactWarningBatch(capacity, "Horde Elite Slam Warning");
+
+        internal static HordeIndirectBatch CreateContactWarningBatch(int capacity, string meshName)
         {
             var shader = Resources.Load<Shader>("HordeContactWarning");
-            if (!shader || !shader.isSupported) return;
-            var mesh = new Mesh { name = "Horde Elite Slam Warning" };
+            if (!shader || !shader.isSupported) return null;
+            var mesh = new Mesh { name = meshName };
             mesh.vertices = new[] { new Vector3(-1f, 0f, -1f), new Vector3(1f, 0f, -1f),
                 new Vector3(1f, 0f, 1f), new Vector3(-1f, 0f, 1f) };
             mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
             mesh.UploadMeshData(true);
-            contactWarnings = new HordeIndirectBatch(mesh, capacity, null, Color.white, ownMesh: true, shaderOverride: shader);
+            return new HordeIndirectBatch(mesh, capacity, null, Color.white, ownMesh: true, shaderOverride: shader);
         }
 
         internal void DrawContactWarnings(Camera camera, Bounds bounds, HordeEnvironmentGrid environment)

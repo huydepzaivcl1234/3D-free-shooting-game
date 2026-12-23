@@ -31,8 +31,8 @@ namespace MiningSimulator.Ores
         public void Initialize(PlayerWallet value, Action onClose)
         {
             Unsubscribe();
-            wallet = value != null ? value : FindFirstObjectByType<PlayerWallet>();
-            inventory = FindFirstObjectByType<MiningItemSystem>(); close = onClose;
+            wallet = value != null ? value : FindAnyObjectByType<PlayerWallet>();
+            inventory = FindAnyObjectByType<MiningItemSystem>(); close = onClose;
             inventory?.TransferLegacyTowersToConstruction();
             if (!built) Build();
             if (isActiveAndEnabled) Subscribe();
@@ -157,7 +157,7 @@ namespace MiningSimulator.Ores
             Top(hint.rectTransform,24,listBottom+323);
             if(preview!=null)
                 detailText.text=$"{preview.displayName} · LV {preview.level}\n"+
-                    L("Damage","Sát thương")+$"  {preview.damage:0.##}\n"+L("Attack speed","Tốc đánh")+$"  {preview.attackSpeed:0.##}/s\n"+
+                    L("Damage","Sát thương")+$"  {GameplayNumberFormatter.FormatDamage(preview.damage)}\n"+L("Attack speed","Tốc đánh")+$"  {preview.attackSpeed:0.##}/s\n"+
                     L("Range","Tầm đánh")+$"  {preview.range:0.#} m\nHP  {preview.health:0.#} · Armor {preview.armor:0.#} · MR {preview.magicResistance:0.#}";
             if(selected==null){hint.text=L("Hover to view stats; select to buy or place.","Rê chuột xem chỉ số; chọn để mua hoặc đặt.");return;}
             primaryText.text=L("Place · ×","Đặt · ×")+Owned;

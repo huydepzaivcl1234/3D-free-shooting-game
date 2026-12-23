@@ -14,35 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.MiningAchievementData
   saveKey: MiningSimulator.Achievements.v1
   achievements:
-  - achievementId: mine_1000_diamonds
-    englishTitle: Mine 1,000 Diamonds
-    vietnameseTitle: "\u0110\xE0o 1.000 Kim C\u01B0\u01A1ng"
-    englishDescription: Mine a total of 1,000 Diamond ores.
-    vietnameseDescription: "Ph\xE1 t\u1ED5ng c\u1ED9ng 1.000 qu\u1EB7ng Kim C\u01B0\u01A1ng."
-    trigger: 0
-    targetAmount: 1000
-    moneyMultiplierPercent: 1
-    experienceMultiplierPercent: 1
-  - achievementId: own_5_npcs
-    englishTitle: Miner Army
-    vietnameseTitle: "\u0110\u1ED9i Qu\xE2n Th\u1EE3 M\u1ECF"
-    englishDescription: Own 5mining NPCs at the same time.
-    vietnameseDescription: "S\u1EDF h\u1EEFu 5 NPC \u0111\xE0o qu\u1EB7ng c\xF9ng
-      l\xFAc."
-    trigger: 1
-    targetAmount: 5
-    moneyMultiplierPercent: 1
-    experienceMultiplierPercent: 1
-  - achievementId: unlock_all_ores
-    englishTitle: Ore Master
-    vietnameseTitle: "B\u1EADc Th\u1EA7y Qu\u1EB7ng"
-    englishDescription: Reach enough mining power to unlock every configured ore.
-    vietnameseDescription: "\u0110\u1EA1t \u0111\u1EE7 s\u1EE9c m\u1EA1nh \u0111\u1EC3
-      m\u1EDF kh\xF3a t\u1EA5t c\u1EA3 lo\u1EA1i qu\u1EB7ng."
-    trigger: 2
-    targetAmount: 1
-    moneyMultiplierPercent: 1
-    experienceMultiplierPercent: 1
   - achievementId: first_rebirth
     englishTitle: A New Beginning
     vietnameseTitle: "Kh\u1EDFi \u0110\u1EA7u M\u1EDBi"
@@ -52,15 +23,6 @@ MonoBehaviour:
     targetAmount: 1
     moneyMultiplierPercent: 1
     experienceMultiplierPercent: 1
-  - achievementId: "\u0110\u1EA5"
-    englishTitle: Stone
-    vietnameseTitle: "\u0110\u1EA5"
-    englishDescription: Break stone
-    vietnameseDescription: "Ph\xE1 \u0111\xE1"
-    trigger: 0
-    targetAmount: 1
-    moneyMultiplierPercent: 0
-    experienceMultiplierPercent: 0
   - achievementId: spender
     englishTitle: Spender
     vietnameseTitle: "\u0110\u1EA1i Gia Ti\xEAu Ti\u1EC1n"

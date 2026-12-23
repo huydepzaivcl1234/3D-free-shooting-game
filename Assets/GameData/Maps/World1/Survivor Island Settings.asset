@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Survivor Island Settings
   m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.SurvivorIslandSettings
   layout:
+    flatGround: 0
     fillSurfaceDips: 1
+    flattenTerraceSurfaces: 1
     worldSize: 320
     tilesPerSide: 20
     terraceSteps: 4
@@ -36,7 +38,7 @@ MonoBehaviour:
     challengeShrines: 5
     bloodyShrines: 3
     succShrines: 4
-    lanterns: 13
+    lanterns: 16
     bossShrines: 4
     minimumSpacing: 20
     startAreaRadius: 20

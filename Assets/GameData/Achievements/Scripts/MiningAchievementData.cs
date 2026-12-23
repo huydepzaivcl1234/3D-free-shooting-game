@@ -6,9 +6,6 @@ namespace MiningSimulator.Ores
 {
     public enum MiningAchievementTrigger
     {
-        MinedOreKind = 0,
-        ConcurrentNpcCount = 1,
-        AllConfiguredOresUnlocked = 2,
         RebirthCount = 3,
         MoneySpent = 4
     }
@@ -24,9 +21,8 @@ namespace MiningSimulator.Ores
         [TextArea, SerializeField] private string vietnameseDescription;
 
         [Header("Goal")]
-        [SerializeField] private MiningAchievementTrigger trigger;
+        [SerializeField] private MiningAchievementTrigger trigger = MiningAchievementTrigger.RebirthCount;
         [Min(1), SerializeField] private long targetAmount = 1;
-        [Tooltip("Used by All Configured Ores Unlocked. This explicit list also supports day/night ores that are not in the normal spawn table.")]
 
         [Header("Permanent Reward")]
         [Min(0f), SerializeField] private float moneyMultiplierPercent = 1f;

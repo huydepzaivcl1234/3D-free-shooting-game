@@ -264,6 +264,16 @@ namespace GameData.Player.Script
             var go = Instantiate(woodLoot.data.abilityBoxPrefab, position,
                 Quaternion.Euler(0f, record.yaw, 0f), transform);
             if (!go.TryGetComponent(out SurvivorLootBox box)) box = go.AddComponent<SurvivorLootBox>();
+            if (record.reward)
+            {
+                var model = SurvivorChestVisual.CreateDroppedModel(woodLoot.data.prefab, new Color(.71f, .86f, 1f));
+                if (model)
+                {
+                    foreach (var renderer in go.GetComponentsInChildren<MeshRenderer>())
+                        renderer.enabled = false;
+                    model.transform.SetParent(go.transform, false);
+                }
+            }
             box.Configure(woodLoot, record.shiny);
             WorldActorVisibility.Attach(go);
             live[index] = box;

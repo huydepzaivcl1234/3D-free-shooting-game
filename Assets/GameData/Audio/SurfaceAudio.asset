@@ -18,13 +18,13 @@ MonoBehaviour:
       serializedVersion: 2
       m_Bits: 1032
     footsteps:
-    - {fileID: 8300000, guid: 3a4c0e933ddd9824d94773ae53c1a37d, type: 3}
-    - {fileID: 8300000, guid: 38fe7bdac250d7044aeebfc8e9b0df2e, type: 3}
-    - {fileID: 8300000, guid: bd84dd6cee665f349b6b04cf601abbb1, type: 3}
-    - {fileID: 8300000, guid: e2f2a8926ccf7e648a37ab691287031a, type: 3}
-    - {fileID: 8300000, guid: 7f64ed82f71f0904c956782529059c62, type: 3}
+    - {fileID: 8300000, guid: f5899a62d00c4e3a84b802573050c8ec, type: 3}
+    - {fileID: 8300000, guid: 98e2cdf702f442e2826c32ec9b34d91e, type: 3}
+    - {fileID: 8300000, guid: 72a694abfdd6427e9326944242e9efae, type: 3}
+    - {fileID: 8300000, guid: d133757e6f694698b0fcd9fd4e4ac03e, type: 3}
+    - {fileID: 8300000, guid: d241bb131ac848bfa7a31f1bce065a53, type: 3}
     jump: {fileID: 8300000, guid: b95d2dc8a6d82b34ca98411c315e16bc, type: 3}
-    landing: {fileID: 8300000, guid: dbd50573f2c56e14daa02198bcd542b3, type: 3}
+    landing: {fileID: 8300000, guid: 4ef605d554f34b3e998f4c14ed545bf1, type: 3}
   - surface: 1
     layers:
       serializedVersion: 2
@@ -47,8 +47,9 @@ MonoBehaviour:
     jump: {fileID: 0}
     landing: {fileID: 0}
   fallbackSteps:
-  - {fileID: 8300000, guid: 3a4c0e933ddd9824d94773ae53c1a37d, type: 3}
-  - {fileID: 8300000, guid: 38fe7bdac250d7044aeebfc8e9b0df2e, type: 3}
-  - {fileID: 8300000, guid: bd84dd6cee665f349b6b04cf601abbb1, type: 3}
-  - {fileID: 8300000, guid: e2f2a8926ccf7e648a37ab691287031a, type: 3}
-  - {fileID: 8300000, guid: 7f64ed82f71f0904c956782529059c62, type: 3}
+  - {fileID: 8300000, guid: f5899a62d00c4e3a84b802573050c8ec, type: 3}
+  - {fileID: 8300000, guid: 98e2cdf702f442e2826c32ec9b34d91e, type: 3}
+  - {fileID: 8300000, guid: 72a694abfdd6427e9326944242e9efae, type: 3}
+  - {fileID: 8300000, guid: d133757e6f694698b0fcd9fd4e4ac03e, type: 3}
+  - {fileID: 8300000, guid: d241bb131ac848bfa7a31f1bce065a53, type: 3}
+  fallbackLanding: {fileID: 8300000, guid: 4ef605d554f34b3e998f4c14ed545bf1, type: 3}

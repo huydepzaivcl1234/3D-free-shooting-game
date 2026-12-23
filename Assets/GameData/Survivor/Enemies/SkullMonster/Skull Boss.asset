@@ -16,21 +16,18 @@ MonoBehaviour:
   triggerSeconds: 1800
   clearDelay: 5
   health: 10000000
-  armor: 10000
-  magicResistance: 10000
+  armor: 100000
+  magicResistance: 100000
   initialSpeed: 0.12
   speedPerSecond: 0.055
   chaseSpeedOverPlayer: 1.15
-  initialAttackSpeed: 0.1
-  maximumAttackSpeed: 5
-  rampSeconds: 600
+  attackSpeed: 5
+  controlRampSeconds: 600
   attackRange: 2
   lifeStealPercent: 20
-  initialPhysicalDamage: 1
-  initialMagicDamage: 1
-  damagePerStep: 1
-  maximumDamage: 10000
-  damageStepSeconds: 10
+  physicalDamage: 1000
+  magicDamage: 1
+  biteTrueMaxHealthPercent: 5
   healInterval: 2
   meteorInterval: 10
   meteorTravel: 3
@@ -38,12 +35,12 @@ MonoBehaviour:
   healMaxHealthPercent: 1
   meteorPhysicalPercent: 20
   meteorMagicPercent: 20
-  reduceTruePercent: 50
-  reducePhysicalMagicPercent: 25
+  reduceTruePercent: 75
+  reducePhysicalMagicPercent: 50
   bitesPerWeaken: 5
   weakenSeconds: 5
   weakenSpeedPercent: 30
-  weakenDamageTakenPercent: 10
+  weakenDamageTakenPercent: 50
   meteorMaterial: {fileID: 2100000, guid: dfb8bb6a870b1354ab0d61e9e5181b60, type: 2}
   warningMaterial: {fileID: 2100000, guid: 53d21cd44d48d8a42b0e15d5caac5db6, type: 2}
   jawPivot: {x: 0, y: 0.889, z: -0.174}

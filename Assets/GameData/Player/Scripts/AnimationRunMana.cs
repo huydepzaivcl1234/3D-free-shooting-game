@@ -37,6 +37,7 @@ namespace GameData.Player.Script
         private readonly List<AnimatorClipInfo> clipInfos = new List<AnimatorClipInfo>(16);
         private float secondsSinceRun;
         private bool exhausted;
+        private double potionReserve;
         private int lastDisplayedMana = -1;
         private int lastDisplayedMaximum = -1;
         private MiningSimulator.Ores.PlayerStats playerStats;
@@ -76,6 +77,15 @@ namespace GameData.Player.Script
                 Debug.LogWarning("AnimationRunMana needs an Animator and running clips.", this);
         }
 
+        internal void BindRunClips(AnimatorOverrideController motions)
+        {
+            for (int i = 0; i < runningClips.Length; i++)
+            {
+                var original = runningClips[i];
+                if (original && motions[original]) runningClips[i] = motions[original];
+            }
+        }
+
         private void LateUpdate()
         {
             IsRunningAnimation = ReadRunningAnimation();
@@ -90,9 +100,24 @@ namespace GameData.Player.Script
 
         public void Refill()
         {
+            potionReserve = 0;
             CurrentMana = MaximumMana;
             exhausted = false;
             secondsSinceRun = 0f;
+            RefreshHud();
+        }
+
+        internal void CollectStaminaPotions(double fraction)
+        {
+            if (!(fraction > 0) || !double.IsFinite(fraction)) return;
+            float max = MaximumMana;
+            double amount = max * fraction;
+            double restored = System.Math.Min(amount, Mathf.Max(0f, max - CurrentMana));
+            // Bank overflow in stamina points at the time of collection.
+            potionReserve += amount - restored;
+            if (restored <= 0) return;
+            CurrentMana = Mathf.Min(max, CurrentMana + (float)restored);
+            if (exhausted && CurrentMana >= SprintRecoveryThreshold) exhausted = false;
             RefreshHud();
         }
 
@@ -151,8 +176,13 @@ namespace GameData.Player.Script
             {
                 secondsSinceRun = 0f;
                 float previous = CurrentMana;
-                CurrentMana = Mathf.Max(0f, CurrentMana - Mathf.Max(0f, cost) * deltaTime);
-                if (CurrentMana < previous) Spent?.Invoke(previous - CurrentMana);
+                float drain = Mathf.Max(0f, cost) * deltaTime;
+                double covered = System.Math.Min(potionReserve, drain);
+                potionReserve -= covered;
+                CurrentMana = Mathf.Max(0f, previous - (float)(drain - covered));
+                // Sprint effects still count stamina paid for by potions.
+                float spent = (float)(covered + (previous - CurrentMana));
+                if (spent > 0f) Spent?.Invoke(spent);
                 if (CurrentMana <= 0f) exhausted = true;
                 return;
             }

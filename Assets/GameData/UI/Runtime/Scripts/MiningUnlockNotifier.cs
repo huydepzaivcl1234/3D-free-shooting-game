@@ -30,7 +30,7 @@ namespace MiningSimulator.Ores
 
             if (uiData == null)
             {
-                UiPanelCoordinator coordinator = FindFirstObjectByType<UiPanelCoordinator>(
+                UiPanelCoordinator coordinator = FindAnyObjectByType<UiPanelCoordinator>(
                     FindObjectsInactive.Include);
                 uiData = coordinator != null ? coordinator.UiData : null;
             }

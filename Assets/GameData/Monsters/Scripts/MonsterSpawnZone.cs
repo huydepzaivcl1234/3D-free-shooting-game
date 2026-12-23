@@ -35,6 +35,8 @@ namespace MiningSimulator.Ores
     [AddComponentMenu("Survivor/Monster Spawner")]
     public sealed partial class MonsterSpawnZone : MonoBehaviour
     {
+        internal bool RoomChest(Vector3 point) => playerStats && RewardPickups.DropPickup(PickupType.FreeChest, point, 1f);
+        internal void RoomDrop(Vector3 p, float xp, float gold) => RewardPickups.DropRewards(p, ref xp, ref gold);
         private static readonly HashSet<MonsterSpawnZone> activeZones = new();
         public static bool DebugSpawningPaused { get; set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -63,7 +65,8 @@ namespace MiningSimulator.Ores
             get
             {
                 if (!started || dayNight == null || scheduledDay != dayNight.DayNumber) return false;
-                if ((godBoss && godBoss.Health && godBoss.Health.Health > 0f) || (nativeHorde && nativeHorde.HostileCount > 0)) return false;
+                if ((godBoss && godBoss.Health && godBoss.Health.Health > 0f) || shrineFoe || portalGodBosses.Count > 0 ||
+                (nativeHorde && nativeHorde.HostileCount > 0)) return false;
                 foreach (var monster in alive)
                     if (monster && monster.isActiveAndEnabled && !monster.IsDespawning &&
                         monster.Health && monster.Health.Health > 0f) return false;
@@ -101,29 +104,21 @@ namespace MiningSimulator.Ores
         private float PlayerClearance => Mathf.Max(0,spawnSettings ? spawnSettings.minimumPlayerDistance : minimumPlayerDistance);
         public bool PlayerHuntMode => !requireTreasureChest;
         [HideInInspector,Min(0f), SerializeField] private float minimumPlayerDistance = 3f;
-        [Header("Daily encounters")]
         [SerializeField] private DayNightSystem dayNight;
-        [SerializeField] private DailyEncounterEventData dailyEvents;
-        public DailyEncounterEvent CurrentDailyEvent { get; private set; }
-        public MiningTimePeriod SpawnPeriod => CurrentDailyEvent == DailyEncounterEvent.NightOnly
-            ? MiningTimePeriod.Night : MiningTimePeriod.Day;
-        public Sprite DailyEventIcon => dailyEvents == null ? null :
-            CurrentDailyEvent == DailyEncounterEvent.Alune ? dailyEvents.aluneIcon : CurrentDailyEvent == DailyEncounterEvent.NightOnly ? dailyEvents.nightOnlyIcon : dailyEvents.bossInvasionIcon;
-        public string DailyEventLabel => CurrentDailyEvent == DailyEncounterEvent.Alune ? "Alune — Meteor shower (120s)" : CurrentDailyEvent == DailyEncounterEvent.NightOnly
-            ? MiningLocalization.TextKey("DAILY_EVENT_NIGHT_ONLY", "Day off - monsters arrive at night")
-            : MiningLocalization.TextKey("DAILY_EVENT_BOSS", "Boss invasion");
-        [HideInInspector, SerializeField] private int minimumPerDay = 3;
-        [HideInInspector, SerializeField] private int maximumPerDay = 12;
+        public MiningTimePeriod SpawnPeriod => MiningTimePeriod.Day;
+        // Preserve serialized daily-wave settings for older scenes and editor probes.
+        [HideInInspector, SerializeField] internal int minimumPerDay = 3;
+        [HideInInspector, SerializeField] internal int maximumPerDay = 12;
         [Tooltip("Extra daily monsters per current day number. 1 means roll + current day.")]
-        [HideInInspector, SerializeField] private int extraMonstersPerDayNumber = 1;
+        [HideInInspector, SerializeField] internal int extraMonstersPerDayNumber = 1;
         [Tooltip("Total daily cap across every species, including boss variants.")]
-        [HideInInspector, SerializeField] private int dailyMonsterCap = 50;
-        [Range(1, 12), SerializeField] private int maximumPerWave = 3;
-        [Range(0.01f, 0.99f), SerializeField] private float largerWaveRelativeWeight = 0.35f;
-        [HideInInspector, SerializeField] private bool showDailyForecast = false;
-        [HideInInspector, SerializeField] private int maximumAlive = 6;
-        public const int MaximumLivingMonsters = 50; // Default fallback; Game Data owns the live limit.
-        public int LivingMonsterLimit=>spawnSettings?Mathf.Max(1,spawnSettings.maximumLivingMonsters):dailyEvents?Mathf.Max(1,dailyEvents.maximumLivingMonsters):MaximumLivingMonsters;
+        [HideInInspector, SerializeField] internal int dailyMonsterCap = 50;
+        [Range(1, 12), SerializeField] internal int maximumPerWave = 3;
+        [Range(0.01f, 0.99f), SerializeField] internal float largerWaveRelativeWeight = 0.35f;
+        [HideInInspector, SerializeField] internal bool showDailyForecast = false;
+        [HideInInspector, SerializeField] internal int maximumAlive = 6;
+        public const int MaximumLivingMonsters = 3000; // Default fallback; Game Data owns the live limit.
+        public int LivingMonsterLimit=>spawnSettings?Mathf.Clamp(spawnSettings.maximumLivingMonsters, 1, MaximumLivingMonsters):MaximumLivingMonsters;
         [Min(0.1f), SerializeField] private float minimumSpacing = 2f;
         [SerializeField] private LayerMask groundLayers = ~0;
         [SerializeField] private CharacterHealth player;
@@ -139,6 +134,10 @@ namespace MiningSimulator.Ores
         [Tooltip("Test species before their unlock day without changing the world day. Does not bypass boss gates.")]
         [SerializeField] private bool debugIgnoreSpeciesLevel;
         private PlayerStats playerStats;
+        private XPGemManager rewardPickups;
+        internal PickupManager.RewardScope BatchHordeRewards() => rewardPickups ? rewardPickups.BatchRewards() : default;
+        private XPGemManager RewardPickups => rewardPickups ? rewardPickups :
+            rewardPickups = XPGemManager.For(playerStats);
         private int lastKnownPlayerLevel;
         private readonly HashSet<MushroomMonster> announcedSpecies = new();
         private readonly HashSet<MushroomMonster> announcedBosses = new();
@@ -146,8 +145,6 @@ namespace MiningSimulator.Ores
         private readonly List<MushroomMonster> alive = new();
         private readonly Dictionary<MushroomMonster, MonsterSpawnEntry> liveSpecies = new();
         private UiPanelCoordinator uiCoordinator;
-        private bool dailyAnnouncementPending;
-        private DailyEncounterEvent? forcedDailyEvent;
         private readonly RaycastHit[] groundHits = new RaycastHit[64];
         private bool started;
         private readonly List<DailyMonsterForecast> forecast = new();
@@ -155,7 +152,6 @@ namespace MiningSimulator.Ores
         private int scheduledDay = -1, nextWave;
         private int thiefDay = -1, spawnedThieves;
         private float nextThiefRetry;
-        private float nextSpawnRetry;
         private sealed class SpawnWave
         {
             public float Progress;
@@ -170,6 +166,17 @@ namespace MiningSimulator.Ores
         private int rewardDay=-1, periodSpawns;private MiningTimePeriod rewardPeriod;
         private bool periodRewarded, periodHasKill;private Vector3 lastKillPoint;
         public void NotifyDefeated(Vector3 point){if(spawnKills<int.MaxValue)spawnKills++;if(spawnKills==1)spawnCredit=0;periodHasKill=true;lastKillPoint=point;}
+        internal static float StaminaPotionChance(StageEnemyVariant variant, bool isBoss) =>
+            !isBoss && (variant is StageEnemyVariant.Normal or StageEnemyVariant.Elite or StageEnemyVariant.Challenge) ? .05f : 0f;
+
+        internal void TryDropStaminaPotion(Vector3 location, StageEnemyVariant variant, bool isBoss = false)
+        {
+            if (!Application.isPlaying || !playerStats) return;
+            float chance = StaminaPotionChance(variant, isBoss);
+            if (chance > 0f && UnityEngine.Random.value < chance)
+                RewardPickups.DropStaminaPotion(location);
+        }
+
         public bool IsPeriodClearForReward
         {
             get
@@ -192,7 +199,6 @@ namespace MiningSimulator.Ores
         {
             get
             {
-                if (CurrentDailyEvent == DailyEncounterEvent.BossInvasion) return true;
                 foreach (var monster in alive)
                     if (monster != null && monster.IsBoss && !monster.IsDespawning &&
                         monster.Health != null && monster.Health.Health > 0f) return true;
@@ -317,11 +323,18 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 var stats = FindAnyObjectByType<PlayerStats>();
                 if (stats != null) player = stats.GetComponent<CharacterHealth>();
             }
-            if (player != null) playerStats = player.GetComponent<PlayerStats>();
+            if (player != null)
+            {
+                playerStats = player.GetComponent<PlayerStats>();
+                rewardPickups = player.GetComponent<XPGemManager>();
+                hordeCards = FindAnyObjectByType<MiningCardSystem>();
+                directKillSource = playerStats && MonsterKillCredit.IsPlayerOwned(player.gameObject)
+                    ? player.gameObject : null;
+            }
             // Loaded progression is the baseline, not a new unlock on every launch.
             lastKnownPlayerLevel = playerStats != null ? playerStats.Level : 1;
-            if (unlockNotifier == null) unlockNotifier = FindFirstObjectByType<MiningUnlockNotifier>();
-            uiCoordinator = FindFirstObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
+            if (unlockNotifier == null) unlockNotifier = FindAnyObjectByType<MiningUnlockNotifier>();
+            uiCoordinator = FindAnyObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
             if (wallet == null) wallet = FindAnyObjectByType<PlayerWallet>();
             if (inventory == null) inventory = FindAnyObjectByType<MiningItemSystem>();
             if (upgradeSystem == null) upgradeSystem = FindAnyObjectByType<EconomyUpgradeSystem>();
@@ -331,7 +344,6 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             BuildDailySchedule();
             started = true;
             InitializeStage();
-            InitializeQuestEncounter();
             StartWorldRestore();
 
         }
@@ -340,7 +352,6 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             activeZones.Add(this);
             // Start runs once; refresh scheduling after re-enabling the zone.
             if (!started) return;
-            InitializeQuestEncounter();
             CheckMonsterUnlocks();
             if (dayNight != null && scheduledDay != dayNight.DayNumber) BuildDailySchedule();
         }
@@ -356,13 +367,15 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             float experienceMultiplier = 1, int monsterLevel = 1, CharacterHealth creditedPlayer = null) =>
             GrantRewardsCore(data, origin, goldMultiplier, experienceMultiplier, monsterLevel, creditedPlayer, false);
 
-        private void GrantRewardsCore(MonsterRewardData data, Vector3 origin, float goldMultiplier,
-            float experienceMultiplier, int monsterLevel, CharacterHealth creditedPlayer, bool dropGold)
+        internal void GrantRewardsCore(MonsterRewardData data, Vector3 origin, float goldMultiplier,
+            float experienceMultiplier, int monsterLevel, CharacterHealth creditedPlayer, bool dropGold,
+            float? baseGoldOverride = null, float? baseXpOverride = null, MonsterRewardData resolvedRewards = null, bool shareRewards = true)
         {
             if (data == null) return;
-            var rewards=MonsterLootSettings.RewardsFor(data);
-            float xp = Mathf.Max(0, rewards.experience) * Mathf.Max(0f, experienceMultiplier);
-            float money = wallet && (!wallet.GameData || wallet.GameData.GoldFromMonsterKills) ? Mathf.Max(0, rewards.gold) * Mathf.Max(0f, goldMultiplier) * rewards.GoldMultiplier(monsterLevel) : 0f;
+            var rewards = resolvedRewards ?? MonsterLootSettings.RewardsFor(data);
+            float xp = Mathf.Max(0f, baseXpOverride ?? (rewards.experience * Mathf.Max(0f, experienceMultiplier)));
+            float money = wallet && (!wallet.GameData || wallet.GameData.GoldFromMonsterKills)
+                ? Mathf.Max(0f, baseGoldOverride ?? (rewards.gold * Mathf.Max(0f, goldMultiplier) * rewards.GoldMultiplier(monsterLevel))) : 0f;
             float difficultyReward = MonsterRewardMultiplier;
             xp *= difficultyReward;
             money *= difficultyReward;
@@ -371,13 +384,18 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 xp = upgradeSystem.CalculatePlayerExperienceReward(xp);
                 money = upgradeSystem.CalculateMonsterMoneyReward(money);
             }
-            if (playerStats != null && xp > 0f)
+            if (dropGold && playerStats && PlayerHuntMode && Application.isPlaying && (xp > 0f || money > 0f))
             {
-                if (Application.isPlaying && PlayerHuntMode) XPGemManager.For(playerStats).Drop(origin, xp);
+                if (shareRewards && CoopRoom.Playing && !CoopRoom.Guest) CoopRoom.Current.Reward(origin, xp, money);
+                RewardPickups.DropRewards(origin, ref xp, ref money);
+            }
+            if (xp > 0f && playerStats != null)
+            {
+                if (Application.isPlaying && PlayerHuntMode) RewardPickups.Drop(origin, xp);
                 else playerStats.AddExperience(xp);
             }
-            if (wallet != null && money > 0f &&
-                (!dropGold || !playerStats || !XPGemManager.For(playerStats).DropPickup(PickupType.Gold, origin, money)))
+            if (money > 0f && wallet != null &&
+                (!dropGold || !playerStats || !RewardPickups.DropPickup(PickupType.Gold, origin, money)))
             {
                 float previousMoney = wallet.CurrentMoney;
                 wallet.AddMoney(money * (playerStats ? playerStats.GoldGainMultiplier : 1f));
@@ -387,7 +405,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             }
             if (!inventory || !inventory.isActiveAndEnabled) return;
             var loot = MonsterLootSettings.DropsFor(data);
-            int supportLevel = PlayerSupportUpgrades.For(creditedPlayer)?.Level(SupportUpgradeId.ItemDrop) ?? 0;
+            var support = (ReferenceEquals(creditedPlayer, player) || creditedPlayer == player) && playerStats ? playerStats.Support : PlayerSupportUpgrades.For(creditedPlayer);
+            int supportLevel = support ? support.Level(SupportUpgradeId.ItemDrop) : 0;
             float noDropProbability = 1f;
             float totalWeight = 0f;
             bool dropped = false;
@@ -450,7 +469,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             if (!fallen || fallen.IsSupportAlly || fallen.TryGetComponent<GodBossController>(out _) || !creditedPlayer)
                 return false;
 
-            if (!TryRollSupportRevive(creditedPlayer, out int level)) return false;
+            if (!TryRollSupportRevive(creditedPlayer, out int level, out _)) return false;
 
             var prefab = SupportAllyPrefab(fallen);
             if (!prefab) return false;
@@ -463,11 +482,15 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             return true;
         }
 
-        private bool TryRollSupportRevive(CharacterHealth creditedPlayer, out int level)
+        private bool TryRollSupportRevive(CharacterHealth creditedPlayer, out int level, out MonsterSpawnSettings.AllySettings tuning)
         {
-            level = creditedPlayer ? PlayerSupportUpgrades.For(creditedPlayer)?.Level(SupportUpgradeId.ReviveAlly) ?? 0 : 0;
-            float chance = AllyTuning.reviveChancePercent;
-            return level > 0 && chance > 0f && (chance >= 100f || UnityEngine.Random.value * 100f < chance);
+            tuning = null;
+            var support = (ReferenceEquals(creditedPlayer, player) || creditedPlayer == player) && playerStats ? playerStats.Support : PlayerSupportUpgrades.For(creditedPlayer);
+            level = support ? support.Level(SupportUpgradeId.ReviveAlly) : 0;
+            if (level <= 0) return false;
+            tuning = AllyTuning;
+            float chance = tuning.reviveChancePercent;
+            return chance > 0f && (chance >= 100f || UnityEngine.Random.value * 100f < chance);
         }
 
         private MushroomMonster SupportAllyPrefab(MushroomMonster fallen)
@@ -507,23 +530,39 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
         private void Update()
         {
             if(restoringWorld)return;
-            if (!RunCheckpoint.IsRestoring)
+            if (skullDefeated)
             {
-                questNpcEncounter?.Tick();
-                if (Time.deltaTime > 0f && !RuneStation.PlayerUsesRuneTime &&
-                    pendingOvertimeMusicPosition is float position && FirstOvertimeTrack is { } music && music &&
-                    audioManager && audioManager.PlayOvertimeIntro(music, position))
-                    pendingOvertimeMusicPosition = null;
+                // A completed run stays ended until Play launches a fresh run.
+                if (player && (skullVictoryPending || Time.timeScale > 0f) &&
+                    !RunCheckpoint.IsRestoring && !MenuSceneHandoff.InTransition)
+                {
+                    bool animate = skullVictoryPending;
+                    skullVictoryPending = false;
+                    SkullVictoryPresentation.Show(player, animate);
+                }
+                return;
             }
             CheckMonsterUnlocks();
             if (!nativeHorde && player && !DebugSpawningPaused) PrepareNativeHorde();
+            if (CoopRoom.Guest)
+            {
+                spawnElapsedSeconds = CoopRoom.Current.Elapsed;
+                // The room owns ordinary waves. The local player owns shrine interactions.
+                if (!DebugSpawningPaused && !HordeOnly && !StageRunComplete && !SkullCutoffReached &&
+                    player && player.Health > 0 && !RuneStation.PlayerUsesRuneTime)
+                {
+                    if (UsesStageDirector) TickForestShrineSpawns();
+                    if (GodShrineWindowOpen) TickGodEncounter();
+                }
+                return;
+            }
             if (alive.Count > 0 && alive.RemoveAll(removeInactiveMonster ??= RemoveInactiveMonster) > 0)
                 ForecastChanged?.Invoke();
             if (DebugSpawningPaused) return;
             if (dayNight == null || !dayNight.isActiveAndEnabled) return;
             if(rewardDay!=dayNight.DayNumber||rewardPeriod!=dayNight.CurrentPeriod){rewardDay=dayNight.DayNumber;rewardPeriod=dayNight.CurrentPeriod;periodSpawns=0;periodRewarded=periodHasKill=false;}
             if (scheduledDay != dayNight.DayNumber && (!UsesStageDirector || (!IsOvertime && !StageRunComplete))) BuildDailySchedule();
-            if(!player || player.Health<=0 || RuneStation.PlayerUsesRuneTime)return;
+            if(!player || (player.Health<=0 && !CoopRoom.HasPartner) || RuneStation.PlayerUsesRuneTime)return;
             if (skullBoss) skullRunSeconds += Time.deltaTime;
             if (StageRunComplete && !SkullCutoffReached) return;
             float previousElapsed = spawnElapsedSeconds;
@@ -538,25 +577,24 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             }
             if (HordeOnly)
             {
-                if (IsOvertime && previousElapsed < CurrentStageDuration && FirstOvertimeTrack)
-                    pendingOvertimeMusicPosition = 0f;
                 TickHordeTrial(Time.deltaTime);
                 return;
             }
             if (UsesStageDirector) TickDirectorEvents(previousElapsed);
+            // Overtime replaces the ordinary waves, not the standalone God shrines.
+            if (GodShrineWindowOpen) TickGodEncounter();
             if (PlayerHuntMode && IsOvertime)
             {
-                pendingStageSpawns = 0;
-                var track = FirstOvertimeTrack;
-                if (track && previousElapsed < CurrentStageDuration)
-                    pendingOvertimeMusicPosition = 0f;
-                TickOvertime(Time.deltaTime);
+                if (IsPreGhostRegularWave)
+                    TickTimedSpawns(Time.deltaTime);
+                else
+                {
+                    pendingStageSpawns = surgeRemaining = 0;
+                    TickOvertime(Time.deltaTime);
+                }
                 return;
             }
-            TickGodEncounter();
             if(spawnKills==0){TickTimedSpawns(Time.deltaTime);return;}
-            TickAlune(Time.deltaTime);
-            AnnounceDailyEvent();
             if (requireTreasureChest && (TreasureChest.Active == null || !TreasureChest.Active.IsAlive)) return;
             TickNightThieves();
             if (StagePhase == null) TickNightSkullclaw();
@@ -577,8 +615,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 if(entry==null||!entry.prefab||entry.chance<=0)continue;
                 string key=string.IsNullOrWhiteSpace(entry.displayName)?entry.prefab.name:entry.displayName;
                 string name=MiningLocalization.Text(key,key);int required=entry.RequiredSpawnDay;
-                if(!UsesWorldSchedule&&previousDay<required&&day>=required&&announcedSpecies.Add(entry.prefab))
-                    unlockNotifier.ShowToast($"New monster unlocked: {name} (Day {required})");
+                if(!UsesWorldSchedule&&previousDay<required&&day>=required)announcedSpecies.Add(entry.prefab);
+                if(UsesStageDirector)continue; // Stage bosses use encounters, not level-based unlocks.
                 var boss=entry.prefab.RewardData?entry.prefab.RewardData.boss:null;
                 if(boss==null||!boss.enabled||boss.chancePercent<=0||!CanSpawnRegular(entry))continue;
                 int bossRequired=Mathf.Max(1,boss.minimumPlayerLevel);
@@ -600,9 +638,9 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             if (Time.time < nextSkullRetry) return;
             nextSkullRetry = Time.time + 1f;
             // Only the first enabled zone owns this special encounter, even with several spawn zones.
-            foreach (var zone in FindObjectsByType<MonsterSpawnZone>(FindObjectsSortMode.InstanceID))
-                if (zone.isActiveAndEnabled && zone.additionalRoster?.nightSkullclaw?.prefab != null)
-                { if (zone != this) return; break; }
+            foreach (var zone in FindObjectsByType<MonsterSpawnZone>())
+                if (zone.isActiveAndEnabled && zone.additionalRoster?.nightSkullclaw?.prefab != null && zone.GetEntityId().CompareTo(GetEntityId()) < 0)
+                return;
             if (dayNight.CurrentPeriodProgress < data.nightStartProgress) return;
             if (!skullNights.TryGetValue(additionalRoster, out var skullNight))
                 skullNights.Add(additionalRoster, skullNight = new SkullclawNightRoll());
@@ -636,49 +674,23 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             return entry?.prefab && spawnElapsedSeconds >= Mathf.Max(0f, entry.firstSpawnSecond);
         }
 
-        private bool HasEligibleEventBoss()
-        {
-            foreach (var entry in RegularEntries)
-                if (CanSpawnEventBoss(entry)) return true;
-            return false;
-        }
-
-        private bool CanSpawnEventBoss(MonsterSpawnEntry entry)
-        {
-            if (!CanSpawnRegular(entry) || entry.chance <= 0f) return false;
-            var boss = entry.prefab.RewardData != null ? entry.prefab.RewardData.boss : null;
-            var tuning = MiningGameplayTuning.Current;
-            return boss != null && boss.CanSpawn(playerStats != null ? playerStats.Level : 1,
-                tuning != null && tuning.IgnoreBossLevel);
-        }
-
-        private MonsterSpawnEntry RollMonsterEntry(bool bossOnly = false)
+        private MonsterSpawnEntry RollMonsterEntry()
         {
             float total = 0f;
             foreach (MonsterSpawnEntry entry in RegularEntries)
-                if (CanSpawnRegular(entry) && (!bossOnly || CanSpawnEventBoss(entry))) total += Mathf.Max(0f, entry.chance);
+                if (CanSpawnRegular(entry)) total += Mathf.Max(0f, entry.chance);
             if (total <= 0f) return null;
             float roll = UnityEngine.Random.value * total;
             foreach (MonsterSpawnEntry entry in RegularEntries)
-                if (CanSpawnRegular(entry) && (!bossOnly || CanSpawnEventBoss(entry)) && entry.chance > 0f && (roll -= entry.chance) <= 0f)
+                if (CanSpawnRegular(entry) && entry.chance > 0f && (roll -= entry.chance) <= 0f)
                     return entry;
             return null;
         }
 
         private void BuildDailySchedule()
         {
-            forecast.Clear();waves.Clear();nextWave=0;nextSpawnRetry=0;
+            forecast.Clear();waves.Clear();nextWave=0;
             scheduledDay=SpawnDayNumber;
-            if(alune&&alune.IsActive&&!forcedDailyEvent.HasValue){CurrentDailyEvent=DailyEncounterEvent.Alune;return;}
-            dailyEvents??=additionalRoster!=null?additionalRoster.DailyEvents:null;
-            dailyEvents??=Resources.Load<DailyEncounterEventData>("DailyEncounterEvents");
-            bool bossEligible=HasEligibleEventBoss();
-            CurrentDailyEvent=dailyEvents?dailyEvents.Roll(UnityEngine.Random.value,bossEligible):DailyEncounterEvent.Normal;
-            if(forcedDailyEvent.HasValue)CurrentDailyEvent=forcedDailyEvent.Value;
-            forcedDailyEvent=null;
-            if(CurrentDailyEvent==DailyEncounterEvent.NightOnly)CurrentDailyEvent=DailyEncounterEvent.Normal;
-            if(CurrentDailyEvent==DailyEncounterEvent.Alune&&dailyEvents&&dailyEvents.alune)Alune.Begin();
-            dailyAnnouncementPending=CurrentDailyEvent!=DailyEncounterEvent.Normal;
             ForecastChanged?.Invoke();
         }
 
@@ -690,25 +702,6 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             if (remove && !ReferenceEquals(monster, null)) liveSpecies.Remove(monster);
             return remove;
         }
-        private void AnnounceDailyEvent()
-        {
-            if (!dailyAnnouncementPending || (uiCoordinator != null && uiCoordinator.BlocksGameplay)) return;
-            if (unlockNotifier == null) unlockNotifier = FindFirstObjectByType<MiningUnlockNotifier>(FindObjectsInactive.Include);
-            if (unlockNotifier == null || !unlockNotifier.isActiveAndEnabled) return;
-            unlockNotifier.ShowToast(DailyEventLabel);
-            dailyAnnouncementPending = false;
-        }
-        public bool DebugStartDailyEvent(DailyEncounterEvent selected)
-        {
-            if (!Application.isPlaying || !started || dayNight == null || !isActiveAndEnabled) return false;
-            if (selected == DailyEncounterEvent.BossInvasion && !HasEligibleEventBoss()) return false;
-            // Explicit preview replaces future slots, not living monsters or saved progress.
-            forcedDailyEvent = selected;
-            BuildDailySchedule();
-            AnnounceDailyEvent();
-            return true;
-        }
-
         private void SkipCurrentWave()
         {
             SpawnWave wave = waves[nextWave++];
@@ -719,7 +712,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
         public int CalculateDailyMonsterCount(int rolled, int day)
         {
             // Keep the legacy signature; daily quota and simultaneous living limit are separate.
-            return dailyEvents?dailyEvents.MonsterCount(day):Mathf.Max(1,day);
+            return Mathf.Max(1,day);
         }
         private void SkipWavesBefore(float progress)
         {
@@ -727,13 +720,13 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
         }
         private void OnDisable()
         {
+            SkullVictoryPresentation.Dismiss(player);
             activeZones.Remove(this);
             legacyHealthBars?.Dispose();
             legacyHealthBars = null;
             ReleaseSkullVisuals();
             ClearHordeTrial();
             ClearSupportAllies();
-            questNpcEncounter?.Stop();
             // The spawned monsters are owned by this spawner. Destroy without combat
             // rewards so no invisible Ground enemies survive the world switch.
             ReturnLegacyEnemies();
@@ -744,8 +737,10 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             var entry = monsters.Find(m => m != null && m.prefab == prefab);
             return entry != null && SpawnOne(entry, true);
         }
-        private bool SpawnOne(MonsterSpawnEntry entry, bool forceBoss = false, bool invasion = false, bool overtime = false, bool regular = false,
-            StageEnemyVariant variant = StageEnemyVariant.Normal, Vector3? anchor = null, int challengeId = 0)
+        private static int? spawnMask;
+        private static int SpawnBlockers => spawnMask ??= ~LayerMask.GetMask("Ragdoll");
+        private bool SpawnOne(MonsterSpawnEntry entry, bool forceBoss = false, bool overtime = false, bool regular = false,
+            StageEnemyVariant variant = StageEnemyVariant.Normal, Vector3? anchor = null, int challengeId = 0, float? surgeAngle = null)
         {
             if (DebugSpawningPaused || HordeOnly || SkullCutoffReached) return false;
             if (alive.Count > 0) alive.RemoveAll(removeInactiveMonster ??= RemoveInactiveMonster);
@@ -759,10 +754,9 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
             bool force = forceBoss || (tuning != null && tuning.ForceBossSpawns);
             bool boss = !overtime && variant == StageEnemyVariant.Normal && bossSettings != null && (force
                 ? bossSettings.CanSpawn(playerStats != null ? playerStats.Level : 1, ignoreLevel)
-                : bossSettings.Roll(playerStats != null ? playerStats.Level : 1, UnityEngine.Random.value, ignoreLevel));
+                : !UsesStageDirector && bossSettings.Roll(playerStats != null ? playerStats.Level : 1, UnityEngine.Random.value, ignoreLevel));
             if (forceBoss && !boss) return false;
             float bossScale = boss ? bossSettings.ScaleMultiplier : 1f;
-            float extraScale = invasion && dailyEvents != null ? 1f + Mathf.Max(0, dailyEvents.bossExtraSizePercent) * 0.01f : 1f;
             var nativeData = NativeSpeciesFor(prefab);
             if (boss && nativeData)
             {
@@ -770,19 +764,41 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 bossScale = 1f;
             }
             float variantSize = VariantSize(variant);
-            bossScale *= extraScale * variantSize;
-            for (int attempt = 0; attempt < 24; attempt++)
+            bossScale *= variantSize;
+            bool ordinary = regular && PlayerHuntMode && !forceBoss && !overtime &&
+                !anchor.HasValue && !surgeAngle.HasValue;
+            if ((ordinary || surgeAngle.HasValue) && (!player || (nativeData && !PrepareNativeHorde()))) return false;
+            bool refill = overtime && OvertimeSaturatesField;
+            int placementAttempts = refill ? 8 : 24;
+            for (int attempt = 0; attempt < placementAttempts; attempt++)
             {
                 Vector3 position;
-                if (anchor.HasValue)
+                float clusterAngle = 0f;
+                if (ordinary)
+                    position = OrdinaryClusterCandidate(attempt, out clusterAngle);
+                else if (surgeAngle.HasValue)
+                    position = SurgeCandidate(surgeAngle.Value, attempt);
+                else if (anchor.HasValue)
                 {
                     var offset = UnityEngine.Random.insideUnitCircle.normalized * UnityEngine.Random.Range(5f, attempt < 12 ? 9f : 16f);
                     position = anchor.Value + new Vector3(offset.x, 0, offset.y);
                 }
-                else if (!(overtime ? TryGetOvertimeCandidate(out position) : TryGetSpawnCandidate(out position,
+                else if (!(overtime ? TryGetOvertimeCandidate(out position, refill && attempt >= 4) : TryGetSpawnCandidate(out position,
                     nativeData && nativeHorde && nativeHorde.RecycledSlotsAvailable > 0 && attempt < 12))) return false;
                 if (!TryFindGround(position, out RaycastHit ground)) continue;
-                if (overtime ? !IsOffscreen(ground.point) : !anchor.HasValue && !IsValidSpawnDistance(ground.point)) continue;
+                if (surgeAngle.HasValue)
+                {
+                    // A native clamp would move this spawn off the validated ring and ground.
+                    if (!IsValidSurgeDistance(ground.point) || (nativeData && nativeHorde.Enemies.WouldShiftSpawn(ground.point))) continue;
+                }
+                else if (ordinary)
+                {
+                    // Native storage clamps the position again. Reject such a point rather than
+                    // spawning closer to the current player or on a support we did not validate.
+                    if (!IsValidOrdinarySpawn(ground.point) ||
+                        (nativeData && nativeHorde.Enemies.WouldShiftSpawn(ground.point))) continue;
+                }
+                else if (overtime ? !IsOffscreen(ground.point) : !anchor.HasValue && !IsValidSpawnDistance(ground.point)) continue;
                 if (player != null && (player.transform.position - ground.point).sqrMagnitude <
                     PlayerClearance * PlayerClearance) continue;
                 var capsule = prefab.GetComponent<CharacterController>();
@@ -795,7 +811,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 if (grid && !grid.IsSpawnPlacementClear(ground.point, radius, height)) continue;
                 Vector3 bottom = ground.point + Vector3.up * (radius + 0.1f);
                 Vector3 top = ground.point + Vector3.up * Mathf.Max(radius + 0.1f, height - radius);
-                if (Physics.CheckCapsule(bottom, top, radius, ~LayerMask.GetMask("Ragdoll"), QueryTriggerInteraction.Ignore)) continue;
+                if (Physics.CheckCapsule(bottom, top, radius, SpawnBlockers, QueryTriggerInteraction.Ignore)) continue;
                 bool blocked = false;
                 foreach (var other in alive)
                     if (other != null && (other.transform.position - ground.point).sqrMagnitude < minimumSpacing * minimumSpacing)
@@ -810,23 +826,23 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                         if ((!grid || grid.IsSpawnPlacementClear(ground.point, eliteRadius, eliteHeight)) &&
                             !Physics.CheckCapsule(ground.point + Vector3.up * (eliteRadius + .1f),
                                 ground.point + Vector3.up * Mathf.Max(eliteRadius + .1f, eliteHeight - eliteRadius),
-                                eliteRadius, ~LayerMask.GetMask("Ragdoll"), QueryTriggerInteraction.Ignore))
+                                eliteRadius, SpawnBlockers, QueryTriggerInteraction.Ignore))
                             variant = StageEnemyVariant.Elite;
                     }
-                    float eventHealth = invasion && dailyEvents ? 1f + Mathf.Max(0, dailyEvents.bossExtraHealthPercent) * .01f : 1f;
-                    float eventDamage = invasion && dailyEvents ? 1f + Mathf.Max(0, dailyEvents.bossExtraDamagePercent) * .01f : 1f;
-                    return SpawnNativeRegular(entry, nativeData, ground.point, variant, overtime,
-                        summonHP: eventHealth, summonDamage: eventDamage, sizeMultiplier: extraScale, challengeId: challengeId);
+                    bool spawned = SpawnNativeRegular(entry, nativeData, ground.point, variant, overtime,
+                        challengeId: challengeId);
+                    if (ordinary && spawned) ordinaryClusterAngle = clusterAngle;
+                    return spawned;
                 }
                 var instance = RentEnemy(prefab, ground.point,
                     Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0));
                 if (!instance) return false;
-                instance.Initialize(this, player, boss);
+                var ghost = GhostTuning;
+                var tier = overtime ? ghost.TierAt(spawnElapsedSeconds / 60f) : GhostTier.White;
+                instance.Initialize(this, player, boss, baseHealth: overtime && instance.IsOvertimeGhost ? ghost.BaseHealthFor(tier) : null);
                 if (overtime)
                 {
                     float minutes = OvertimeMinutes;
-                    var ghost = GhostTuning;
-                    var tier = ghost.TierAt(spawnElapsedSeconds / 60f);
                     instance.SetGhostTier(tier);
                     instance.ApplyEncounterModifiers(1, Difficulty * instance.GhostTierDamage *
                         (1 + minutes * spawnSettings.overtimeDamagePercentPerMinute * .01f),
@@ -837,12 +853,11 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                     instance.ApplyEncounterModifiers(variantSize, Difficulty * VariantStats(variant),
                         StageHealthMultiplier * VariantStats(variant) * (variant == StageEnemyVariant.Challenge ? 2.5f : 1f));
                 instance.SetDirectorVariant(variant, challengeId);
-                if (invasion && dailyEvents != null)
-                    instance.ApplyEncounterModifiers(extraScale, 1f + Mathf.Max(0, dailyEvents.bossExtraDamagePercent) * 0.01f,
-                        1f + Mathf.Max(0, dailyEvents.bossExtraHealthPercent) * .01f);
+                instance.ApplyOrdinaryDefense();
                 alive.Add(instance);
                 periodSpawns++;
                 liveSpecies[instance] = entry;
+                if (ordinary) ordinaryClusterAngle = clusterAngle;
                 GameData.Player.Script.SurvivorMonsterDiscovery.Announce(instance, entry, boss || variant is StageEnemyVariant.Miniboss or StageEnemyVariant.PortalBoss);
                 ForecastChanged?.Invoke();
                 return true;
@@ -893,6 +908,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 foreach (var bridge in zone.horde)
                     if (bridge && bridge.Health && bridge.Health.Health > 0f) count++;
                 if (zone.godBoss && zone.godBoss.Health && zone.godBoss.Health.Health > 0f) count++;
+                if (zone.shrineFoe && zone.shrineFoe.Health && zone.shrineFoe.Health.Health > 0f) count++;
+                count += zone.portalGodBosses.Count;
                 foreach (var monster in zone.alive)
                     if (monster != null && !monster.IsDespawning && monster.Health != null && monster.Health.Health > 0f)
                         count++;
@@ -904,7 +921,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
 public static void ResetLoadedEncounters()
         {
             skullNights.Clear();
-            foreach (var zone in FindObjectsByType<MonsterSpawnZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var zone in FindObjectsByType<MonsterSpawnZone>(FindObjectsInactive.Include))
             {
                 if (zone.started) zone.ResetEncounter();
                 else zone.scheduledDay = -1;
@@ -917,18 +934,14 @@ public void ResetEncounter()
             ResetSkullEndgame();
             ClearHordeTrial(dispose: false);
             ClearSupportAllies();
-            if(alune)alune.Clear();
-            surgeRemaining=0;spawnElapsedSeconds=0;spawnCredit=0;overtimeCredit=0;nextTimedRetry=0;spawnKills=0;initialMonsterSpawned=false;
-            pendingOvertimeMusicPosition = null;
+            pendingStageSpawns=surgeRemaining=0;spawnElapsedSeconds=0;spawnCredit=0;overtimeCredit=0;nextTimedRetry=0;spawnKills=0;initialMonsterSpawned=false;
             lastKnownSpawnDay=SpawnDayNumber;
             ResetGodEncounter();
             ResetForestShrines();
-            questNpcEncounter?.Reset();
             // Reset can return to the same day: day-number comparison alone misses it.
             ReturnLegacyEnemies();
             announcedSpecies.Clear();
             announcedBosses.Clear();
-            forcedDailyEvent = null;
             thiefDay = -1; spawnedThieves = 0; nextThiefRetry = 0f;
             rewardDay = -1; periodSpawns = 0; periodRewarded = periodHasKill = false; nextSkullRetry = 0f;
             lastKnownPlayerLevel = playerStats != null ? playerStats.Level : 1;

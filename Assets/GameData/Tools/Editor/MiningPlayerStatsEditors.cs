@@ -23,6 +23,16 @@ public abstract class MiningPlayerStatsBoundEditor : Editor
                 health.GetComponent<MushroomMonster>().CombatData != null;
         if (monsterBound) root.Add(new HelpBox("Monster combat and health are edited on its Monster Reward Data asset.", HelpBoxMessageType.Info));
         if (bound) root.Add(new HelpBox("Player stats are edited in GameData/Player/PlayerStatsData. Select the Player Stats Data asset on Mining Player Stats.", HelpBoxMessageType.Info));
+        if (target is CharacterHealth inspectedHealth && targets.Length == 1)
+        {
+            var preview = new Label();
+            void Refresh() => preview.text = inspectedHealth
+                ? "Health: " + GameplayNumberFormatter.FormatHealthPair(inspectedHealth.Health, inspectedHealth.MaxHealth)
+                : string.Empty;
+            root.Add(preview);
+            Refresh();
+            preview.schedule.Execute(Refresh).Every(200);
+        }
         var hidden = new HashSet<string>(bound || monsterBound ? StatFields : System.Array.Empty<string>());
         var property = serializedObject.GetIterator();
         bool enter = true;

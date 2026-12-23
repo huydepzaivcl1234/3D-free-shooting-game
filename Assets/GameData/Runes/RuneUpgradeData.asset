@@ -53,13 +53,18 @@ MonoBehaviour:
     bonusPerRank: 5
     firstGemCost: 10
     costGrowth: 1.5
-  ambience: {fileID: 8300000, guid: eace74d809a0af24eae240309a6f1d13, type: 3}
   purchaseSfx: {fileID: 8300000, guid: c062f16ffb3abca46b7717172158c05e, type: 3}
   radius: 4
   revealDistance: 8
   fadeSeconds: 0.3
   zoneOffset: {x: 0, y: 0, z: 0}
   panelOffset: {x: 0, y: 3, z: 0}
+  barSize: {x: 565, y: 104}
+  panelSpacing: 24
+  visibleRows: 3
+  scrollSeconds: 0.18
+  lowerRowOpacity: 0.75
+  scrollCanvasScale: 0.005
   panelForwardOffset: 2.5
   nearbyStepHeight: 0.45
   canvasScale: 0.0025

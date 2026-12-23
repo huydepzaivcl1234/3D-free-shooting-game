@@ -6,7 +6,7 @@ using UnityEngine.InputSystem;
 
 namespace MiningSimulator.Ores
 {
-    /// <summary>Rebinds the live PlayerInput instance, never the imported action asset.</summary>
+    /// <summary>The standalone menu edits a private copy of the gameplay bindings.</summary>
     public sealed class MiningKeybindSettings : MonoBehaviour
     {
         [Serializable] public sealed class BindingRow
@@ -21,6 +21,8 @@ namespace MiningSimulator.Ores
             [NonSerialized] public int index = -1;
         }
         [SerializeField] private PlayerInput playerInput;
+        [SerializeField] private InputActionAsset menuActions;
+        private InputActionAsset actions;
         public bool IsRebinding => operation != null;
         [SerializeField] private GameObject controlsPanel;
         [SerializeField] private BindingRow[] rows;
@@ -37,14 +39,21 @@ namespace MiningSimulator.Ores
 
         private void Start()
         {
-            if (playerInput == null) playerInput = FindFirstObjectByType<PlayerInput>();
-            if (playerInput == null || playerInput.actions == null) return;
+            if (menuActions) actions = Instantiate(menuActions);
+            else
+            {
+                if (!playerInput) playerInput = FindAnyObjectByType<PlayerInput>();
+                if (!playerInput) return;
+                actions = playerInput.actions;
+            }
+            if (!actions) return;
             try
             {
-                if (PlayerPrefs.HasKey(PlayerKey)) playerInput.actions.LoadBindingOverridesFromJson(PlayerPrefs.GetString(PlayerKey));
+                if (PlayerPrefs.HasKey(PlayerKey)) actions.LoadBindingOverridesFromJson(PlayerPrefs.GetString(PlayerKey));
             }
             catch (Exception e) { Debug.LogWarning("Unable to read saved controls: " + e.Message, this); }
-            var map = playerInput.currentActionMap ?? playerInput.actions.FindActionMap(playerInput.defaultActionMap);
+            var map = menuActions ? actions.FindActionMap("Player")
+                : playerInput.currentActionMap ?? actions.FindActionMap(playerInput.defaultActionMap);
             foreach (var row in rows)
             {
                 row.action = map?.FindAction(row.actionName);
@@ -66,6 +75,11 @@ namespace MiningSimulator.Ores
             controlsPanel.SetActive(false);
             RefreshLabels();
         }
+        private void OnDestroy()
+        {
+            if (menuActions && actions) Destroy(actions);
+        }
+
         private void OnEnable()
         {
             MiningLocalization.LanguageChanged += RefreshLabels;
@@ -144,7 +158,7 @@ namespace MiningSimulator.Ores
         }
         private void Save()
         {
-            PlayerPrefs.SetString(PlayerKey, playerInput.actions.SaveBindingOverridesAsJson());
+            PlayerPrefs.SetString(PlayerKey, actions.SaveBindingOverridesAsJson());
             PlayerPrefs.Save();
         }
         private void RefreshLabels()

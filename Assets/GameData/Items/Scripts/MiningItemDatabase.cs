@@ -10,11 +10,6 @@ namespace MiningSimulator.Ores
     {
         public const int InventoryCapacity = 32;
 
-        [Header("Source Drop Chance")]
-        [Tooltip("Chance that a depleted Ore produces one item.")]
-        [Range(0f, 100f), SerializeField] private float oreDropChancePercent = 12f;
-        [Tooltip("Chance that a broken Lucky Block produces one item.")]
-        [Range(0f, 100f), SerializeField] private float luckyBlockDropChancePercent = 35f;
         [SerializeField] private List<MiningItemData> items = new();
 
         public SequentialRaritySettings rarityChances=new();
@@ -36,8 +31,6 @@ namespace MiningSimulator.Ores
         [Header("Persistence")]
         [SerializeField] private string inventorySaveKey = "MiningSimulator.Inventory.v1";
 
-        public float OreDropChancePercent => oreDropChancePercent;
-        public float LuckyBlockDropChancePercent => luckyBlockDropChancePercent;
         public IReadOnlyList<MiningItemData> Items => items;
         public float SpawnHeight => spawnHeight;
         public Vector2 HorizontalImpulseRange => horizontalImpulseRange;
@@ -69,35 +62,10 @@ namespace MiningSimulator.Ores
             return null;
         }
 
-        public bool TryRoll(bool fromLuckyBlock, out MiningItemData item)
-        {
-            return TryRoll(fromLuckyBlock, 0f, out item);
-        }
-
-        public bool TryRoll(bool fromLuckyBlock, float addedDropChancePercent,
-            out MiningItemData item)
-        {
-            item = null;
-            float baseSourceChance = fromLuckyBlock
-                ? luckyBlockDropChancePercent
-                : oreDropChancePercent;
-            float sourceChance = Mathf.Clamp(baseSourceChance +
-                Mathf.Max(0f, addedDropChancePercent), 0f, 100f);
-            if (sourceChance <= 0f || (sourceChance < 100f &&
-                UnityEngine.Random.value >= sourceChance * 0.01f))
-            {
-                return false;
-            }
-
-            if(!SequentialRarity.TryRoll(items,rarityChances,i=>i?i.Rarity:MiningItemRarity.Common,i=>i?i.SelectionWeight:0,out int index))return false;
-            item=items[index];return true;
-        }
         public float ItemSelectionPercent(int index)=>SequentialRarity.DisplayPercent(items,rarityChances,i=>i?i.Rarity:MiningItemRarity.Common,i=>i?i.SelectionWeight:0,index);
 
         private void OnValidate()
         {
-            oreDropChancePercent = Mathf.Clamp(oreDropChancePercent, 0f, 100f);
-            luckyBlockDropChancePercent = Mathf.Clamp(luckyBlockDropChancePercent, 0f, 100f);
             spawnHeight = Mathf.Max(0f, spawnHeight);
             mass = Mathf.Max(0.01f, mass);
             linearDamping = Mathf.Max(0f, linearDamping);

@@ -29,6 +29,6 @@ namespace MiningSimulator.Ores
         [Min(0)] public int projectilePoolCapacity = 64;
         public Sprite icon;
         public MiningItemData inventoryItem;
-        public string Summary => $"LV {level} • DMG {damage:0.##} • Range {range:0.#}m • AS {attackSpeed:0.##}\nHP {health:0.#} • Armor {armor:0.#} • MR {magicResistance:0.#}";
+        public string Summary => $"LV {level} • DMG {GameplayNumberFormatter.FormatDamage(damage)} • Range {range:0.#}m • AS {attackSpeed:0.##}\nHP {health:0.#} • Armor {armor:0.#} • MR {magicResistance:0.#}";
     }
 }

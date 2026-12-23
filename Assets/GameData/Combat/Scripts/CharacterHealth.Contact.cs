@@ -13,6 +13,7 @@ namespace MiningSimulator.Ores
         private double contactInvulnerableUntil, fallRecoveryGraceUntil, combatStunnedUntil;
         internal bool CombatStunned => Time.timeAsDouble < combatStunnedUntil;
         internal void StunCombat(float seconds) => combatStunnedUntil = System.Math.Max(combatStunnedUntil, Time.timeAsDouble + seconds);
+        internal void GrantRejoinGrace() => contactInvulnerableUntil = fallRecoveryGraceUntil = Time.timeAsDouble + 1d;
         internal void GrantFallRecoveryGrace() => fallRecoveryGraceUntil = Time.timeAsDouble + .5;
         private float contactFlashRemaining;
         private TopDownSurvivor contactCamera;
@@ -42,8 +43,6 @@ namespace MiningSimulator.Ores
             float dealt = DealDamageWithTrueBonus(amount * (1f + Mathf.Max(0f, elapsedSeconds) / 60f * contactDamageGrowthPerMinute),
                 type, source, 0f, contact: true);
             if (dealt <= 0f) return 0f;
-            var popup = FloatingDamagePoolManager.Instance;
-            if (popup) popup.SpawnPlayerDamage(transform.position + Vector3.up * 1.35f, dealt);
             if (health > 0f)
             {
                 StartContactFlash();

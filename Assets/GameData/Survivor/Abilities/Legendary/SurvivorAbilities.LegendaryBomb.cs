@@ -14,6 +14,27 @@ namespace GameData.Player.Script
         private MiningAudioManager bombAudio;
         private readonly List<CharacterHealth> bombVictims = new();
 
+        private void PrepareBomb()
+        {
+            var rule = Settings.legendary?.giantBomb;
+            if (rule == null) return;
+            bombAudio = FindAnyObjectByType<MiningAudioManager>();
+            if (rule.launchSound && rule.launchSound.loadState == AudioDataLoadState.Unloaded)
+                rule.launchSound.LoadAudioData();
+            if (rule.explosionSound && rule.explosionSound.loadState == AudioDataLoadState.Unloaded)
+                rule.explosionSound.LoadAudioData();
+
+            // Resolve particle wrappers before the first impact, while the scene loads.
+            if (!bombSmoke && rule.smokePrefab)
+            {
+                PlaySurvivorEffect(ref bombSmoke, rule.smokePrefab, transform.position, rule.smokeScale);
+                foreach (var particle in effectParticles)
+                    particle.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                bombSmoke.SetActive(false);
+                effectParticles.Clear();
+            }
+        }
+
         private void RecordBombHit(Vector3 point)
         {
             if (bombApplyingDamage || !health || health.Health <= 0 || Level(SurvivorUpgradeId.LegendaryBomb) <= 0)
@@ -174,7 +195,9 @@ namespace GameData.Player.Script
             regenFxTime = Mathf.Max(.01f, visual.seconds);
         }
 
-        private static void PlaySurvivorEffect(ref GameObject instance, GameObject prefab, Vector3 position, float scale, float elapsed = 0)
+        private readonly List<ParticleSystem> effectParticles = new(16);
+
+        private void PlaySurvivorEffect(ref GameObject instance, GameObject prefab, Vector3 position, float scale, float elapsed = 0)
         {
             if (!prefab)
                 return;
@@ -186,8 +209,8 @@ namespace GameData.Player.Script
             instance.transform.SetPositionAndRotation(position, Quaternion.identity);
             instance.transform.localScale = prefab.transform.localScale * scale;
             instance.SetActive(true);
-            var particles = instance.GetComponentsInChildren<ParticleSystem>();
-            foreach (var particle in particles)
+            instance.GetComponentsInChildren(false, effectParticles);
+            foreach (var particle in effectParticles)
             {
                 var main = particle.main;
                 main.scalingMode = ParticleSystemScalingMode.Hierarchy;

@@ -8,18 +8,14 @@ namespace MiningSimulator.Ores
     public sealed class MiningAudioData : ScriptableObject
     {
         [Header("Background Music")]
+        [SerializeField] private AudioClip menuMusic;
+        [Tooltip("Gameplay theme")]
         [SerializeField] private AudioClip backgroundMusic;
-        [Tooltip("Theme played while the full-screen Gem Shop is open.")]
-        [SerializeField] private AudioClip shopMusic;
+        [SerializeField] private AudioClip finalSwarmMusic;
         [SerializeField] private bool playMusicOnStart = true;
         [SerializeField] private bool loopMusic = true;
         [Range(0f, 1f), SerializeField] private float musicVolume = 0.55f;
         [SerializeField] private AudioMixerGroup musicMixerGroup;
-
-        [Header("Upgrade Panel Music")]
-        [SerializeField] AudioClip upgradeMusic;
-        [Range(0,1),SerializeField] float upgradeMusicVolume=.35f;
-        [Min(0),SerializeField] float upgradeMusicFadeSeconds=.8f;
 
         [Header("Upgrade Card SFX")]
         [Tooltip("Played when the pointer enters an available upgrade card.")]
@@ -28,31 +24,13 @@ namespace MiningSimulator.Ores
         [Tooltip("Played when an upgrade is confirmed. Leave empty to use Upgrade Purchased SFX.")]
         [SerializeField] AudioClip cardPickSfx;
         [Range(0f, 1f), SerializeField] float cardPickVolume = .75f;
-        public AudioClip UpgradeMusic=>upgradeMusic;
         public AudioClip CardHoverSfx=>cardHoverSfx;
         public AudioClip CardPickSfx=>cardPickSfx?cardPickSfx:upgradePurchasedSfx;
-        public float UpgradeMusicVolume=>Mathf.Clamp01(upgradeMusicVolume);
         public float CardHoverVolume=>Mathf.Clamp01(cardHoverVolume);
         public float CardPickVolume => Mathf.Clamp01(cardPickVolume);
-        public float UpgradeMusicFadeSeconds=>Mathf.Max(0,upgradeMusicFadeSeconds);
 
-        [Header("World Ambience")]
-        [Tooltip("Loop played while the DayNightSystem is in its Day period.")]
-        [SerializeField] private AudioClip morningAmbience;
-        [Tooltip("Optional extra day clips. The main Morning Ambience above is always track 1; these are picked randomly after a day track ends.")]
-        [SerializeField] private AudioClip[] additionalMorningAmbiences = System.Array.Empty<AudioClip>();
-        [Tooltip("Silent time after a day ambience track ends, before the next random day clip fades in.")]
-        [SerializeField] private Vector2 morningAmbiencePauseRange = new(2f, 5f);
-        [Tooltip("Loop played while the DayNightSystem is in its Night period.")]
-        [SerializeField] private AudioClip nightAmbience;
-        [Tooltip("Optional extra night clips. The main Night Ambience above is always track 1; these are picked randomly after a night track ends.")]
-        [SerializeField] private AudioClip[] additionalNightAmbiences = System.Array.Empty<AudioClip>();
-        [Tooltip("Silent time after a night ambience track ends, before the next random night clip fades in.")]
-        [SerializeField] private Vector2 nightAmbiencePauseRange = new(2f, 5f);
         [Tooltip("One-shot cue played as the world changes from night to morning.")]
         [SerializeField] private AudioClip sunriseRoosterSfx;
-        [Range(0f, 1f), SerializeField] private float ambienceVolume = 0.45f;
-        [Min(0f), SerializeField] private float ambienceFadeDuration = 2.5f;
 
         [Header("Gameplay SFX")]
         [SerializeField] private AudioClip oreHitSfx;
@@ -68,6 +46,14 @@ namespace MiningSimulator.Ores
         [Header("Monster loot")]
         [SerializeField] private AudioClip monsterDropSfx;
         [SerializeField] private AudioClip monsterLootSfx;
+
+        [Header("Kite Courier SFX")]
+        [SerializeField] private AudioClip kiteGreetingSfx;
+        [SerializeField] private AudioClip kiteLiftSfx;
+        [SerializeField] private AudioClip kiteLandingSfx;
+        internal AudioClip KiteGreetingSfx => kiteGreetingSfx;
+        internal AudioClip KiteLiftSfx => kiteLiftSfx;
+        internal AudioClip KiteLandingSfx => kiteLandingSfx;
 
         [Header("UI SFX")]
         [SerializeField] private AudioClip buttonClickSfx;
@@ -101,101 +87,14 @@ namespace MiningSimulator.Ores
         [Tooltip("Mute audio output when the application loses focus to prevent OS audio desync.")]
         [SerializeField] private bool muteAudioOnLostFocus = true;
 
+        public AudioClip MenuMusic => menuMusic;
         public AudioClip BackgroundMusic => backgroundMusic;
-        public AudioClip ShopMusic => shopMusic;
+        public AudioClip FinalSwarmMusic => finalSwarmMusic;
         public bool PlayMusicOnStart => playMusicOnStart;
         public bool LoopMusic => loopMusic;
         public float MusicVolume => musicVolume;
         public AudioMixerGroup MusicMixerGroup => musicMixerGroup;
-        public AudioClip MorningAmbience => morningAmbience;
-        public AudioClip NightAmbience => nightAmbience;
-        public int MorningAmbienceCount => 1 + additionalMorningAmbiences.Length;
-        public int NightAmbienceCount => 1 + additionalNightAmbiences.Length;
         public AudioClip SunriseRoosterSfx => sunriseRoosterSfx;
-        public float AmbienceVolume => ambienceVolume;
-        public float AmbienceFadeDuration => ambienceFadeDuration;
-
-        public AudioClip GetMorningAmbienceAt(int index)
-        {
-            if (index == 0)
-            {
-                return morningAmbience;
-            }
-
-            int additionalIndex = index - 1;
-            return additionalIndex >= 0 && additionalIndex < additionalMorningAmbiences.Length
-                ? additionalMorningAmbiences[additionalIndex]
-                : null;
-        }
-
-        public AudioClip GetNightAmbienceAt(int index)
-        {
-            if (index == 0)
-            {
-                return nightAmbience;
-            }
-
-            int additionalIndex = index - 1;
-            return additionalIndex >= 0 && additionalIndex < additionalNightAmbiences.Length
-                ? additionalNightAmbiences[additionalIndex]
-                : null;
-        }
-
-        public AudioClip GetRandomMorningAmbience(AudioClip previousClip)
-        {
-            return GetRandomAmbience(false, previousClip);
-        }
-
-        public AudioClip GetRandomNightAmbience(AudioClip previousClip)
-        {
-            return GetRandomAmbience(true, previousClip);
-        }
-
-        public float GetRandomMorningAmbiencePause()
-        {
-            return Random.Range(morningAmbiencePauseRange.x, morningAmbiencePauseRange.y);
-        }
-
-        public float GetRandomNightAmbiencePause()
-        {
-            return Random.Range(nightAmbiencePauseRange.x, nightAmbiencePauseRange.y);
-        }
-
-        private AudioClip GetRandomAmbience(bool night, AudioClip previousClip)
-        {
-            int count = night ? NightAmbienceCount : MorningAmbienceCount;
-            int availableCount = 0;
-            for (int index = 0; index < count; index++)
-            {
-                AudioClip candidate = night ? GetNightAmbienceAt(index) : GetMorningAmbienceAt(index);
-                if (candidate != null && candidate != previousClip)
-                {
-                    availableCount++;
-                }
-            }
-
-            if (availableCount == 0)
-            {
-                return night ? nightAmbience : morningAmbience;
-            }
-
-            int selectedIndex = Random.Range(0, availableCount);
-            for (int index = 0; index < count; index++)
-            {
-                AudioClip candidate = night ? GetNightAmbienceAt(index) : GetMorningAmbienceAt(index);
-                if (candidate == null || candidate == previousClip)
-                {
-                    continue;
-                }
-
-                if (selectedIndex-- == 0)
-                {
-                    return candidate;
-                }
-            }
-
-            return night ? nightAmbience : morningAmbience;
-        }
         public AudioClip OreHitSfx => oreHitSfx;
         public AudioClip OreBreakSfx => oreBreakSfx;
         public AudioClip UpgradePurchasedSfx => upgradePurchasedSfx;
@@ -218,14 +117,6 @@ namespace MiningSimulator.Ores
         private void OnValidate()
         {
             musicVolume = Mathf.Clamp01(musicVolume);
-            ambienceVolume = Mathf.Clamp01(ambienceVolume);
-            ambienceFadeDuration = Mathf.Max(0f, ambienceFadeDuration);
-            morningAmbiencePauseRange.x = Mathf.Max(0f, morningAmbiencePauseRange.x);
-            morningAmbiencePauseRange.y = Mathf.Max(morningAmbiencePauseRange.x,
-                morningAmbiencePauseRange.y);
-            nightAmbiencePauseRange.x = Mathf.Max(0f, nightAmbiencePauseRange.x);
-            nightAmbiencePauseRange.y = Mathf.Max(nightAmbiencePauseRange.x,
-                nightAmbiencePauseRange.y);
             sfxVolume = Mathf.Clamp01(sfxVolume);
             minimumPitch = Mathf.Clamp(minimumPitch, 0.1f, 3f);
             maximumPitch = Mathf.Clamp(maximumPitch, minimumPitch, 3f);

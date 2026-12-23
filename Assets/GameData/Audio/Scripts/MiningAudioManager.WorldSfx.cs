@@ -45,7 +45,10 @@ namespace MiningSimulator.Ores
             return worldSfxVoices[index] = voice;
         }
 
-        public void PlayWorldSfx(AudioClip clip, Vector3 position, float volumeMultiplier = 1f)
+        public void PlayWorldSfx(AudioClip clip, Vector3 position, float volumeMultiplier = 1f) =>
+            PlayWorldSfx(clip, position, volumeMultiplier, null);
+
+        private void PlayWorldSfx(AudioClip clip, Vector3 position, float volumeMultiplier, float? fixedPitch)
         {
             if (!isActiveAndEnabled || audioData == null || sfxMuted || !EnsureClipLoaded(clip)) return;
             if (worldSfxVoices == null)
@@ -65,7 +68,7 @@ namespace MiningSimulator.Ores
             voice.Stop();
             voice.transform.position = position;
             RegisterWorldSfxSource(voice, 1f);
-            voice.pitch = Random.Range(audioData.MinimumPitch, audioData.MaximumPitch);
+            voice.pitch = fixedPitch ?? Random.Range(audioData.MinimumPitch, audioData.MaximumPitch);
             voice.clip = clip;
             // Settings gain is already applied by registration; never multiply it twice.
             voice.PlayOneShot(clip, Mathf.Max(0f, volumeMultiplier));

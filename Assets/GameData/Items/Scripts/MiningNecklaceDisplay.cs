@@ -33,12 +33,12 @@ namespace MiningSimulator.Ores
 
         private void Awake()
         {
-            if (items == null) items = FindFirstObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
-            if (wallet == null) wallet = FindFirstObjectByType<PlayerWallet>(FindObjectsInactive.Include);
-            var stats = FindFirstObjectByType<PlayerStats>(FindObjectsInactive.Include);
+            if (items == null) items = FindAnyObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
+            if (wallet == null) wallet = FindAnyObjectByType<PlayerWallet>(FindObjectsInactive.Include);
+            var stats = FindAnyObjectByType<PlayerStats>(FindObjectsInactive.Include);
             if (player == null && stats != null) player = stats.GetComponent<CharacterHealth>();
             if (viewCamera == null) viewCamera = Camera.main;
-            audioManager = FindFirstObjectByType<MiningAudioManager>(FindObjectsInactive.Include);
+            audioManager = FindAnyObjectByType<MiningAudioManager>(FindObjectsInactive.Include);
             if (floatingModel != null)
             {
                 modelRestPosition = floatingModel.localPosition;

@@ -70,8 +70,8 @@ namespace MiningSimulator.Ores
             for(int i=0;i<heldModels.Length;i++)if(heldModels[i])heldModels[i].SetActive(i==kind&&!thrown);
         }
         private void Update(){
-            if(!monster||!monster.Health||monster.Health.Health<=0||monster.IsDespawning||WorldActorVisibility.ShouldPause(monster)||RuneStation.PlayerUsesRuneTime)return;
-            if(monster.TryGetComponent<SurvivorEnemyStatus>(out var status)&&status.Airborne)return;
+            if(!monster||!monster.Health||monster.Health.Health<=0||monster.IsDespawning||monster.SimulationPaused||RuneStation.PlayerUsesRuneTime)return;
+            if (monster.IsAirborne) return;
             if(thrown&&animator&&!animator.IsInTransition(0)&&!animator.GetCurrentAnimatorStateInfo(0).IsName(FireState)){
                 thrown=false;RestoreHeldVisuals();
             }
@@ -79,12 +79,12 @@ namespace MiningSimulator.Ores
         private void LateUpdate()
         {
             if (!groundVisual || !monster || !monster.Health || monster.Health.Health <= 0 ||
-                monster.IsDespawning || WorldActorVisibility.ShouldPause(monster)) return;
+                monster.IsDespawning || monster.SimulationPaused) return;
 
             var position = groundVisual.localPosition;
             position.y = groundVisualY;
             groundVisual.localPosition = position;
-            if (monster.TryGetComponent<SurvivorEnemyStatus>(out var status) && status.Airborne) return;
+            if (monster.IsAirborne) return;
 
             float lowest = Mathf.Min(SoleHeight(leftThigh, leftShin, leftSole),
                 SoleHeight(rightThigh, rightShin, rightSole));

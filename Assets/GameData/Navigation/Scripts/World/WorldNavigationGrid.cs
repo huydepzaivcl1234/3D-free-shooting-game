@@ -31,7 +31,8 @@ namespace MiningSimulator.Ores
         [Min(1)] [SerializeField] private int bakeCellsPerFrame = 512, searchNodesPerFrame = 256;
         [Min(1)] [SerializeField] private int standAllocationsPerFrame = 4;
         [Min(1)] [SerializeField] private int maximumCells = 250000;
-        [Min(0)] [SerializeField] private int maximumSearchRestarts = 1;
+        // Retained for scenes serialized with restart-based pathfinding.
+        [Min(0)] [SerializeField] internal int maximumSearchRestarts = 1;
         [SerializeField] private bool rebakeOnStart = true;
         [Header("Scene debug (select navigation object)")]
         [SerializeField] private bool drawGizmos = true;
@@ -152,7 +153,7 @@ namespace MiningSimulator.Ores
             if (autoBounds)
             {
                 bool found=false;Bounds bounds=default;
-                foreach(var collider in FindObjectsByType<Collider>(FindObjectsSortMode.None)){
+                foreach(var collider in FindObjectsByType<Collider>()){
                     if(!collider.enabled||collider.isTrigger||!collider.gameObject.activeInHierarchy||
                         (LevelSupportMask & (1<<collider.gameObject.layer))==0||
                         !IsLevelSupport(collider)||IsDynamicActor(collider))continue;

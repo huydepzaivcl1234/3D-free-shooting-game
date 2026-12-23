@@ -7,37 +7,54 @@ using UnityEngine;
 
 public sealed class Ch15PlayerAssetsTests
 {
-    private const string ModelFolder = "Assets/GameData/Player/Models/Ch15/";
+    private static SkinnedMeshRenderer Scout => AssetDatabase.LoadAssetAtPath<GameObject>(
+        "Assets/GameData/Player/Resources/ScoutAppearance.prefab").GetComponentInChildren<SkinnedMeshRenderer>(true);
 
-    [TestCase("FullBody")]
-    [TestCase("FPSArms")]
-    [TestCase("LocalBody")]
-    public void RemappedMeshesHaveValidSkinning(string part)
+    [Test]
+    public void ScoutMeshFitsRigAndTriangleBudget()
     {
-        var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(ModelFolder + "Ch15_ExistingRig_" + part + ".asset");
-        Assert.That(mesh, Is.Not.Null);
+        var mesh = Scout.sharedMesh;
         Assert.That(mesh.vertexCount, Is.GreaterThan(100));
-        Assert.That(mesh.bindposes.Length, Is.EqualTo(65));
-        Assert.That(mesh.subMeshCount, Is.EqualTo(2));
+        Assert.That(mesh.triangles.Length / 3, Is.InRange(2000, 2600));
+        Assert.That(mesh.subMeshCount, Is.EqualTo(1));
         Assert.That(mesh.bounds.size.magnitude, Is.LessThan(5f));
-        Assert.That(mesh.vertices.All(v => !float.IsNaN(v.x) && !float.IsInfinity(v.x) &&
-            !float.IsNaN(v.y) && !float.IsInfinity(v.y) && !float.IsNaN(v.z) && !float.IsInfinity(v.z)), Is.True);
-        Assert.That(mesh.boneWeights.All(w => Mathf.Abs(w.weight0 + w.weight1 + w.weight2 + w.weight3 - 1f) < .02f &&
-            w.boneIndex0 < 65 && w.boneIndex1 < 65 && w.boneIndex2 < 65 && w.boneIndex3 < 65), Is.True);
+        Assert.That(mesh.vertices.All(v => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z)), Is.True);
     }
 
-    [TestCase(1001)]
-    [TestCase(1002)]
-    public void MaterialsKeepDiffuseAndNormalMaps(int tile)
+    [Test]
+    public void ScoutBindingsMatchSkeleton()
     {
-        var material = AssetDatabase.LoadAssetAtPath<Material>(ModelFolder + "Ch15_" + tile + ".mat");
-        Assert.That(material, Is.Not.Null);
-        Assert.That(material.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"));
-        Assert.That(material.GetTexture("_BaseMap"), Is.Not.Null);
-        var normal = material.GetTexture("_BumpMap");
-        Assert.That(normal, Is.Not.Null);
-        Assert.That(((TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(normal))).textureType,
-            Is.EqualTo(TextureImporterType.NormalMap));
+        var renderer = Scout;
+        Assert.That(renderer.sharedMesh.bindposes.Length, Is.EqualTo(34));
+        Assert.That(renderer.bones.Length, Is.EqualTo(renderer.sharedMesh.bindposes.Length));
+        Assert.That(renderer.bones.All(b => b != null), Is.True);
+        foreach (var side in new[] { "Left", "Right" })
+            Assert.That(renderer.bones.Any(b => b.name == "mixamorig:" + side + "Foot"), Is.True);
+    }
+
+    [Test]
+    public void ScoutSkinWeightsAreNormalized()
+    {
+        var mesh = Scout.sharedMesh;
+        int count = mesh.bindposes.Length;
+        Assert.That(mesh.boneWeights.Length, Is.EqualTo(mesh.vertexCount));
+        Assert.That(mesh.boneWeights.All(w => Mathf.Abs(w.weight0 + w.weight1 + w.weight2 + w.weight3 - 1f) < .02f &&
+            (uint)w.boneIndex0 < count && (uint)w.boneIndex1 < count && (uint)w.boneIndex2 < count && (uint)w.boneIndex3 < count), Is.True);
+    }
+
+    [Test]
+    public void ScoutUsesTunicShader()
+    {
+        Assert.That(Scout.sharedMaterial.shader.name, Is.EqualTo("Just Survival/Scout"));
+        Assert.That(Scout.sharedMaterial.GetFloat("_ScoutTunic"), Is.EqualTo(1f));
+    }
+
+    [Test]
+    public void ScoutUsesAuthoredAtlas()
+    {
+        var atlas = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GameData/Player/Models/HoodedScout/Motion/Scout2500.png");
+        Assert.That(atlas, Is.Not.Null);
+        Assert.That(Scout.sharedMaterial.GetTexture("_BaseMap"), Is.SameAs(atlas));
     }
 
     [TestCase(0)]
@@ -55,6 +72,31 @@ public sealed class Ch15PlayerAssetsTests
         var samples = new float[clip.samples];
         Assert.That(clip.GetData(samples, 0), Is.True);
         Assert.That(samples.Any(v => Mathf.Abs(v) > .001f), Is.True);
+    }
+
+    [Test]
+    public void GameplayUsesFiveDistinctBootsAndSeparateLanding()
+    {
+        var data = AssetDatabase.LoadAssetAtPath<MiningSimulator.Ores.SurfaceAudioData>(
+            "Assets/GameData/Audio/SurfaceAudio.asset");
+        var grass = data.surfaces.Single(s => s.surface == MiningSimulator.Ores.GroundSurface.Grass);
+        Assert.AreEqual(5, grass.footsteps.Length);
+        Assert.AreEqual(5, grass.footsteps.Distinct().Count());
+        CollectionAssert.AreEqual(grass.footsteps, data.fallbackSteps);
+        Assert.AreEqual(grass.landing, data.fallbackLanding);
+        CollectionAssert.DoesNotContain(grass.footsteps, grass.landing);
+        Assert.AreNotEqual(grass.landing, grass.jump);
+        foreach (var clip in grass.footsteps.Append(grass.landing))
+        {
+            Assert.IsNotNull(clip);
+            Assert.AreEqual(1, clip.channels);
+            Assert.IsTrue(clip.preloadAudioData);
+            Assert.That(clip.length, Is.InRange(.08f, .5f));
+            var samples = new float[clip.samples];
+            Assert.IsTrue(clip.GetData(samples, 0));
+            Assert.IsTrue(samples.Take(clip.frequency / 40).Any(x => Mathf.Abs(x) > .01f),
+                clip.name + " has a delayed attack");
+        }
     }
 
     [Test]

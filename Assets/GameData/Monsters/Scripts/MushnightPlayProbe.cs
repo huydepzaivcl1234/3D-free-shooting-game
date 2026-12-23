@@ -94,7 +94,7 @@ public sealed class MushnightPlayProbe : MonoBehaviour
                 Require(chest.Health.Health == hp && player.Health == player.MaxHealth, "thief attacked a victim");
                 var label = monster.transform.Find("Stolen gold");
                 Require(label != null && label.gameObject.activeInHierarchy, "stolen gold label missing");
-                Require(label.GetComponentInChildren<TMPro.TextMeshProUGUI>().text.Contains(stolen.ToString("0.##")), "wrong gold label amount");
+                Require(label.GetComponentInChildren<TMPro.TextMeshProUGUI>().text.Contains(MiningMoneyFormatter.Format(stolen)), "wrong gold label amount");
                 // Exercise exhaustion without touching authored GameData.
                 var testSettings = new MushnightSettings { maxStamina = 1, staminaPerMovingSecond = 100,
                     staminaRecoveryDelay = 1, staminaRecoveryPerSecond = .5f, resumeStaminaFraction = 1 };

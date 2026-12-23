@@ -13,6 +13,6 @@ MonoBehaviour:
   m_Name: Crit Bless
   m_EditorClassIdentifier: Assembly-CSharp::GameData.Player.Script.BlessingData
   stat: 58
-  icon: {fileID: 0}
+  icon: {fileID: 228213826, guid: 913b2dfda31e7fd4bab1fa6d95e5628c, type: 3}
   amount: 20
   healPercentOfDamage: 10

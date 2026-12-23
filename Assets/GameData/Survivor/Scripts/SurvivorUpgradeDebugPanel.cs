@@ -71,8 +71,8 @@ namespace GameData.Player.Script
             support = target.Support;
             var cards = FindAnyObjectByType<MiningCardSystem>(FindObjectsInactive.Include);
             upgradeData = cards ? cards.RunUpgradeData : null;
-            coordinator = FindFirstObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
-            mainMenu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
+            coordinator = FindAnyObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
+            mainMenu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
             if (!canvas.TryGetComponent<GraphicRaycaster>(out _))
                 canvas.gameObject.AddComponent<GraphicRaycaster>();
             var healthText = health.HealthBar.GetComponentInChildren<TMP_Text>(true);
@@ -238,7 +238,7 @@ namespace GameData.Player.Script
 
             var title = MakeText(MakeRect(rect, "Upgrade Name", Center, Center, Center, Vector2.zero,
                 new Vector2(100f, 36f)), name, 18f, TextAlignmentOptions.MidlineLeft);
-            title.overflowMode = TextOverflowModes.Ellipsis;
+            title.overflowMode = title.font != null && title.font.HasCharacter('\u2026') ? TextOverflowModes.Ellipsis : TextOverflowModes.Truncate;
             title.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
             var level = MakeText(MakeRect(rect, "Current Level", Center, Center, Center, Vector2.zero,
                 new Vector2(74f, 36f)), "Lv 0", 16f, TextAlignmentOptions.Center);
@@ -412,7 +412,7 @@ namespace GameData.Player.Script
 
         private static void EnsureEventSystem()
         {
-            var eventSystem = FindFirstObjectByType<EventSystem>();
+            var eventSystem = FindAnyObjectByType<EventSystem>();
             if (!eventSystem)
             {
                 var go = new GameObject("Survivor Debug EventSystem", typeof(EventSystem),

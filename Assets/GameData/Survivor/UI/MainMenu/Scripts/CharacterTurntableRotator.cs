@@ -8,6 +8,14 @@ namespace MiningSimulator.Ores
         internal Transform Turntable { get; set; }
         private float angle, goal, velocity, inertia;
         private bool dragging;
+        private Quaternion baseRotation = Quaternion.identity;
+
+        internal void SetBaseRotation(Quaternion value)
+        {
+            baseRotation = value;
+            angle = goal = velocity = inertia = 0f;
+            dragging = false;
+        }
 
         public void OnBeginDrag(PointerEventData eventData)
         {
@@ -39,7 +47,7 @@ namespace MiningSimulator.Ores
                 inertia = Mathf.MoveTowards(inertia, 0f, 600f * dt);
             }
             angle = Mathf.SmoothDampAngle(angle, goal, ref velocity, .09f, Mathf.Infinity, dt);
-            Turntable.localRotation = Quaternion.Euler(0f, angle, 0f);
+            Turntable.localRotation = baseRotation * Quaternion.Euler(0f, angle, 0f);
         }
     }
 }

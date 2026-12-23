@@ -5,6 +5,7 @@ namespace MiningSimulator.Ores
     [DefaultExecutionOrder(32000)]
     public sealed class GameSaveHost : MonoBehaviour
     {
+        internal static event System.Action BeforeCheckpoint;
         private float nextSave;
         private static bool checkpointRequested;
         private string reportedError;
@@ -18,6 +19,7 @@ namespace MiningSimulator.Ores
         private static void Install()
         {
             checkpointRequested = false;
+            BeforeCheckpoint = null;
             var host = new GameObject("Game Save System").AddComponent<GameSaveHost>();
             DontDestroyOnLoad(host.gameObject);
         }
@@ -39,11 +41,22 @@ namespace MiningSimulator.Ores
         private static bool CanSave() => !GameSave.WorldRestoreFailed &&
             !RunCheckpoint.IsRestoring && !MonsterSpawnZone.HasWorldRestoreInProgress;
 
+        internal static bool SaveBeforeLeavingRun()
+        {
+            if (!CanSave() || GameSave.SuppressWrites || !GameSave.Store.Writable) return false;
+            if (!MonsterSpawnZone.CaptureWorldsIfDue(checkpoint: true)) return false;
+            BeforeCheckpoint?.Invoke();
+            if (!GameSave.Flush()) return false;
+            checkpointRequested = false;
+            return true;
+        }
+
         private void SaveCheckpoint(bool stopping = false)
         {
             if (!CanSave()) return;
             checkpointRequested = false;
             MonsterSpawnZone.CaptureWorldsIfDue(stopping: stopping, checkpoint: true);
+            BeforeCheckpoint?.Invoke();
             FlushAndReport();
         }
 

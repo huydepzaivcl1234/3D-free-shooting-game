@@ -14,7 +14,9 @@ namespace GameData.Player.Script
             [InspectorName("Added Per Upgrade")] public float perLevel;
             public Scaling(float basis,float growth){baseValue=basis;perLevel=growth;}
             public float At(int level)=>baseValue+perLevel*Mathf.Max(0,Mathf.Clamp(level,1,SurvivorUpgradeData.LevelCap)-1);
-            public override string ToString()=>perLevel==0?N(baseValue):$"{N(baseValue)} ({(perLevel<0?"-":"+")}{N(Mathf.Abs(perLevel))} per upgrade)";
+            public override string ToString() => perLevel == 0 ? N(baseValue) :
+                string.Format(MiningLocalization.TextKey("ABILITY_GROWTH", "{0} ({1}{2} per upgrade)"),
+                    N(baseValue), perLevel < 0 ? "-" : "+", N(Mathf.Abs(perLevel)));
         }
         [Serializable] public class Ability {public string title;}
         [Serializable] public sealed class LoopVisual
@@ -29,7 +31,7 @@ namespace GameData.Player.Script
         [Serializable] public sealed class ArmoredStrike : Ability {public Scaling flatDamage=new(5,1);[Min(0)] public float armorPercent=2,magicResistancePercent=2;}
         [Serializable] public sealed class Healing : Ability {[Min(.01f)]public float interval=5;public Scaling flatHealing=new(1,5);[Min(0)]public float maxHealthPercent=5;}
         [Serializable] public sealed class Power : Ability {public Scaling flatDamage=new(1,.5f);[Min(0)]public float bonusAttackDamagePercent=20;}
-        [Serializable] public sealed class Ignite : Ability {public LoopVisual visual=new();public AudioClip[] sounds=Array.Empty<AudioClip>();[Range(0,1)]public float volume=.65f;public Scaling flatDamage=new(.25f,1f);[Min(0)] public float enemyMaxHealthPercent=.5f;[Min(.1f)]public float tickInterval=.25f;[Min(.01f)]public float duration=3;}
+        [Serializable] public sealed class Ignite : Ability {public AudioClip[] sounds=Array.Empty<AudioClip>();[Range(0,1)]public float volume=.65f;public Scaling flatDamage=new(.25f,1f);[Min(0)] public float enemyMaxHealthPercent=.5f;[Min(.1f)]public float tickInterval=.25f;[Min(.01f)]public float duration=3;}
         [Serializable] public sealed class Shield : Ability {public LoopVisual visual=new();[Min(0)]public float maxHealthPercent=15;public Scaling flatShield=new(10,10);[Min(0)]public float brokenRecovery=15;}
         [Serializable] public sealed class Airborne : Ability {[Min(1)]public int requiredHits=10;[Min(.01f)]public float hitWindow=3,height=4,flightDuration=1.2f;[Min(0)]public float enemyMaxHealthPercent=1;[Min(0),Tooltip("Per enemy, after landing. Hits during cooldown do not build a combo.")]public float cooldown=3;public Scaling landingDamage=new(5,5);}
         [Serializable] public sealed class Invulnerability : Ability {public Scaling cooldown=new(50,-.25f);[Min(.01f)]public float minimumCooldown=1,duration=1;}
@@ -123,7 +125,7 @@ namespace GameData.Player.Script
         public RegenerationVisual regenerationVisual=new();
         private static SurvivorAbilityData fallback;
         public static SurvivorAbilityData Fallback {get {if(!fallback){fallback=CreateInstance<SurvivorAbilityData>();fallback.hideFlags=HideFlags.HideAndDontSave;}return fallback;}}
-        private static string N(float value)=>value.ToString("0.##",CultureInfo.InvariantCulture);
+        private static string N(float value) => GameplayNumberFormatter.FormatCompact(value);
         [Serializable] public sealed class StaminaRule : Ability
         {
             [Range(0,100)] public float initialReduction = 5, maximumReduction = 15;
@@ -166,6 +168,38 @@ namespace GameData.Player.Script
             SurvivorUpgradeId.ReactiveArmor=>rare.reactiveArmor,SurvivorUpgradeId.Weaken=>rare.weaken,
             SurvivorUpgradeId.EmergencyHeal=>rare.emergencyHeal,SurvivorUpgradeId.Retaliate=>rare.retaliate,
             SurvivorUpgradeId.OrbBarrage=>common.orbBarrage,SurvivorUpgradeId.TrueBarrage=>epic.trueBarrage,SurvivorUpgradeId.TitanBlessing=>epic.titanBlessing,SurvivorUpgradeId.MissingHealthArmor=>epic.missingHealthArmor,SurvivorUpgradeId.ChargedCube=>epic.chargedCube,_=>null};
+        private static string DamageLabel(CombatDamageType type) => type switch
+        {
+            CombatDamageType.True => MiningLocalization.TextKey("ABILITY_DAMAGE_TRUE", "true"),
+            CombatDamageType.Physical => MiningLocalization.TextKey("ABILITY_DAMAGE_PHYSICAL", "physical"),
+            _ => MiningLocalization.TextKey("ABILITY_DAMAGE_MAGIC", "magic")
+        };
+
+        internal string LocalizedTitle(SurvivorUpgradeId id)
+        {
+            string title = Find(id)?.title;
+            return id switch
+            {
+                SurvivorUpgradeId.ArmorStrike when title == "Armored Strike" => MiningLocalization.TextKey("ABILITY_ARMOR_STRIKE_TITLE", title),
+                SurvivorUpgradeId.LifeSpring when title == "Life Spring" => MiningLocalization.TextKey("ABILITY_LIFE_SPRING_TITLE", title),
+                SurvivorUpgradeId.PowerSurge when title == "Power Surge" => MiningLocalization.TextKey("ABILITY_POWER_SURGE_TITLE", title),
+                SurvivorUpgradeId.Burn when title == "Ignite" => MiningLocalization.TextKey("ABILITY_BURN_TITLE", title),
+                SurvivorUpgradeId.Shield when title == "Shield" => MiningLocalization.TextKey("ABILITY_SHIELD_TITLE", title),
+                SurvivorUpgradeId.Airborne when title == "Airborne" => MiningLocalization.TextKey("ABILITY_AIRBORNE_TITLE", title),
+                SurvivorUpgradeId.Invulnerability when title == "Invulnerability" => MiningLocalization.TextKey("ABILITY_INVULNERABILITY_TITLE", title),
+                SurvivorUpgradeId.ReactiveArmor when title == "Reactive Armor" => MiningLocalization.TextKey("ABILITY_REACTIVE_ARMOR_TITLE", title),
+                SurvivorUpgradeId.Weaken when title == "Weaken" => MiningLocalization.TextKey("ABILITY_WEAKEN_TITLE", title),
+                SurvivorUpgradeId.EmergencyHeal when title == "Emergency Heal" => MiningLocalization.TextKey("ABILITY_EMERGENCY_HEAL_TITLE", title),
+                SurvivorUpgradeId.Retaliate when title == "Retaliate" => MiningLocalization.TextKey("ABILITY_RETALIATE_TITLE", title),
+                SurvivorUpgradeId.OrbBarrage when title == "Orb Barrage" => MiningLocalization.TextKey("ABILITY_ORB_BARRAGE_TITLE", title),
+                SurvivorUpgradeId.TrueBarrage when title == "True Barrage" => MiningLocalization.TextKey("ABILITY_TRUE_BARRAGE_TITLE", title),
+                SurvivorUpgradeId.TitanBlessing when title == "Titan's Blessing" => MiningLocalization.TextKey("ABILITY_TITAN_BLESSING_TITLE", title),
+                SurvivorUpgradeId.MissingHealthArmor when title == "Last Stand" => MiningLocalization.TextKey("ABILITY_MISSING_HEALTH_ARMOR_TITLE", title),
+                SurvivorUpgradeId.ChargedCube when title == "Arcane Cube" => MiningLocalization.TextKey("ABILITY_CHARGED_CUBE_TITLE", title),
+                _ => title
+            };
+        }
+
         public string Description(SurvivorUpgradeId id)
         {
             switch(id){
@@ -179,9 +213,21 @@ namespace GameData.Player.Script
                 var bomb = legendary.giantBomb;
                 var format = MiningLocalization.TextKey("SURVIVOR_GIANT_BOMB_DESC", "After {0} damage hits, lob a giant bomb. On landing it deals {1} + {2}% of each enemy's maximum health within {3} m. Each upgrade adds {4} damage. Cooldown: {5}s after impact.");
                 return string.Format(CultureInfo.InvariantCulture, format, bomb.requiredHits, N(bomb.damage.baseValue), N(bomb.enemyMaxHealthPercent), N(bomb.radius), N(bomb.damage.perLevel), N(bomb.cooldown));
-            case SurvivorUpgradeId.ArmorStrike:var a=common.armoredStrike;return $"Attack hits deal extra physical damage: ({a.flatDamage}) + {N(a.armorPercent)}% armor + {N(a.magicResistancePercent)}% magic resistance.";
-            case SurvivorUpgradeId.LifeSpring:var h=common.lifeSpring;return $"Every {N(h.interval)}s, heal ({h.flatHealing}) + {N(h.maxHealthPercent)}% of your maximum health.";
-            case SurvivorUpgradeId.PowerSurge:var p=common.powerSurge;return $"Gain ({p.flatDamage}) attack damage, plus {N(p.bonusAttackDamagePercent)}% of your bonus attack damage. Base attack damage is not multiplied.";
+            case SurvivorUpgradeId.ArmorStrike:
+                var a=common.armoredStrike;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_ARMOR_STRIKE_DESC",
+                    "Attack hits deal extra physical damage: ({0}) + {1}% armor + {2}% magic resistance."),
+                    a.flatDamage, N(a.armorPercent), N(a.magicResistancePercent));
+            case SurvivorUpgradeId.LifeSpring:
+                var h=common.lifeSpring;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_LIFE_SPRING_DESC",
+                    "Every {0}s, heal ({1}) + {2}% of your maximum health."),
+                    N(h.interval), h.flatHealing, N(h.maxHealthPercent));
+            case SurvivorUpgradeId.PowerSurge:
+                var p=common.powerSurge;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_POWER_SURGE_DESC",
+                    "Gain ({0}) attack damage, plus {1}% of your bonus attack damage. Base attack damage is not multiplied."),
+                    p.flatDamage, N(p.bonusAttackDamagePercent));
             case SurvivorUpgradeId.MoneyMoney:
                 return MiningLocalization.TextKey("ABILITY_MONEY_MONEY_DESC", "Every 10 gold earned summons 10 orbiting coins. They fire one at a time at enemies within 10 m. Each deals 1 physical damage per level plus 10% attack damage.");
             case SurvivorUpgradeId.ToxicGas:
@@ -191,18 +237,66 @@ namespace GameData.Player.Script
             case SurvivorUpgradeId.Burn:
                 var ignite = common.ignite;
                 return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_IGNITE_DESC", "Weapon hits burn for {0}s. Every {3}s, deal {1} + {2}% of target max HP as magic damage."), N(ignite.duration), ignite.flatDamage, N(ignite.enemyMaxHealthPercent), N(ignite.tickInterval));
-            case SurvivorUpgradeId.Shield:var s=uncommon.shield;return $"Gain a shield on acquisition, upgrade or respawn: {N(s.maxHealthPercent)}% maximum health + ({s.flatShield}). When broken, fully restores after {N(s.brokenRecovery)}s; hits do not reset this timer.";
-            case SurvivorUpgradeId.Airborne:var k=uncommon.airborne;return $"{k.requiredHits} hits within {N(k.hitWindow)}s launch an enemy {N(k.height)} m upward. Landing deals {N(k.enemyMaxHealthPercent)}% enemy maximum health + ({k.landingDamage}) physical damage. Each enemy has a {N(k.cooldown)}s cooldown after landing; hits during cooldown do not build a new combo.";
-            case SurvivorUpgradeId.Invulnerability:var i=uncommon.invulnerability;return $"Every ({i.cooldown})s, become invulnerable for {N(i.duration)}s. Minimum cooldown: {N(i.minimumCooldown)}s.";
-            case SurvivorUpgradeId.ReactiveArmor:var d=rare.reactiveArmor;return $"Each distinct enemy that hits you grants {N(d.armorPerEnemy)} armor and {N(d.magicResistancePerEnemy)} magic resistance. After {N(d.quietTime)}s without hits, lose one stack every {N(d.decayInterval)}s.";
-            case SurvivorUpgradeId.Weaken:var w=rare.weaken;return $"Damage reduces enemy damage dealt by ({w.damageReduction}) for {N(w.duration)}s. Does not stack; hits while active do not reset its duration.";
-            case SurvivorUpgradeId.EmergencyHeal:var e=rare.emergencyHeal;return $"At {N(e.healthThresholdPercent)}% HP or less, heal {N(e.healMaxHealthPercent)}% maximum health over {N(e.duration)}s. Cooldown: ({e.cooldown})s, minimum {N(e.minimumCooldown)}s.";
-            case SurvivorUpgradeId.Retaliate:var f=rare.retaliate;return $"Every {f.incomingHits} enemy hits, strike the nearest enemy within {N(f.range)} m for {N(f.armorPercent)}% armor + {N(f.magicResistancePercent)}% magic resistance + ({f.flatDamage}) physical damage.";
-            case SurvivorUpgradeId.OrbBarrage:var o=common.orbBarrage;return $"Every {o.hitsRequired} damage hits summon {o.orbCount} homing orbs at random enemies within {N(o.range)} m, each dealing {o.damage} physical damage. With one enemy, all orbs target it. Orb hits cannot trigger another barrage.";
-            case SurvivorUpgradeId.TrueBarrage:var tr=epic.trueBarrage;return $"Each attack fires {tr.projectileCount} extra projectiles, each dealing {N(tr.attackDamagePercent)}% of your current attack damage as true damage. Prefer other enemies in attack range; focus the sole enemy when alone.";
-            case SurvivorUpgradeId.TitanBlessing:var titan=epic.titanBlessing;return $"While owned, gain {N(titan.maxHealthPercent)}% maximum health, {N(titan.sizePercent)}% body size and {N(titan.physicalDamagePercent)}% physical damage. Also gain {titan.flatHealth} flat maximum health. The percentage bonuses do not stack with levels.";
-            case SurvivorUpgradeId.MissingHealthArmor:var mh=epic.missingHealthArmor;return $"For every {N(mh.missingHealthPerStack)} currently missing HP, gain {mh.defensesPerStack} armor and magic resistance per stack. Healing reduces the bonus.";
-            case SurvivorUpgradeId.ChargedCube:var cc=epic.chargedCube;return $"Every {N(cc.chargeSeconds)}s, charge a growing, rotating cube and launch it at the nearest enemy. Deals {cc.damage} + 10% of each enemy's missing health as {cc.damageType.ToString().ToLowerInvariant()} damage in a {cc.radius} m radius. Cube size bonus: {cc.sizePercent}%. Holds its charge when no target is in range.";
+            case SurvivorUpgradeId.Shield:
+                var s=uncommon.shield;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_SHIELD_DESC",
+                    "Gain a shield on acquisition, upgrade or respawn: {0}% maximum health + ({1}). When broken, fully restores after {2}s; hits do not reset this timer."),
+                    N(s.maxHealthPercent), s.flatShield, N(s.brokenRecovery));
+            case SurvivorUpgradeId.Airborne:
+                var k=uncommon.airborne;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_AIRBORNE_DESC",
+                    "{0} hits within {1}s launch an enemy {2} m upward. Landing deals {3}% enemy maximum health + ({4}) physical damage. Each enemy has a {5}s cooldown after landing; hits during cooldown do not build a new combo."),
+                    k.requiredHits, N(k.hitWindow), N(k.height), N(k.enemyMaxHealthPercent), k.landingDamage, N(k.cooldown));
+            case SurvivorUpgradeId.Invulnerability:
+                var i=uncommon.invulnerability;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_INVULNERABILITY_DESC",
+                    "Every ({0})s, become invulnerable for {1}s. Minimum cooldown: {2}s."),
+                    i.cooldown, N(i.duration), N(i.minimumCooldown));
+            case SurvivorUpgradeId.ReactiveArmor:
+                var d=rare.reactiveArmor;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_REACTIVE_ARMOR_DESC",
+                    "Each distinct enemy that hits you grants {0} armor and {1} magic resistance. After {2}s without hits, lose one stack every {3}s."),
+                    N(d.armorPerEnemy), N(d.magicResistancePerEnemy), N(d.quietTime), N(d.decayInterval));
+            case SurvivorUpgradeId.Weaken:
+                var w=rare.weaken;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_WEAKEN_DESC",
+                    "Damage reduces enemy damage dealt by ({0}) for {1}s. Does not stack; hits while active do not reset its duration."),
+                    w.damageReduction, N(w.duration));
+            case SurvivorUpgradeId.EmergencyHeal:
+                var e=rare.emergencyHeal;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_EMERGENCY_HEAL_DESC",
+                    "At {0}% HP or less, heal {1}% maximum health over {2}s. Cooldown: ({3})s, minimum {4}s."),
+                    N(e.healthThresholdPercent), N(e.healMaxHealthPercent), N(e.duration), e.cooldown, N(e.minimumCooldown));
+            case SurvivorUpgradeId.Retaliate:
+                var f=rare.retaliate;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_RETALIATE_DESC",
+                    "Every {0} enemy hits, strike the nearest enemy within {1} m for {2}% armor + {3}% magic resistance + ({4}) physical damage."),
+                    f.incomingHits, N(f.range), N(f.armorPercent), N(f.magicResistancePercent), f.flatDamage);
+            case SurvivorUpgradeId.OrbBarrage:
+                var o=common.orbBarrage;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_ORB_BARRAGE_DESC",
+                    "Every {0} damage hits summon {1} homing orbs at random enemies within {2} m, each dealing {3} physical damage. With one enemy, all orbs target it. Orb hits cannot trigger another barrage."),
+                    o.hitsRequired, o.orbCount, N(o.range), o.damage);
+            case SurvivorUpgradeId.TrueBarrage:
+                var tr=epic.trueBarrage;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_TRUE_BARRAGE_DESC",
+                    "Each attack fires {0} extra projectiles, each dealing {1}% of your current attack damage as true damage. Prefer other enemies in attack range; focus the sole enemy when alone."),
+                    tr.projectileCount, N(tr.attackDamagePercent));
+            case SurvivorUpgradeId.TitanBlessing:
+                var titan=epic.titanBlessing;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_TITAN_BLESSING_DESC",
+                    "While owned, gain {0}% maximum health, {1}% body size and {2}% physical damage. Also gain {3} flat maximum health. The percentage bonuses do not stack with levels."),
+                    N(titan.maxHealthPercent), N(titan.sizePercent), N(titan.physicalDamagePercent), titan.flatHealth);
+            case SurvivorUpgradeId.MissingHealthArmor:
+                var mh=epic.missingHealthArmor;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_MISSING_HEALTH_ARMOR_DESC",
+                    "For every {0} currently missing HP, gain {1} armor and magic resistance per stack. Healing reduces the bonus."),
+                    N(mh.missingHealthPerStack), mh.defensesPerStack);
+            case SurvivorUpgradeId.ChargedCube:
+                var cc=epic.chargedCube;
+                return string.Format(CultureInfo.InvariantCulture, MiningLocalization.TextKey("ABILITY_CHARGED_CUBE_DESC",
+                    "Every {0}s, charge a growing, rotating cube and launch it at the nearest enemy. Deals {1} + 10% of each enemy's missing health as {2} damage in a {3} m radius. Cube size bonus: {4}%. Holds its charge when no target is in range."),
+                    N(cc.chargeSeconds), cc.damage, DamageLabel(cc.damageType), cc.radius, cc.sizePercent);
             default:return "";
             }
         }

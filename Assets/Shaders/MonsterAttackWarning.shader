@@ -1,6 +1,6 @@
 Shader "Mining Simulator/Monster Attack Warning"
 {
-    Properties { _Color("Color", Color)=(1,.08,.02,.65) _Progress("Contact progress", Range(0,1))=0 }
+    Properties { _Color("Color", Color)=(1,.08,.02,.65) _Progress("Contact progress", Range(0,1))=0 _Dashed("Dashed rim", Float)=0 }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
@@ -18,6 +18,7 @@ Shader "Mining Simulator/Monster Attack Warning"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Color;
                 float _Progress;
+                float _Dashed;
             CBUFFER_END
             Varyings vert(Attributes v) { Varyings o; o.positionCS=TransformObjectToHClip(v.positionOS.xyz); o.uv=v.uv; return o; }
             half4 frag(Varyings i):SV_Target
@@ -25,6 +26,8 @@ Shader "Mining Simulator/Monster Attack Warning"
                 float radius=length((i.uv-.5)*2);
                 clip(1-radius);
                 float rim=smoothstep(.94,.97,radius);
+                if (_Dashed > .5 && radius > .9)
+                    rim *= step(.34, frac(atan2(i.uv.y-.5, i.uv.x-.5) * 1.909859 + .5));
                 float fill=1-smoothstep(_Progress-.012,_Progress+.012,radius);
                 return half4(_Color.rgb, _Color.a*max(rim,max(.12,fill*.8)));
             }

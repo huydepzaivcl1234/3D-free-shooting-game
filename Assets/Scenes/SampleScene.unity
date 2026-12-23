@@ -26,7 +26,7 @@ RenderSettings:
   m_AmbientIntensity: 1
   m_AmbientMode: 0
   m_SubtractiveShadowColor: {r: 0.29803923, g: 0.29803923, b: 0.29803923, a: 1}
-  m_SkyboxMaterial: {fileID: 2100000, guid: 2bd8959f5fbd3644aa33af1a155fc147, type: 2}
+  m_SkyboxMaterial: {fileID: 0}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
   m_FlareFadeSpeed: 3
@@ -728,7 +728,6 @@ MonoBehaviour:
   spawnWorld: 0
   minimumPlayerDistance: 3
   dayNight: {fileID: 1889411264}
-  dailyEvents: {fileID: 11400000, guid: 32ce514a15289e74daf52256f326ba6d, type: 2}
   minimumPerDay: 3
   maximumPerDay: 50
   extraMonstersPerDayNumber: 1
@@ -8052,7 +8051,7 @@ MonoBehaviour:
   obstacleMaterial: {fileID: 13400000, guid: 3ea799f7ea6d855469e46611ca125b89, type: 2}
   decorations:
   - prefab: {fileID: 2758871636541405880, guid: db719ca4c89e7094f9d3fe37a7a46f02, type: 3}
-    count: 18
+    count: 21
     clearance: 1.45
     spacing: 4.8
     scale: {x: 1.25, y: 1.7}
@@ -8060,7 +8059,7 @@ MonoBehaviour:
     staticBoulder: 0
     verticalScale: 1
   - prefab: {fileID: 5418251575453666408, guid: 670604d7c1be26d4b8411cc6d02e0040, type: 3}
-    count: 21
+    count: 24
     clearance: 1.5
     spacing: 4.8
     scale: {x: 1.1, y: 1.53}
@@ -8068,7 +8067,7 @@ MonoBehaviour:
     staticBoulder: 0
     verticalScale: 1
   - prefab: {fileID: 3149402967359325782, guid: 999e3979c67215447b5e88a668d14e9a, type: 3}
-    count: 15
+    count: 18
     clearance: 1.3
     spacing: 4.8
     scale: {x: 1.3, y: 1.7}
@@ -8076,7 +8075,7 @@ MonoBehaviour:
     staticBoulder: 0
     verticalScale: 1
   - prefab: {fileID: 3762174139143970121, guid: 492289214b2d65b428b4c2f5a26f1665, type: 3}
-    count: 23
+    count: 26
     clearance: 1.05
     spacing: 2.65
     scale: {x: 0.72, y: 1.13}
@@ -8084,12 +8083,30 @@ MonoBehaviour:
     staticBoulder: 0
     verticalScale: 1
   - prefab: {fileID: 20668176232173720, guid: b5d908d2f6a04e941afdec220a93a072, type: 3}
-    count: 5
+    count: 8
     clearance: 0.9
     spacing: 6
     scale: {x: 0.95, y: 1.08}
     solidTrunk: 0
     staticBoulder: 0
+    verticalScale: 1
+  - prefab: {fileID: 2286630699458295733, guid: 36766ff0c4d3d534ea2025352c6e0aac, type: 3}
+    count: 13
+    clearance: 3.8
+    spacing: 9.5
+    scale: {x: 0.86, y: 1.08}
+    solidTrunk: 0
+    staticBoulder: 0
+    wideFootprint: 1
+    verticalScale: 1
+  - prefab: {fileID: 1936610193219424689, guid: 9d416cc5d933bbc4aa160ec1ae51729b, type: 3}
+    count: 19
+    clearance: 3
+    spacing: 8.5
+    scale: {x: 0.87, y: 1.1}
+    solidTrunk: 0
+    staticBoulder: 0
+    wideFootprint: 1
     verticalScale: 1
   forestGroundCover: {fileID: 823368504856813295, guid: 6f2c43f79e590d64ebf1f3fda7ad975a, type: 3}
   forestArch: {fileID: 919132149155446097, guid: 23a3ddf3835b3cd41a18af821c048b88, type: 3}
@@ -8239,9 +8256,9 @@ MonoBehaviour:
   view: {fileID: 330585545}
   player: {fileID: 4522885298251267559}
   dust: {fileID: 1240404508}
-  horizon: {r: 0.42, g: 0.65, b: 0.69, a: 1}
-  fogStart: 13
-  fogEnd: 60
+  horizon: {r: 0.415, g: 0.65, b: 0.755, a: 1}
+  fogStart: 22
+  fogEnd: 108
 --- !u!1001 &122849870
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -14895,11 +14912,10 @@ MonoBehaviour:
   data: 0
   entries:
   - Language: English
-    Text: Increases NPC move speed for a limited time.
+    Text: Increases maximum health for a limited time.
     Object: {fileID: 0}
   - Language: Vietnamese
-    Text: "T\u0103ng t\u1ED1c \u0111\u1ED9 di chuy\u1EC3n NPC trong m\u1ED9t kho\u1EA3ng
-      th\u1EDDi gian."
+    Text: "Tăng máu tối đa trong thời gian ngắn."
     Object: {fileID: 0}
 --- !u!1 &259093838
 GameObject:
@@ -24526,11 +24542,10 @@ MonoBehaviour:
   shopPanel: {fileID: 0}
   pcQuickActions: {fileID: 0}
   rebirthHud: {fileID: 0}
-  audioMenuButton: {fileID: 7364283642902135031}
+  audioMenuButton: {fileID: 0}
   upgradePanel: {fileID: 0}
   rebirthPanel: {fileID: 0}
   audioSettingsPanel: {fileID: 6257729194359398239}
-  npcProgressHud: {fileID: 0}
   inventoryMenuButton: {fileID: 0}
   inventoryPanel: {fileID: 0}
   effectToast: {fileID: 0}
@@ -29893,7 +29908,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -5497889193465898951, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: d8a76effbcd78e84a9ada3fccd79256f, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -33476,7 +33491,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 6174923879590721309, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: c6857f11d55fe8f4984f977257896c92, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -37083,7 +37098,6 @@ RectTransform:
   - {fileID: 1434721759}
   - {fileID: 1258250276}
   - {fileID: 1635764127}
-  - {fileID: 1452827073}
   m_Father: {fileID: 1017022792}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
@@ -37878,7 +37892,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -3376716978862499631, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: f5d14afb4725c3240b70c2f9ad5d3296, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -47132,7 +47146,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -3425793862546904553, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 5dfefee636738924abe87de4ffbbc08f, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -48835,7 +48849,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: LeanLocalization.TMP::Lean.Localization.LeanLocalizedTextMeshProUGUI
   translationName: UI_SHOP_PRODUCT_3_ITEM_DESCRIPTION
-  FallbackText: Increases money earned from ores and Lucky Blocks for a limited time.
+  FallbackText: Increases movement speed for a limited time.
 --- !u!114 &897106632
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -48871,7 +48885,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Increases money earned from enemies and Lucky Blocks for a limited time.
+  m_text: Increases movement speed for a limited time.
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   m_sharedMaterial: {fileID: -3281335901812705902, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
@@ -59407,7 +59421,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 3114029338049427143, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 98b5338201c73fc48860bca53b647228, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -62485,7 +62499,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 2984371014122826053, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 2fedc6efe8b9391409baa08ea9488e57, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -65184,7 +65198,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -2619542562073457532, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: f452b4c1a5d6f5d41becb0eb03cf6744, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -67507,8 +67521,8 @@ ParticleSystem:
     startColor:
       serializedVersion: 2
       minMaxState: 2
-      minColor: {r: 1, g: 0.9372549, b: 0.68235296, a: 0.64705884}
-      maxColor: {r: 1, g: 1, b: 0.9254902, a: 0.7058824}
+      minColor: {r: 1, g: 0.9372549, b: 0.68235296, a: 0.36}
+      maxColor: {r: 1, g: 1, b: 0.9254902, a: 0.43}
       maxGradient:
         serializedVersion: 2
         key0: {r: 1, g: 1, b: 1, a: 1}
@@ -67572,8 +67586,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 0.12
-      minScalar: 0.06
+      scalar: 0.085
+      minScalar: 0.04
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -67889,7 +67903,7 @@ ParticleSystem:
         m_RotationOrder: 4
     randomizeRotationDirection: 0
     gravitySource: 0
-    maxNumParticles: 240
+    maxNumParticles: 56
     customEmitterVelocity: {x: 0, y: 0, z: 0}
     size3D: 0
     rotation3D: 0
@@ -68155,7 +68169,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 25
+      scalar: 7
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -77967,7 +77981,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 2959467708922500008, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 4593f12134f2ecb41a392a048b1a0a8e, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -83229,143 +83243,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1443245148}
   m_Mesh: {fileID: 4300000, guid: 3ecc1e70424b33546b2dc73bb30a5163, type: 3}
---- !u!1 &1452827072
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1452827073}
-  - component: {fileID: 1452827075}
-  - component: {fileID: 1452827074}
-  m_Layer: 0
-  m_Name: Label
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!224 &1452827073
-RectTransform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1452827072}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 670689999}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 1315, y: -766}
-  m_SizeDelta: {x: 506, y: 122}
-  m_Pivot: {x: 0, y: 1}
---- !u!114 &1452827074
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1452827072}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.TextMeshPro::TMPro.TextMeshProUGUI
-  m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  m_Maskable: 1
-  m_OnCullStateChanged:
-    m_PersistentCalls:
-      m_Calls: []
-  m_text: 
-  m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
-  m_sharedMaterial: {fileID: -3281335901812705902, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
-  m_fontSharedMaterials: []
-  m_fontMaterial: {fileID: 0}
-  m_fontMaterials: []
-  m_fontColor32:
-    serializedVersion: 2
-    rgba: 4294967295
-  m_fontColor: {r: 1, g: 0.9607843, b: 0.8901961, a: 1}
-  m_enableVertexGradient: 0
-  m_colorMode: 3
-  m_fontColorGradient:
-    topLeft: {r: 1, g: 1, b: 1, a: 1}
-    topRight: {r: 1, g: 1, b: 1, a: 1}
-    bottomLeft: {r: 1, g: 1, b: 1, a: 1}
-    bottomRight: {r: 1, g: 1, b: 1, a: 1}
-  m_fontColorGradientPreset: {fileID: 0}
-  m_spriteAsset: {fileID: 0}
-  m_tintAllSprites: 0
-  m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
-  m_overrideHtmlColors: 0
-  m_faceColor:
-    serializedVersion: 2
-    rgba: 4294967295
-  m_fontSize: 22
-  m_fontSizeBase: 22
-  m_fontWeight: 400
-  m_enableAutoSizing: 1
-  m_fontSizeMin: 16.5
-  m_fontSizeMax: 22
-  m_fontStyle: 0
-  m_HorizontalAlignment: 1
-  m_VerticalAlignment: 4096
-  m_textAlignment: 65535
-  m_characterSpacing: 0
-  m_characterHorizontalScale: 1
-  m_wordSpacing: 0
-  m_lineSpacing: 0
-  m_lineSpacingMax: 0
-  m_paragraphSpacing: 0
-  m_charWidthMaxAdj: 0
-  m_TextWrappingMode: 1
-  m_wordWrappingRatios: 0.4
-  m_overflowMode: 0
-  m_linkedTextComponent: {fileID: 0}
-  parentLinkedComponent: {fileID: 0}
-  m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656b
-  m_enableExtraPadding: 0
-  checkPaddingRequired: 0
-  m_isRichText: 1
-  m_EmojiFallbackSupport: 1
-  m_parseCtrlCharacters: 1
-  m_isOrthographic: 1
-  m_isCullingEnabled: 0
-  m_horizontalMapping: 0
-  m_verticalMapping: 0
-  m_uvLineOffset: 0
-  m_geometrySortingOrder: 0
-  m_IsTextObjectScaleStatic: 0
-  m_VertexBufferAutoSizeReduction: 0
-  m_useMaxVisibleDescender: 1
-  m_pageToDisplay: 1
-  m_margin: {x: 0, y: 0, z: 0, w: 0}
-  m_isUsingLegacyAnimationComponent: 0
-  m_isVolumetricText: 0
-  m_hasFontAssetChanged: 0
-  m_baseMaterial: {fileID: 0}
-  m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
---- !u!222 &1452827075
-CanvasRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1452827072}
-  m_CullTransparentMesh: 1
 --- !u!1 &1453585574
 GameObject:
   m_ObjectHideFlags: 0
@@ -86044,7 +85921,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: LeanLocalization.TMP::Lean.Localization.LeanLocalizedTextMeshProUGUI
   translationName: UI_SHOP_PRODUCT_2_ITEM_DESCRIPTION
-  FallbackText: Increases NPC damage for a limited time.
+  FallbackText: Restores 10 HP over 5 seconds.
 --- !u!114 &1486548741
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -86080,7 +85957,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Increases NPC damage for a limited time.
+  m_text: Restores 10 HP over 5 seconds.
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   m_sharedMaterial: {fileID: -3281335901812705902, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
@@ -90744,11 +90621,10 @@ MonoBehaviour:
   data: 0
   entries:
   - Language: English
-    Text: Increases NPC damage for a limited time.
+    Text: Restores 10 HP over 5 seconds.
     Object: {fileID: 0}
   - Language: Vietnamese
-    Text: "T\u0103ng s\xE1t th\u01B0\u01A1ng NPC trong m\u1ED9t kho\u1EA3ng th\u1EDDi
-      gian."
+    Text: "Hồi 10 HP trong 5 giây."
     Object: {fileID: 0}
 --- !u!1 &1567800974
 GameObject:
@@ -101669,11 +101545,10 @@ MonoBehaviour:
   data: 0
   entries:
   - Language: English
-    Text: Increases money earned from ores and Lucky Blocks for a limited time.
+    Text: Increases movement speed for a limited time.
     Object: {fileID: 0}
   - Language: Vietnamese
-    Text: "T\u0103ng ti\u1EC1n nh\u1EADn t\u1EEB qu\u1EB7ng v\xE0 Lucky Block trong
-      m\u1ED9t kho\u1EA3ng th\u1EDDi gian."
+    Text: "Tăng tốc độ di chuyển trong thời gian ngắn."
     Object: {fileID: 0}
 --- !u!1 &1733616060
 GameObject:
@@ -102499,7 +102374,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 804456310911660054, guid: a9fcbb1cca9653c4fac96b315637a144, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 41e823b6dacf98544bc1879a96f4e7e5, type: 2}
   m_Bones:
   - {fileID: 827791690}
   - {fileID: 100505300}
@@ -104452,7 +104327,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: LeanLocalization.TMP::Lean.Localization.LeanLocalizedTextMeshProUGUI
   translationName: UI_SHOP_PRODUCT_4_ITEM_DESCRIPTION
-  FallbackText: Increases NPC move speed for a limited time.
+  FallbackText: Increases maximum health for a limited time.
 --- !u!114 &1790175237
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -104488,7 +104363,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Increases NPC move speed for a limited time.
+  m_text: Increases maximum health for a limited time.
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
   m_sharedMaterial: {fileID: -3281335901812705902, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
@@ -107477,108 +107352,6 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1853026621}
   m_CullTransparentMesh: 1
---- !u!1 &1854645592
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1854645596}
-  - component: {fileID: 1854645595}
-  - component: {fileID: 1854645594}
-  - component: {fileID: 1854645593}
-  m_Layer: 0
-  m_Name: FloatingDamageCanvas
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1854645593
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1854645592}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3ce39957111451a4abf755c1c7c3e317, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.FloatingDamagePoolManager
-  damageFont: {fileID: 11400000, guid: 46fa4687308a62143bd3276b2351e742, type: 2}
-  poolSize: 300
-  maxSpawnsPerFrame: 28
-  lifetime: 0.72
-  fontSize: 29
---- !u!114 &1854645594
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1854645592}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0cd44c1031e13a943bb63640046fad76, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.CanvasScaler
-  m_UiScaleMode: 1
-  m_ReferencePixelsPerUnit: 100
-  m_ScaleFactor: 1
-  m_ReferenceResolution: {x: 1920, y: 1080}
-  m_ScreenMatchMode: 0
-  m_MatchWidthOrHeight: 0.5
-  m_PhysicalUnit: 3
-  m_FallbackScreenDPI: 96
-  m_DefaultSpriteDPI: 96
-  m_DynamicPixelsPerUnit: 1
-  m_PresetInfoIsWorld: 0
---- !u!223 &1854645595
-Canvas:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1854645592}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_RenderMode: 0
-  m_Camera: {fileID: 0}
-  m_PlaneDistance: 100
-  m_PixelPerfect: 0
-  m_ReceivesEvents: 1
-  m_OverrideSorting: 0
-  m_OverridePixelPerfect: 0
-  m_SortingBucketNormalizedSize: 0
-  m_VertexColorAlwaysGammaSpace: 0
-  m_UseReflectionProbes: 0
-  m_AdditionalShaderChannelsFlag: 0
-  m_UpdateRectTransformForStandalone: 0
-  m_SortingLayerID: 0
-  m_SortingOrder: 50
-  m_TargetDisplay: 0
---- !u!224 &1854645596
-RectTransform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1854645592}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0, y: 0, z: 0}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 0, y: 0}
 --- !u!1 &1855495715
 GameObject:
   m_ObjectHideFlags: 0
@@ -121963,20 +121736,6 @@ MonoBehaviour:
     Text: UPGRADES
   - Name: INVENTORY
     Text: INVENTORY
-  - Name: MINER PROGRESS
-    Text: MINER PROGRESS
-  - Name: Miner level {0}
-    Text: Miner level {0}
-  - Name: MINING POWER
-    Text: MINING POWER
-  - Name: NEXT ORE UNLOCK
-    Text: NEXT ORE UNLOCK
-  - Name: WORK XP
-    Text: WORK XP
-  - Name: Ore table unavailable
-    Text: Ore table unavailable
-  - Name: All configured ores unlocked
-    Text: All configured ores unlocked
   - Name: "{0} \u2022 power {1}/{2}"
     Text: "{0} \u2022 power {1}/{2}"
   - Name: Stone
@@ -122001,8 +121760,6 @@ MonoBehaviour:
     Text: BACK
   - Name: CANCEL
     Text: CANCEL
-  - Name: BUY NPC
-    Text: BUY NPC
   - Name: EMPTY
     Text: EMPTY
   - Name: SETTINGS
@@ -122015,36 +121772,12 @@ MonoBehaviour:
     Text: DATA RESET
   - Name: RESET DATA
     Text: RESET DATA
-  - Name: Miner purchased!
-    Text: Miner purchased!
-  - Name: Not enough money or the miner limit has been reached.
-    Text: Not enough money or the miner limit has been reached.
   - Name: 'Money: {0}'
     Text: 'Money: {0}'
-  - Name: 'Mining NPCs: {0}/{1}'
-    Text: 'Mining NPCs: {0}/{1}'
-  - Name: Buy miner ({0})
-    Text: Buy miner ({0})
-  - Name: HIRE MINER
-    Text: HIRE MINER
   - Name: HIRE COST
     Text: HIRE COST
-  - Name: MINING_RATE_FORMAT
-    Text: 'MINING RATE: +{0} ORE/MIN'
-  - Name: 'MINER LEVEL: {0}'
-    Text: 'MINER LEVEL: {0}'
-  - Name: "NPC: {0}  \u2022  POWER: {1}  \u2022  TOTAL DMG: {2:0.##}"
-    Text: "NPC: {0}  \u2022  POWER: {1}  \u2022  TOTAL DMG: {2:0.##}"
   - Name: "INVENTORY  \u2022  {0}/{1} SLOTS"
     Text: "INVENTORY  \u2022  {0}/{1} SLOTS"
-  - Name: '{0}\n+{1:0} miners  [{2}/{3}]  -  MAX'
-    Text: '{0}
-
-      +{1:0} miners  [{2}/{3}]  -  MAX'
-  - Name: '{0}\n+{1:0} miners  [{2}/{3}]  -  {4} money'
-    Text: '{0}
-
-      +{1:0} miners  [{2}/{3}]  -  {4} money'
   - Name: '{0}\n+{1:0.##}%  [{2}/{3}]  -  MAX'
     Text: '{0}
 
@@ -122057,34 +121790,10 @@ MonoBehaviour:
     Text: '{0:N0} / {1:N0} MONEY'
   - Name: "REBIRTH {0}  \u2022  x{1:0.00} MONEY & XP"
     Text: "REBIRTH {0}  \u2022  x{1:0.00} MONEY & XP"
-  - Name: WARNING!\n\nRebirth resets money, every upgrade, miner level, and all NPCs
-      on the field.
-    Text: 'WARNING!
-
-
-
-      Rebirth resets money, every upgrade, miner level, and
-      all NPCs on the field.'
   - Name: 'Permanent boost after Rebirth: x{0:0.00} money & XP'
     Text: 'Permanent boost after Rebirth: x{0:0.00} money & XP'
   - Name: Increase money earned
     Text: Increase money earned
-  - Name: Increase rare ore chance
-    Text: Increase rare ore chance
-  - Name: Increase ore damage
-    Text: Increase ore damage
-  - Name: Increase ore spawn speed
-    Text: Increase ore spawn speed
-  - Name: Increase NPC move speed
-    Text: Increase NPC move speed
-  - Name: Increase miner capacity
-    Text: Increase miner capacity
-  - Name: Increase Lucky Block money
-    Text: Increase Lucky Block money
-  - Name: Increase Lucky Block chance
-    Text: Increase Lucky Block chance
-  - Name: Increase NPC experience
-    Text: Increase NPC experience
   - Name: Increase item drop chance
     Text: Increase item drop chance
   - Name: Apple
@@ -122095,28 +121804,14 @@ MonoBehaviour:
     Text: Grape
   - Name: Rare Gift Box
     Text: Rare Gift Box
-  - Name: Increases NPC damage for a limited time.
-    Text: Increases NPC damage for a limited time.
-  - Name: Increases money earned from ores and Lucky Blocks for a limited time.
-    Text: Increases money earned from ores and Lucky Blocks for a limited time.
-  - Name: Increases NPC move speed for a limited time.
-    Text: Increases NPC move speed for a limited time.
   - Name: Open it to spin for a weighted money or item reward.
     Text: Open it to spin for a weighted money or item reward.
-  - Name: NPC DMG
-    Text: NPC DMG
   - Name: MONEY
     Text: MONEY
-  - Name: NPC SPEED
-    Text: NPC SPEED
   - Name: BUFF
     Text: BUFF
-  - Name: NPC damage
-    Text: NPC damage
   - Name: Money earned
     Text: Money earned
-  - Name: NPC move speed
-    Text: NPC move speed
   - Name: Effect
     Text: Effect
   - Name: OPEN TO SPIN
@@ -122149,26 +121844,10 @@ MonoBehaviour:
     Text: "ACHIEVEMENT: {0} \u2022 Permanent {1}"
   - Name: money
     Text: money
-  - Name: Mine 1,000 Diamonds
-    Text: Mine 1,000 Diamonds
-  - Name: Mine a total of 1,000 Diamond ores.
-    Text: Mine a total of 1,000 Diamond ores.
-  - Name: Miner Army
-    Text: Miner Army
-  - Name: Own 50 mining NPCs at the same time.
-    Text: Own 50 mining NPCs at the same time.
-  - Name: Ore Master
-    Text: Ore Master
-  - Name: Reach enough mining power to unlock every configured ore.
-    Text: Reach enough mining power to unlock every configured ore.
   - Name: A New Beginning
     Text: A New Beginning
   - Name: Complete your first Rebirth.
     Text: Complete your first Rebirth.
-  - Name: 'Ore unlocked: {0}!'
-    Text: 'Ore unlocked: {0}!'
-  - Name: 'Lucky Block unlocked: {0}!'
-    Text: 'Lucky Block unlocked: {0}!'
   - Name: Spender
     Text: Spender
   - Name: Spend a total of 10,000 money.
@@ -122272,7 +121951,7 @@ MonoBehaviour:
   - Name: MENU_TITLE
     Text: MINING SIMULATOR
   - Name: MENU_SUBTITLE
-    Text: "Mine ores \u2022 Hire miners \u2022 Upgrade"
+    Text: "Survive the horde"
   - Name: MENU_GEM_AMOUNT_FORMAT
     Text: 'GEMS: {0}'
   - Name: MENU_PLAY_LABEL
@@ -122329,8 +122008,6 @@ MonoBehaviour:
     Text: MAX
   - Name: Upgrade unavailable
     Text: Upgrade unavailable
-  - Name: '+{0:0.##} miners / level [{1}/{2}]'
-    Text: '+{0:0.##} miners / level [{1}/{2}]'
   - Name: '+{0:0.##}% / level [{1}/{2}]'
     Text: '+{0:0.##}% / level [{1}/{2}]'
   - Name: TRADER_TITLE
@@ -122423,10 +122100,6 @@ MonoBehaviour:
     Text: Respawn delay
   - Name: PLAYER_SPECTATOR_HELP
     Text: 'WASD: move | Space/Ctrl: up/down | Hold RMB: look'
-  - Name: +{0:0.##} miner/Lv {1}/{2}
-    Text: +{0:0.##} miner/Lv {1}/{2}
-  - Name: '{0}/{1} NPC'
-    Text: '{0}/{1} NPC'
   - Name: Standing
     Text: Standing
   - Name: Combat
@@ -122531,10 +122204,6 @@ MonoBehaviour:
     Text: Reduce regeneration interval
   - Name: CARD_HEALING
     Text: Increase healing effectiveness
-  - Name: DAILY_EVENT_NIGHT_ONLY
-    Text: Day off - monsters arrive at night
-  - Name: DAILY_EVENT_BOSS
-    Text: Boss invasion
   - Name: MONSTER_FORECAST_COUNTS
     Text: 'Today: {0}
 
@@ -122720,50 +122389,6 @@ MonoBehaviour:
     Text: Summon Boss
   - Name: SURVIVOR_ELITE_BOSS_LABEL
     Text: Elite Boss
-  - Name: QUEST_NPC_NAME
-    Text: Quest Guide
-  - Name: QUEST_TALK
-    Text: '[E] Talk to Quest Guide'
-  - Name: QUEST_GREETING
-    Text: Need a challenge? Choose a quest.
-  - Name: QUEST_EASY
-    Text: "Easy \xB7 Stat card"
-  - Name: QUEST_HARD
-    Text: "Hard \xB7 Ability card"
-  - Name: QUEST_BACK
-    Text: Back
-  - Name: QUEST_CLOSE
-    Text: Close
-  - Name: QUEST_KILL_MUSHROOM
-    Text: Defeat Mushroom
-  - Name: QUEST_KILL_GOLEM
-    Text: Defeat Golem
-  - Name: QUEST_SPEND_STAMINA
-    Text: Spend stamina
-  - Name: QUEST_TRAVEL
-    Text: Travel (m)
-  - Name: QUEST_DEAL_DAMAGE
-    Text: Deal damage
-  - Name: QUEST_COMPLETE
-    Text: Quest complete!
-  - Name: QUEST_ACTIVE
-    Text: Come back after you finish this objective.
-  - Name: QUEST_CLAIM
-    Text: Claim card
-  - Name: QUEST_OFFER
-    Text: Pick one objective.
-  - Name: QUEST_REWARD_UNAVAILABLE
-    Text: No eligible upgrade is available right now.
-  - Name: QUEST_REWARDED_EASY
-    Text: A stat card was added to your queue.
-  - Name: QUEST_REWARDED_HARD
-    Text: An ability card was added to your queue.
-  - Name: QUEST_CONTINUE
-    Text: Continue
-  - Name: QUEST_ADVANCE_HINT
-    Text: Click or press Space to continue
-  - Name: QUEST_NONE_AVAILABLE
-    Text: No new quests yet!
   - Name: LOOTBOX_REROLL
     Text: REROLL ({0})
   - Name: SUPPORT_UPGRADE_BURN_NAME
@@ -122902,6 +122527,20 @@ MonoBehaviour:
     Text: Received {0}  x{1}
   - Name: SURVIVOR_CHEST_VIEW_PROMPT
     Text: '[E]  View chest'
+  - Name: KITE_TALK
+    Text: "[E] Courier"
+  - Name: KITE_TITLE
+    Text: "Kite Courier"
+  - Name: KITE_DETAILS
+    Text: "Chests: {0}    /    {1:0.##} gold each"
+  - Name: KITE_BUY
+    Text: "Order for {0:0.##} gold"
+  - Name: KITE_SHORT
+    Text: "Need {0:0.##} gold"
+  - Name: KITE_PAID
+    Text: "Paid"
+  - Name: KITE_GOING
+    Text: "I'm going!"
   - Name: MONSTER_SUPPORT_ALLY
     Text: '{0} (Ally)'
   - Name: MENU_TITLE_FIRST
@@ -122910,6 +122549,64 @@ MonoBehaviour:
     Text: SURVIVAL
   - Name: MENU_PLAY
     Text: PLAY
+  - Name: MENU_RETURN_TO_TITLE
+    Text: "BACK TO MAIN MENU"
+  - Name: SHRINE_TITLE_GOLDEN
+    Text: "Golden Charge Shrine"
+  - Name: SHRINE_TITLE_CHARGE
+    Text: "Charge Shrine"
+  - Name: SHRINE_CHOOSE_STAT
+    Text: "Choose a stat bonus"
+  - Name: SHRINE_IGNORE
+    Text: "Ignore offers"
+  - Name: SHRINE_TIER_GOLDEN
+    Text: "GOLDEN"
+  - Name: SHRINE_TIER_COMMON
+    Text: "COMMON"
+  - Name: SHRINE_DIFFICULTY_CHANGE
+    Text: "{0:0.0}% to {1:0.0}% difficulty"
+  - Name: SHRINE_STAT_MAX_HP
+    Text: "Max HP"
+  - Name: CHOICE_SKILL
+    Text: "CHOOSE AN ABILITY"
+  - Name: CHOICE_STAT
+    Text: "CHOOSE AN UPGRADE"
+  - Name: CHOICE_WAIT
+    Text: "Cards waiting \u00b7 {0}"
+  - Name: CHOICE_NEW
+    Text: "NEW \u00b7 LEVEL 1"
+  - Name: CHOICE_LEVEL
+    Text: "LEVEL {0} \u2192 {1}"
+  - Name: CHOICE_PASSIVE
+    Text: "PASSIVE EFFECT"
+  - Name: CHOICE_AFTER
+    Text: "AFTER THIS UPGRADE"
+  - Name: CHOICE_GAIN
+    Text: "+1 ability level"
+  - Name: CHOICE_TAKE
+    Text: "SELECT UPGRADE"
+  - Name: CHOICE_LATER
+    Text: "LATER"
+  - Name: CHOICE_COMMON
+    Text: "COMMON"
+  - Name: CHOICE_UNCOMMON
+    Text: "UNCOMMON"
+  - Name: CHOICE_RARE
+    Text: "RARE"
+  - Name: CHOICE_EPIC
+    Text: "EPIC"
+  - Name: CHOICE_LEGENDARY
+    Text: "LEGENDARY"
+  - Name: CHOICE_BURN
+    Text: "BURN DAMAGE"
+  - Name: CHOICE_SPARK
+    Text: "SPARKLING \u00b7"
+  - Name: RUN_EXIT_OPEN
+    Text: "Exit open"
+  - Name: RUN_EXIT_FIND
+    Text: "Find the exit"
+  - Name: RUN_PAUSED
+    Text: "PAUSED"
   - Name: MENU_RESUME
     Text: RESUME
   - Name: MENU_SKINS
@@ -122957,27 +122654,27 @@ MonoBehaviour:
   - Name: MENU_SKIN_CLASSIC_NAME
     Text: Classic White
   - Name: MENU_SKIN_CLASSIC_DESCRIPTION
-    Text: The original CapsuleBoy finish.
+    Text: "An ivory tunic under weathered armour."
   - Name: MENU_SKIN_OBSIDIAN_NAME
     Text: Obsidian Black
   - Name: MENU_SKIN_OBSIDIAN_DESCRIPTION
-    Text: A graphite shell with a matte finish.
+    Text: "A charcoal tunic with dark leather straps."
   - Name: MENU_SKIN_CRIMSON_NAME
     Text: Crimson Red
   - Name: MENU_SKIN_CRIMSON_DESCRIPTION
-    Text: A deep red coat inspired by rust.
+    Text: "A tunic dyed the deep red of iron ore."
   - Name: MENU_SKIN_HAZARD_NAME
     Text: Hazard Yellow
   - Name: MENU_SKIN_HAZARD_DESCRIPTION
-    Text: The safety paint used on the old mine equipment.
+    Text: "A golden tunic inspired by the old mines."
   - Name: MENU_SKIN_TOXIC_NAME
     Text: Toxic Green
   - Name: MENU_SKIN_TOXIC_DESCRIPTION
-    Text: A sharp green finish inspired by the glowing caves.
+    Text: "A green tunic inspired by glowing caves."
   - Name: MENU_SKIN_ROYAL_NAME
     Text: Royal Blue
   - Name: MENU_SKIN_ROYAL_DESCRIPTION
-    Text: A cool cobalt shell with a deep blue finish.
+    Text: "A cobalt blue tunic with bronze buckles."
   - Name: MENU_QUEST_EMPTY
     Text: No quests this period
   - Name: MENU_QUEST_PROGRESS
@@ -123252,6 +122949,12 @@ MonoBehaviour:
     Text: +{0:0.0}% XP Gain
   - Name: CHAOS_STAT_GOLD
     Text: +{0:0.0}% Gold Gain
+  - Name: DEATH_SPIRAL_TITLE
+    Text: YOU DIED
+  - Name: DEATH_SPIRAL_REVIVE
+    Text: RESPAWN
+  - Name: DEATH_SPIRAL_MENU
+    Text: MAIN MENU
 --- !u!1 &910000000000000021
 GameObject:
   m_ObjectHideFlags: 0
@@ -123324,20 +123027,6 @@ MonoBehaviour:
     Text: "N\xC2NG C\u1EA4P"
   - Name: INVENTORY
     Text: "T\xDAI \u0110\u1ED2"
-  - Name: MINER PROGRESS
-    Text: "TI\u1EBEN TR\xCCNH TH\u1EE2 M\u1ECE"
-  - Name: Miner level {0}
-    Text: "Th\u1EE3 m\u1ECF c\u1EA5p {0}"
-  - Name: MINING POWER
-    Text: "S\u1EE8C \u0110\xC0O"
-  - Name: NEXT ORE UNLOCK
-    Text: "M\u1EDE QU\u1EB6NG K\u1EBE TI\u1EBEP"
-  - Name: WORK XP
-    Text: "KINH NGHI\u1EC6M"
-  - Name: Ore table unavailable
-    Text: "Ch\u01B0a c\xF3 b\u1EA3ng qu\u1EB7ng"
-  - Name: All configured ores unlocked
-    Text: "\u0110\xE3 m\u1EDF m\u1ECDi qu\u1EB7ng"
   - Name: "{0} \u2022 power {1}/{2}"
     Text: "{0} \u2022 s\u1EE9c \u0111\xE0o {1}/{2}"
   - Name: Stone
@@ -123362,8 +123051,6 @@ MonoBehaviour:
     Text: "QUAY L\u1EA0I"
   - Name: CANCEL
     Text: "\u0110\u1EC2 SAU"
-  - Name: BUY NPC
-    Text: MUA NPC
   - Name: EMPTY
     Text: "TR\u1ED0NG"
   - Name: SETTINGS
@@ -123376,33 +123063,12 @@ MonoBehaviour:
     Text: "\u0110\xC3 RESET D\u1EEE LI\u1EC6U"
   - Name: RESET DATA
     Text: "RESET D\u1EEE LI\u1EC6U"
-  - Name: Miner purchased!
-    Text: "\u0110\xE3 mua th\u1EE3 m\u1ECF!"
-  - Name: Not enough money or the miner limit has been reached.
-    Text: "Kh\xF4ng \u0111\u1EE7 ti\u1EC1n ho\u1EB7c \u0111\xE3 \u0111\u1EA1t gi\u1EDBi
-      h\u1EA1n th\u1EE3 m\u1ECF."
   - Name: 'Money: {0}'
     Text: "Ti\u1EC1n: {0}"
-  - Name: 'Mining NPCs: {0}/{1}'
-    Text: "NPC \u0111\xE0o qu\u1EB7ng: {0}/{1}"
-  - Name: Buy miner ({0})
-    Text: "Mua NPC \u0111\xE0o ({0})"
-  - Name: HIRE MINER
-    Text: "THU\xCA TH\u1EE2 M\u1ECE"
   - Name: HIRE COST
     Text: "GI\xC1 THU\xCA"
-  - Name: MINING_RATE_FORMAT
-    Text: "T\u1ED0C \u0110\u1ED8: +{0} QU\u1EB6NG/PH\xDAT"
-  - Name: 'MINER LEVEL: {0}'
-    Text: "C\u1EA4P TH\u1EE2 M\u1ECE: {0}"
-  - Name: "NPC: {0}  \u2022  POWER: {1}  \u2022  TOTAL DMG: {2:0.##}"
-    Text: "NPC: {0}  \u2022  S\u1EE8C M\u1EA0NH: {1}  \u2022  T\u1ED4NG DMG: {2:0.##}"
   - Name: "INVENTORY  \u2022  {0}/{1} SLOTS"
     Text: "T\xDAI \u0110\u1ED2  \u2022  {0}/{1} \xD4"
-  - Name: '{0}\n+{1:0} miners  [{2}/{3}]  -  MAX'
-    Text: "{0}\r\n+{1:0} th\u1EE3 m\u1ECF  [{2}/{3}]  -  T\u1ED0I \u0110A"
-  - Name: '{0}\n+{1:0} miners  [{2}/{3}]  -  {4} money'
-    Text: "{0}\r\n+{1:0} th\u1EE3 m\u1ECF  [{2}/{3}]  -  {4} ti\u1EC1n"
   - Name: '{0}\n+{1:0.##}%  [{2}/{3}]  -  MAX'
     Text: "{0}\r\n+{1:0.##}%  [{2}/{3}]  -  T\u1ED0I \u0110A"
   - Name: '{0}\n+{1:0.##}%  [{2}/{3}]  -  {4} money'
@@ -123411,31 +123077,10 @@ MonoBehaviour:
     Text: "{0:N0} / {1:N0} TI\u1EC0N"
   - Name: "REBIRTH {0}  \u2022  x{1:0.00} MONEY & XP"
     Text: "T\xC1I SINH {0}  \u2022  x{1:0.00} TI\u1EC0N & XP"
-  - Name: WARNING!\n\nRebirth resets money, every upgrade, miner level, and all NPCs
-      on the field.
-    Text: "C\u1EA2NH B\xC1O!\r\n\r\nT\xE1i sinh s\u1EBD x\xF3a ti\u1EC1n, m\u1ECDi
-      n\xE2ng c\u1EA5p, c\u1EA5p th\u1EE3 m\u1ECF v\xE0 to\xE0n b\u1ED9 NPC tr\xEAn
-      s\xE2n."
   - Name: 'Permanent boost after Rebirth: x{0:0.00} money & XP'
     Text: "T\u0103ng v\u0129nh vi\u1EC5n sau T\xE1i sinh: x{0:0.00} ti\u1EC1n & XP"
   - Name: Increase money earned
     Text: "T\u0103ng ti\u1EC1n nh\u1EADn \u0111\u01B0\u1EE3c th\xEAm"
-  - Name: Increase rare ore chance
-    Text: "T\u0103ng t\u1EC9 l\u1EC7 qu\u1EB7ng hi\u1EBFm"
-  - Name: Increase ore damage
-    Text: "T\u0103ng s\xE1t th\u01B0\u01A1ng l\xEAn qu\u1EB7ng"
-  - Name: Increase ore spawn speed
-    Text: "T\u0103ng t\u1ED1c \u0111\u1ED9 spawn qu\u1EB7ng"
-  - Name: Increase NPC move speed
-    Text: "T\u0103ng t\u1ED1c \u0111\u1ED9 di chuy\u1EC3n NPC"
-  - Name: Increase miner capacity
-    Text: "T\u0103ng gi\u1EDBi h\u1EA1n th\u1EE3 m\u1ECF"
-  - Name: Increase Lucky Block money
-    Text: "T\u0103ng ti\u1EC1n Lucky Block"
-  - Name: Increase Lucky Block chance
-    Text: "T\u0103ng t\u1EC9 l\u1EC7 Lucky Block"
-  - Name: Increase NPC experience
-    Text: "T\u0103ng kinh nghi\u1EC7m NPC"
   - Name: Increase item drop chance
     Text: "T\u0103ng t\u1EC9 l\u1EC7 r\u01A1i v\u1EADt ph\u1EA9m"
   - Name: Apple
@@ -123446,32 +123091,15 @@ MonoBehaviour:
     Text: Nho
   - Name: Rare Gift Box
     Text: "H\u1ED9p Qu\xE0 Hi\u1EBFm"
-  - Name: Increases NPC damage for a limited time.
-    Text: "T\u0103ng s\xE1t th\u01B0\u01A1ng NPC trong m\u1ED9t kho\u1EA3ng th\u1EDDi
-      gian."
-  - Name: Increases money earned from ores and Lucky Blocks for a limited time.
-    Text: "T\u0103ng ti\u1EC1n nh\u1EADn t\u1EEB qu\u1EB7ng v\xE0 Lucky Block trong
-      m\u1ED9t kho\u1EA3ng th\u1EDDi gian."
-  - Name: Increases NPC move speed for a limited time.
-    Text: "T\u0103ng t\u1ED1c \u0111\u1ED9 di chuy\u1EC3n NPC trong m\u1ED9t kho\u1EA3ng
-      th\u1EDDi gian."
   - Name: Open it to spin for a weighted money or item reward.
     Text: "M\u1EDF \u0111\u1EC3 quay nh\u1EADn ti\u1EC1n ho\u1EB7c v\u1EADt ph\u1EA9m
       theo t\u1EC9 l\u1EC7."
-  - Name: NPC DMG
-    Text: DMG NPC
   - Name: MONEY
     Text: "V\xC0NG"
-  - Name: NPC SPEED
-    Text: "T\u1ED0C NPC"
   - Name: BUFF
     Text: BUFF
-  - Name: NPC damage
-    Text: "S\xE1t th\u01B0\u01A1ng NPC"
   - Name: Money earned
     Text: "V\xE0ng nh\u1EADn \u0111\u01B0\u1EE3c"
-  - Name: NPC move speed
-    Text: "T\u1ED1c ch\u1EA1y NPC"
   - Name: Effect
     Text: "Hi\u1EC7u \u1EE9ng"
   - Name: OPEN TO SPIN
@@ -123506,27 +123134,10 @@ MonoBehaviour:
     Text: "TH\xC0NH T\u1EF0U: {0} \u2022 V\u0129nh vi\u1EC5n {1}"
   - Name: money
     Text: "ti\u1EC1n"
-  - Name: Mine 1,000 Diamonds
-    Text: "\u0110\xE0o 1.000 Kim C\u01B0\u01A1ng"
-  - Name: Mine a total of 1,000 Diamond ores.
-    Text: "Ph\xE1 t\u1ED5ng c\u1ED9ng 1.000 qu\u1EB7ng Kim C\u01B0\u01A1ng."
-  - Name: Miner Army
-    Text: "\u0110\u1ED9i Qu\xE2n Th\u1EE3 M\u1ECF"
-  - Name: Own 50 mining NPCs at the same time.
-    Text: "S\u1EDF h\u1EEFu 50 NPC \u0111\xE0o qu\u1EB7ng c\xF9ng l\xFAc."
-  - Name: Ore Master
-    Text: "B\u1EADc Th\u1EA7y Qu\u1EB7ng"
-  - Name: Reach enough mining power to unlock every configured ore.
-    Text: "\u0110\u1EA1t \u0111\u1EE7 s\u1EE9c m\u1EA1nh \u0111\u1EC3 m\u1EDF kh\xF3a
-      t\u1EA5t c\u1EA3 lo\u1EA1i qu\u1EB7ng."
   - Name: A New Beginning
     Text: "Kh\u1EDFi \u0110\u1EA7u M\u1EDBi"
   - Name: Complete your first Rebirth.
     Text: "Ho\xE0n th\xE0nh T\xE1i sinh l\u1EA7n \u0111\u1EA7u ti\xEAn."
-  - Name: 'Ore unlocked: {0}!'
-    Text: "\u0110\xE3 m\u1EDF kh\xF3a qu\u1EB7ng: {0}!"
-  - Name: 'Lucky Block unlocked: {0}!'
-    Text: "\u0110\xE3 m\u1EDF kh\xF3a Lucky Block: {0}!"
   - Name: Spender
     Text: "\u0110\u1EA1i Gia Ti\xEAu Ti\u1EC1n"
   - Name: Spend a total of 10,000 money.
@@ -123630,8 +123241,7 @@ MonoBehaviour:
   - Name: MENU_TITLE
     Text: "M\xD4 PH\u1ECENG \u0110\xC0O M\u1ECE"
   - Name: MENU_SUBTITLE
-    Text: "\u0110\xE0o qu\u1EB7ng \u2022 Thu\xEA th\u1EE3 m\u1ECF \u2022 N\xE2ng
-      c\u1EA5p"
+    Text: "Sống sót giữa bầy quái"
   - Name: MENU_GEM_AMOUNT_FORMAT
     Text: "NG\u1ECCC: {0}"
   - Name: MENU_PLAY_LABEL
@@ -123688,8 +123298,6 @@ MonoBehaviour:
     Text: "T\u1ED0I \u0110A"
   - Name: Upgrade unavailable
     Text: "Ch\u01B0a c\xF3 n\xE2ng c\u1EA5p"
-  - Name: '+{0:0.##} miners / level [{1}/{2}]'
-    Text: "+{0:0.##} th\u1EE3 / c\u1EA5p [{1}/{2}]"
   - Name: TRADER_TITLE
     Text: "TH\u01AF\u01A0NG NH\xC2N LANG THANG"
   - Name: TRADER_BUY_ITEMS
@@ -123784,10 +123392,6 @@ MonoBehaviour:
       ph\u1EA3i: nh\xECn"
   - Name: '+{0:0.##}% / level [{1}/{2}]'
     Text: "+{0:0.##}% / c\u1EA5p [{1}/{2}]"
-  - Name: +{0:0.##} miner/Lv {1}/{2}
-    Text: "+{0:0.##} th\u1EE3/c\u1EA5p {1}/{2}"
-  - Name: '{0}/{1} NPC'
-    Text: '{0}/{1} NPC'
   - Name: Standing
     Text: Standing
   - Name: Combat
@@ -123890,10 +123494,6 @@ MonoBehaviour:
     Text: "Gi\u1EA3m th\u1EDDi gian h\u1ED3i m\xE1u"
   - Name: CARD_HEALING
     Text: "T\u0103ng hi\u1EC7u qu\u1EA3 h\u1ED3i m\xE1u"
-  - Name: DAILY_EVENT_NIGHT_ONLY
-    Text: "Ng\xE0y ngh\u1EC9 x\xE3 h\u1ED9i - qu\xE1i xu\u1EA5t hi\u1EC7n ban \u0111\xEAm"
-  - Name: DAILY_EVENT_BOSS
-    Text: "Boss x\xE2m chi\u1EBFm"
   - Name: MONSTER_FORECAST_COUNTS
     Text: "H\xF4m nay: {0}\r\nC\xF2n s\u1ED1ng: {1}"
   - Name: Red Necklace
@@ -124060,53 +123660,6 @@ MonoBehaviour:
     Text: "Tri\u1EC7u h\u1ED3i Tr\xF9m"
   - Name: SURVIVOR_ELITE_BOSS_LABEL
     Text: "Tr\xF9m Tinh Anh"
-  - Name: QUEST_NPC_NAME
-    Text: "Ng\u01B0\u1EDDi giao nhi\u1EC7m v\u1EE5"
-  - Name: QUEST_TALK
-    Text: "[E] N\xF3i chuy\u1EC7n"
-  - Name: QUEST_GREETING
-    Text: "B\u1EA1n mu\u1ED1n th\u1EED s\u1EE9c kh\xF4ng? H\xE3y ch\u1ECDn nhi\u1EC7m
-      v\u1EE5."
-  - Name: QUEST_EASY
-    Text: "D\u1EC5 \xB7 Th\u1EBB ch\u1EC9 s\u1ED1"
-  - Name: QUEST_HARD
-    Text: "Kh\xF3 \xB7 Th\u1EBB n\u0103ng l\u1EF1c"
-  - Name: QUEST_BACK
-    Text: "Quay l\u1EA1i"
-  - Name: QUEST_CLOSE
-    Text: "\u0110\xF3ng"
-  - Name: QUEST_KILL_MUSHROOM
-    Text: "H\u1EA1 Mushroom"
-  - Name: QUEST_KILL_GOLEM
-    Text: "H\u1EA1 Golem"
-  - Name: QUEST_SPEND_STAMINA
-    Text: "Ti\xEAu stamina"
-  - Name: QUEST_TRAVEL
-    Text: "Di chuy\u1EC3n (m)"
-  - Name: QUEST_DEAL_DAMAGE
-    Text: "G\xE2y s\xE1t th\u01B0\u01A1ng"
-  - Name: QUEST_COMPLETE
-    Text: "B\u1EA1n \u0111\xE3 ho\xE0n th\xE0nh nhi\u1EC7m v\u1EE5."
-  - Name: QUEST_ACTIVE
-    Text: "H\xE3y quay l\u1EA1i khi ho\xE0n th\xE0nh m\u1EE5c ti\xEAu."
-  - Name: QUEST_CLAIM
-    Text: "Nh\u1EADn th\u1EBB"
-  - Name: QUEST_OFFER
-    Text: "Ch\u1ECDn m\u1ED9t m\u1EE5c ti\xEAu."
-  - Name: QUEST_REWARD_UNAVAILABLE
-    Text: "Hi\u1EC7n kh\xF4ng c\xF2n n\xE2ng c\u1EA5p h\u1EE3p l\u1EC7."
-  - Name: QUEST_REWARDED_EASY
-    Text: "M\u1ED9t th\u1EBB ch\u1EC9 s\u1ED1 \u0111\xE3 \u0111\u01B0\u1EE3c th\xEAm
-      v\xE0o h\xE0ng \u0111\u1EE3i."
-  - Name: QUEST_REWARDED_HARD
-    Text: "M\u1ED9t th\u1EBB n\u0103ng l\u1EF1c \u0111\xE3 \u0111\u01B0\u1EE3c th\xEAm
-      v\xE0o h\xE0ng \u0111\u1EE3i."
-  - Name: QUEST_CONTINUE
-    Text: "Ti\u1EBFp t\u1EE5c"
-  - Name: QUEST_ADVANCE_HINT
-    Text: "B\u1EA5m chu\u1ED9t ho\u1EB7c Space \u0111\u1EC3 ti\u1EBFp t\u1EE5c"
-  - Name: QUEST_NONE_AVAILABLE
-    Text: "Ch\u01B0a c\xF3 nhi\u1EC7m v\u1EE5 m\u1EDBi!"
   - Name: LOOTBOX_REROLL
     Text: "\u0110\u1ED4I TH\u1EBA ({0})"
   - Name: SUPPORT_UPGRADE_BURN_NAME
@@ -124257,6 +123810,20 @@ MonoBehaviour:
     Text: "\u0110\xE3 nh\u1EADn {0}  x{1}"
   - Name: SURVIVOR_CHEST_VIEW_PROMPT
     Text: "[E]  Xem r\u01B0\u01A1ng"
+  - Name: KITE_TALK
+    Text: "[E] Giao h\u00e0ng"
+  - Name: KITE_TITLE
+    Text: "Kite giao h\u00e0ng"
+  - Name: KITE_DETAILS
+    Text: "S\u1ed1 r\u01b0\u01a1ng: {0}    /    {1:0.##} v\u00e0ng m\u1ed7i r\u01b0\u01a1ng"
+  - Name: KITE_BUY
+    Text: "\u0110\u1eb7t v\u1edbi {0:0.##} v\u00e0ng"
+  - Name: KITE_SHORT
+    Text: "C\u1ea7n {0:0.##} v\u00e0ng"
+  - Name: KITE_PAID
+    Text: "\u0110\u00e3 thanh to\u00e1n"
+  - Name: KITE_GOING
+    Text: "T\u00f4i \u0111i ngay!"
   - Name: MONSTER_SUPPORT_ALLY
     Text: "{0} (\u0110\u1ED3ng minh)"
   - Name: MENU_TITLE_FIRST
@@ -124265,6 +123832,64 @@ MonoBehaviour:
     Text: SURVIVAL
   - Name: MENU_PLAY
     Text: "CH\u01A0I"
+  - Name: MENU_RETURN_TO_TITLE
+    Text: "V\u1ec0 MENU CH\u00cdNH"
+  - Name: SHRINE_TITLE_GOLDEN
+    Text: "\u0110\u1ec1n S\u1ea1c V\u00e0ng"
+  - Name: SHRINE_TITLE_CHARGE
+    Text: "\u0110\u1ec1n S\u1ea1c"
+  - Name: SHRINE_CHOOSE_STAT
+    Text: "Ch\u1ecdn m\u1ed9t ch\u1ec9 s\u1ed1"
+  - Name: SHRINE_IGNORE
+    Text: "B\u1ecf qua"
+  - Name: SHRINE_TIER_GOLDEN
+    Text: "V\u00c0NG"
+  - Name: SHRINE_TIER_COMMON
+    Text: "TH\u01af\u1edcNG"
+  - Name: SHRINE_DIFFICULTY_CHANGE
+    Text: "\u0110\u1ed9 kh\u00f3 t\u1eeb {0:0.0}% l\u00ean {1:0.0}%"
+  - Name: SHRINE_STAT_MAX_HP
+    Text: "M\u00e1u t\u1ed1i \u0111a"
+  - Name: CHOICE_SKILL
+    Text: "CH\u1eccN N\u0102NG L\u1ef0C"
+  - Name: CHOICE_STAT
+    Text: "CH\u1eccN N\u00c2NG C\u1ea4P"
+  - Name: CHOICE_WAIT
+    Text: "Th\u1ebb \u0111ang ch\u1edd \u00b7 {0}"
+  - Name: CHOICE_NEW
+    Text: "M\u1edaI \u00b7 C\u1ea4P 1"
+  - Name: CHOICE_LEVEL
+    Text: "C\u1ea4P {0} \u2192 {1}"
+  - Name: CHOICE_PASSIVE
+    Text: "HI\u1ec6U \u1ee8NG N\u1ed8I T\u1ea0I"
+  - Name: CHOICE_AFTER
+    Text: "SAU N\u00c2NG C\u1ea4P"
+  - Name: CHOICE_GAIN
+    Text: "+1 c\u1ea5p n\u0103ng l\u1ef1c"
+  - Name: CHOICE_TAKE
+    Text: "CH\u1eccN N\u00c2NG C\u1ea4P"
+  - Name: CHOICE_LATER
+    Text: "\u0110\u1ec2 SAU"
+  - Name: CHOICE_COMMON
+    Text: "TH\u01af\u1edcNG"
+  - Name: CHOICE_UNCOMMON
+    Text: "KH\u00d4NG TH\u01af\u1edcNG"
+  - Name: CHOICE_RARE
+    Text: "HI\u1ebeM"
+  - Name: CHOICE_EPIC
+    Text: "S\u1eec THI"
+  - Name: CHOICE_LEGENDARY
+    Text: "HUY\u1ec0N THO\u1ea0I"
+  - Name: CHOICE_BURN
+    Text: "S\u00c1T TH\u01af\u01a0NG \u0110\u1ed0T"
+  - Name: CHOICE_SPARK
+    Text: "L\u1ea4P L\u00c1NH \u00b7"
+  - Name: RUN_EXIT_OPEN
+    Text: "C\u1ed5ng tho\u00e1t \u0111\u00e3 m\u1edf"
+  - Name: RUN_EXIT_FIND
+    Text: "T\u00ecm c\u1ed5ng tho\u00e1t"
+  - Name: RUN_PAUSED
+    Text: "T\u1ea0M D\u1eeaNG"
   - Name: MENU_RESUME
     Text: "TI\u1EBEP T\u1EE4C"
   - Name: MENU_SKINS
@@ -124312,29 +123937,27 @@ MonoBehaviour:
   - Name: MENU_SKIN_CLASSIC_NAME
     Text: "Tr\u1EAFng c\u1ED5 \u0111i\u1EC3n"
   - Name: MENU_SKIN_CLASSIC_DESCRIPTION
-    Text: "M\xE0u nguy\xEAn b\u1EA3n c\u1EE7a CapsuleBoy."
+    Text: "\u00c1o tr\u1eafng ng\u00e0 d\u01b0\u1edbi l\u1edbp gi\u00e1p c\u0169."
   - Name: MENU_SKIN_OBSIDIAN_NAME
     Text: "\u0110en Obsidian"
   - Name: MENU_SKIN_OBSIDIAN_DESCRIPTION
-    Text: "L\u1EDBp s\u01A1n than ch\xEC l\xEC."
+    Text: "\u00c1o \u0111en than v\u1edbi d\u00e2y \u0111eo b\u1eb1ng da s\u1eabm m\u00e0u."
   - Name: MENU_SKIN_CRIMSON_NAME
     Text: "\u0110\u1ECF th\u1EABm"
   - Name: MENU_SKIN_CRIMSON_DESCRIPTION
-    Text: "L\u1EDBp s\u01A1n \u0111\u1ECF tr\u1EA7m, l\u1EA5y c\u1EA3m h\u1EE9ng
-      t\u1EEB m\xE0u g\u1EC9 s\u1EAFt."
+    Text: "\u00c1o nhu\u1ed9m \u0111\u1ecf th\u1eabm nh\u01b0 qu\u1eb7ng s\u1eaft."
   - Name: MENU_SKIN_HAZARD_NAME
     Text: "V\xE0ng c\u1EA3nh b\xE1o"
   - Name: MENU_SKIN_HAZARD_DESCRIPTION
-    Text: "M\xE0u s\u01A1n c\u1EA3nh b\xE1o tr\xEAn thi\u1EBFt b\u1ECB m\u1ECF c\u0169."
+    Text: "\u00c1o v\u00e0ng l\u1ea5y c\u1ea3m h\u1ee9ng t\u1eeb nh\u1eefng h\u1ea7m m\u1ecf c\u0169."
   - Name: MENU_SKIN_TOXIC_NAME
     Text: "Xanh \u0111\u1ED9c"
   - Name: MENU_SKIN_TOXIC_DESCRIPTION
-    Text: "Xanh s\xE1ng l\u1EA5y c\u1EA3m h\u1EE9ng t\u1EEB hang \u0111\u1ED9ng ph\xE1t
-      quang."
+    Text: "\u00c1o xanh l\u00e1 l\u1ea5y c\u1ea3m h\u1ee9ng t\u1eeb hang \u0111\u1ed9ng ph\u00e1t s\u00e1ng."
   - Name: MENU_SKIN_ROYAL_NAME
     Text: "Xanh ho\xE0ng gia"
   - Name: MENU_SKIN_ROYAL_DESCRIPTION
-    Text: "L\u1EDBp s\u01A1n xanh cobalt \u0111\u1EADm."
+    Text: "\u00c1o xanh c\u00f4 ban v\u1edbi kh\u00f3a \u0111\u1ed3ng."
   - Name: MENU_QUEST_EMPTY
     Text: "Ch\u01B0a c\xF3 nhi\u1EC7m v\u1EE5 trong k\u1EF3 n\xE0y"
   - Name: MENU_QUEST_PROGRESS
@@ -124609,6 +124232,12 @@ MonoBehaviour:
     Text: "+{0:0.0}% XP nh\u1EADn \u0111\u01B0\u1EE3c"
   - Name: CHAOS_STAT_GOLD
     Text: "+{0:0.0}% V\xE0ng nh\u1EADn \u0111\u01B0\u1EE3c"
+  - Name: DEATH_SPIRAL_TITLE
+    Text: "B\u1EA0N \u0110\xC3 CH\u1EBET"
+  - Name: DEATH_SPIRAL_REVIVE
+    Text: "H\u1ED2I SINH"
+  - Name: DEATH_SPIRAL_MENU
+    Text: "MENU CH\xCDNH"
 --- !u!224 &913378244724962157
 RectTransform:
   m_ObjectHideFlags: 0
@@ -126058,7 +125687,6 @@ MonoBehaviour:
   editPlayerLevel: 1
   editPlayerExperience: 0
   editRequiredExperience: 100
-  debugDailyEvent: 1
 --- !u!114 &5376839694518724808
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -126270,7 +125898,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &5944756810701779201
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -127302,11 +126930,11 @@ RectTransform:
   - {fileID: 1392683270}
   m_Father: {fileID: 4462853031970875118}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 1}
-  m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 0, y: -3.2039795}
-  m_SizeDelta: {x: 111.07, y: 93.796}
-  m_Pivot: {x: 1, y: 1}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 18, y: 64}
+  m_SizeDelta: {x: 68, y: 56}
+  m_Pivot: {x: 0, y: 0}
 --- !u!114 &7364283642902135032
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -127555,7 +127183,6 @@ MonoBehaviour:
   questReward: {fileID: 1973997416}
   questClaimLabel: {fileID: 135988965}
   questNotice: {fileID: 539224782}
-  npcProgress: {fileID: 1452827074}
   questFill: {fileID: 1023368885}
   questBack: {fileID: 1502489753}
   claimQuest: {fileID: 1700108660}
@@ -128938,4 +128565,3 @@ SceneRoots:
   - {fileID: 330585546}
   - {fileID: 122368721}
   - {fileID: 1409036558}
-  - {fileID: 1854645596}

@@ -98,8 +98,8 @@ namespace MiningSimulator.Ores
             if (!vitalsVisual) vitalsVisual = vitals;
             var healthLabel = vitals.GetComponentInChildren<TMP_Text>(true);
             if (healthLabel) font = healthLabel.font;
-            coordinator = FindFirstObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
-            mainMenu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
+            coordinator = FindAnyObjectByType<UiPanelCoordinator>(FindObjectsInactive.Include);
+            mainMenu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
 
             root = MakeRect(vitals, "Support Upgrades HUD", BottomCenter, BottomCenter,
                 new Vector2(0f, -StripHeight - VitalsGap), new Vector2(vitals.rect.width, StripHeight));

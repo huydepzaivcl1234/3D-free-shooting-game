@@ -34,7 +34,7 @@ public sealed class MonsterAnimationLayerTests
             int layer = animator.GetLayerIndex("Hit Reaction");
             animator.SetLayerWeight(layer, 1f);
             animator.Play("Hit Reaction.Damage", layer, .3f); animator.Update(.1f);
-            typeof(MiningSimulator.Ores.MushroomMonster).GetMethod("BeginAttack", flags).Invoke(monster, null);
+            typeof(MiningSimulator.Ores.MushroomMonster).GetMethod("BeginAttack", flags).Invoke(monster, new object[] { false });
             animator.Update(.2f); animator.Update(.2f);
             Assert.That(animator.GetLayerWeight(layer), Is.Zero, "Old reaction pose must not override the attack");
             Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(monster.CombatData.attackState), Is.True);

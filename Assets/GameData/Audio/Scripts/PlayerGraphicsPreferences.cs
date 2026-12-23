@@ -18,6 +18,17 @@ namespace MiningSimulator.Ores
         public bool bloom = true, vignette = true, motionBlur, depthOfField, ambientOcclusion = true;
         public float bloomMultiplier = 1f, exposureOffset, gammaOffset;
 
+        // A one-shot preset. Never increase an existing budget or change the display mode.
+        public void ApplyLightweight()
+        {
+            renderScale = Mathf.Min(renderScale, .8f);
+            shadowDistance = Mathf.Min(shadowDistance, 28f);
+            cascades = 1;
+            msaa = 1;
+            aaMode = Mathf.Min(aaMode, 1);
+            ambientOcclusion = motionBlur = depthOfField = false;
+        }
+
         public void Sanitize()
         {
             aaMode = Mathf.Clamp(aaMode, 0, 2); // None, FXAA, SMAA; no unsupported TAA/MSAA combination.

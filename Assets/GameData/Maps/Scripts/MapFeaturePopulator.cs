@@ -21,6 +21,8 @@ namespace MiningSimulator.Ores
             public Vector2 scale = new(.85f, 1.15f);
             public bool solidTrunk;
             public bool staticBoulder;
+            [Tooltip("Keep long, multipart props on level ground. Respect all authored root box colliders.")]
+            public bool wideFootprint;
             [Min(1f)] public float verticalScale = 1f;
         }
 
@@ -40,6 +42,8 @@ namespace MiningSimulator.Ores
         private Transform featureRoot;
         private StagePortalVisual stagePortal;
         internal StagePortalVisual StagePortal => stagePortal;
+        private StagePortalAudio stagePortalAudio;
+        private MiningAudioManager portalAudioSettings;
 
         internal void GetChargeShrines(List<SupportUpgradePillar> results)
         {
@@ -230,6 +234,7 @@ namespace MiningSimulator.Ores
         private void PlaceStagePortal()
         {
             stagePortal = null;
+            stagePortalAudio = null;
             var grid = WorldNavigationGrid.Instance;
             if (grid) grid.SetPortalSpawnArea(null, 0f);
             foreach (var rule in featureRules)
@@ -252,6 +257,7 @@ namespace MiningSimulator.Ores
                 }
                 var instance = Instantiate(rule.prefab, spot, Quaternion.identity, featureRoot);
                 stagePortal = instance.GetComponent<StagePortalVisual>();
+                instance.TryGetComponent(out stagePortalAudio);
                 stagePortalOrigin = spot;
                 if (stage && stage.UsesStageBossShrines) instance.SetActive(false);
                 else if (grid) grid.SetPortalSpawnArea(instance.transform, radius);
@@ -284,6 +290,7 @@ namespace MiningSimulator.Ores
             if (!Application.isPlaying) UnityEditor.Undo.RegisterCreatedObjectUndo(parent.gameObject, "Generate arena foliage");
 #endif
             var random = new System.Random(terrain.Seed ^ 81319);
+            var wideRandom = new System.Random(terrain.Seed ^ 0x1A2D63);
             int lanternSlot = 140;
             forestShrines.Clear();
             forestArchPoint = null;
@@ -335,7 +342,7 @@ namespace MiningSimulator.Ores
                         var visual = Instantiate(prefab, point, Quaternion.Euler(0f,(float)random.NextDouble()*360f,0f), parent);
                         visual.name = kind + " Shrine";
                         visual.transform.localScale *= 3f;
-                        if (kind is ForestShrineKind.Charge or ForestShrineKind.Succ && visual.transform.childCount > 0)
+                        if (kind == ForestShrineKind.Charge && visual.transform.childCount > 0)
                             visual.transform.GetChild(0).localScale /= 3f;
                         AddShrineBody(visual);
                         var interaction = visual.AddComponent<SupportUpgradePillar>();
@@ -343,9 +350,7 @@ namespace MiningSimulator.Ores
                         int legacySlots = kind == ForestShrineKind.Charge ? 100 : 10;
                         int key = placed < legacySlots ? saveSlot + placed : 1000 + (int)kind * 100 + placed;
                         interaction.Initialize(terrain,key,player,stage,coordinator,menu,kind,tuning);
-                        if (kind == ForestShrineKind.Succ && visual.transform.childCount > 0)
-                            visual.transform.GetChild(0).gameObject.SetActive(false);
-                        if (kind is ForestShrineKind.Challenge or ForestShrineKind.Succ && chargeShrine.transform.childCount > 0)
+                        if (kind == ForestShrineKind.Challenge && chargeShrine && chargeShrine.transform.childCount > 0)
                             interaction.BindShockwave(chargeShrine.transform.GetChild(0).gameObject);
                         forestShrines.Add(interaction);
                         lootPositions.Add(point);
@@ -354,6 +359,10 @@ namespace MiningSimulator.Ores
                         Debug.LogWarning($"Placed {placed}/{count} {kind} shrines. Check usable terrain and Interactables spacing.", this);
                 }
             }
+            var opalTree = OpalBiomeGraphics.Tree;
+            var opalStone = OpalBiomeGraphics.Stone;
+            var opalBark = OpalBiomeGraphics.Bark;
+            var opalSlate = OpalBiomeGraphics.Slate;
             foreach (var decoration in decorations)
             {
                 if (decoration == null || !decoration.prefab) continue;
@@ -380,21 +389,39 @@ namespace MiningSimulator.Ores
                     ? Mathf.Clamp(counts?.lanterns ?? (pillarSettings ? pillarSettings.spawnCount : decoration.count),
                         0, SurvivorIslandSettings.Interactables.MaximumPerType)
                     : decoration.count;
-                bool AcceptSpot(Vector3 candidate) => !pillarPrefab ||
-                    FitsInteractablePlacement(lootPositions, candidate, spawnOrigin, spacing);
+                var placementRandom = decoration.wideFootprint ? wideRandom : random;
+                bool AcceptSpot(Vector3 candidate)
+                {
+                    if (pillarPrefab) return FitsInteractablePlacement(lootPositions, candidate, spawnOrigin, spacing);
+                    if (!decoration.wideFootprint) return true;
+                    if (!HasHorizontalClearance(candidate, spawnOrigin, clearance + 8f) ||
+                        (stagePortal && !HasHorizontalClearance(candidate, stagePortalOrigin, clearance + 10f)) ||
+                        (forestArchPoint.HasValue && !HasHorizontalClearance(candidate, forestArchPoint.Value, clearance + 6f)))
+                        return false;
+
+                    // A flat spot permits 18 cm of relief. Require an even bed under the whole fallen prop.
+                    for (int i = 0; i < 12; i++)
+                    {
+                        float angle = i * (Mathf.PI / 6f);
+                        var offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * clearance;
+                        if (!terrain.TrySample(candidate + offset, out var edge, out var normal) ||
+                            Mathf.Abs(edge.y - candidate.y) > .015f || normal.y < .999f) return false;
+                    }
+                    return true;
+                }
                 int placed = 0;
                 for (; placed < count; placed++)
                 {
                     Vector3 point;
                     bool found = pillarPrefab
                         ? terrain.TryGetFlatSpot(0, terrain.MaxTier, clearance, Mathf.Max(spacing, LootSpacing), AcceptSpot, out point, out _)
-                        : terrain.TryGetDecorationSpot(random, clearance, spacing, AcceptSpot, out point);
+                        : terrain.TryGetDecorationSpot(placementRandom, clearance, spacing, AcceptSpot, out point);
                     if (!found) break;
                     var prop = Instantiate(decoration.prefab, point,
-                        Quaternion.Euler(0, (float)random.NextDouble() * 360, 0),
+                        Quaternion.Euler(0, (float)placementRandom.NextDouble() * 360, 0),
                         decoration.staticBoulder ? boulders : parent);
                     var variation = pillarSettings ? pillarSettings.sizeVariation : decoration.scale;
-                    float scale = Mathf.Lerp(variation.x, variation.y, (float)random.NextDouble());
+                    float scale = Mathf.Lerp(variation.x, variation.y, (float)placementRandom.NextDouble());
                     if (pillarSettings)
                     {
                         float width = Mathf.Max(.1f, pillarSettings.widthMultiplier);
@@ -406,6 +433,13 @@ namespace MiningSimulator.Ores
                     if (decoration.verticalScale > 1f)
                         prop.transform.localScale = Vector3.Scale(prop.transform.localScale, new Vector3(1f, decoration.verticalScale, 1f));
                     PrepareDecoration(prop, decoration);
+                    if (!pillarPrefab && !decoration.wideFootprint)
+                    {
+                        if (decoration.solidTrunk)
+                            OpalBiomeGraphics.ReplaceVisual(prop.transform, opalTree, opalBark, terrain, tree: true);
+                        else if (decoration.staticBoulder || decoration.prefab.name == "Meadow Pebble")
+                            OpalBiomeGraphics.ReplaceVisual(prop.transform, opalStone, opalSlate, terrain, tree: false);
+                    }
                     if (pillarPrefab)
                     {
                         var interaction = prop.GetComponent<SupportUpgradePillar>();
@@ -420,7 +454,9 @@ namespace MiningSimulator.Ores
             if (player && terrain is TerrainGenerator)
             {
                 parent.gameObject.AddComponent<ForestPots>().Initialize(terrain, player, random, forestArchPoint);
-                if (forestGroundCover)
+                var cover = parent.gameObject.AddComponent<OpalBiomeGraphics>();
+                CaptureLootPositions(lootPositions);
+                if (!cover.PlaceReeds(terrain, lootPositions) && forestGroundCover)
                     parent.gameObject.AddComponent<ForestGroundCover>().Initialize(forestGroundCover, terrain, random);
             }
             if (dirtyBounds != null)
@@ -481,6 +517,12 @@ namespace MiningSimulator.Ores
             foreach (var collider in prop.GetComponentsInChildren<Collider>(true))
             {
                 if (collider == authoredBox) continue;
+                if (decoration.wideFootprint && authoredBox && collider is BoxCollider &&
+                    collider.gameObject == prop && collider.enabled && !collider.isTrigger)
+                {
+                    if (!collider.sharedMaterial) collider.sharedMaterial = obstacleMaterial;
+                    continue;
+                }
                 collider.enabled = false;
                 if (Application.isPlaying) Destroy(collider);
 #if UNITY_EDITOR
@@ -571,7 +613,7 @@ namespace MiningSimulator.Ores
             combinedMeshes.Clear();
         }
 
-        internal int CopyShrineObstacles(Vector4[] circles)
+        internal int CopyShrineObstacles(HordeObstacle[] circles)
         {
             int count = 0;
             foreach (var shrine in forestShrines)
@@ -583,13 +625,17 @@ namespace MiningSimulator.Ores
             return count;
         }
 
-        internal static Vector4 ShrineObstacle(Collider body)
+        internal static HordeObstacle ShrineObstacle(Collider body)
         {
             Bounds bounds = body.bounds;
             float radius = body is CapsuleCollider
                 ? Mathf.Max(bounds.extents.x, bounds.extents.z)
                 : new Vector2(bounds.extents.x, bounds.extents.z).magnitude;
-            return new Vector4(bounds.center.x, bounds.min.y, bounds.center.z, radius);
+            return new HordeObstacle
+            {
+                circle = new Vector4(bounds.center.x, bounds.min.y, bounds.center.z, radius),
+                top = bounds.max.y
+            };
         }
 
         private static bool HasHorizontalClearance(Vector3 a, Vector3 b, float radius)
@@ -616,33 +662,43 @@ namespace MiningSimulator.Ores
             float best = float.MaxValue;
             foreach (var shrine in forestShrines)
             {
-                if (!shrine || shrine.IsClaimed) continue;
+                if (!shrine || !shrine.isActiveAndEnabled || !shrine.NeedsActivation) continue;
                 Vector3 delta = shrine.transform.position-position;
                 float distance = delta.x*delta.x+delta.z*delta.z;
                 float radius = shrine.ChargesOnEnter ? shrine.Radius : shrine.Kind == ForestShrineKind.Succ ? 2.2f : 2.5f;
-                if (distance <= radius*radius && distance < best && Mathf.Abs(delta.y) <= 2f)
+                if (distance <= radius*radius && distance < best && Mathf.Abs(delta.y) <= 2f &&
+                    stage && stage.CanUseForestShrine(shrine.Kind))
                 {
                     best = distance;
                     NearbyForestShrine = shrine;
                 }
             }
-            bool pressed = UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true;
+            bool pressed = NearbyForestShrine && stage &&
+                UnityEngine.InputSystem.Keyboard.current?.eKey.wasPressedThisFrame == true &&
+                stage.ForestShrineHasFocus;
             foreach (var shrine in forestShrines)
                 if (shrine) shrine.TickInteraction(pressed && shrine == NearbyForestShrine);
         }
 
         private void Update()
         {
-            if (stagePortal && stage && !RunCheckpoint.IsRestoring)
+            bool restoringPortal = RunCheckpoint.IsRestoring || (stage && stage.IsRestoringWorld);
+            if (stagePortal && stage && !restoringPortal)
             {
-                if (stage.UsesStageBossShrines || stage.StageExitReady) stage.TickShrineExit(stagePortal, stagePortalOrigin);
+                if (stage.UsesStageBossShrines) stage.TickShrineExit(stagePortal, stagePortalOrigin);
                 else
                 {
-                    stagePortal.SetOpen(stage.CanActivateStagePortal);
-                    stage.TickStagePortal(stagePortal.transform.position);
+                    if (stage.StageExitReady) stage.TickShrineExit(stagePortal, stagePortalOrigin);
+                    else stage.TickStagePortal(stagePortal.transform.position);
+                    stagePortal.SetOpen(stage.StagePortalEnergyActive);
                 }
             }
             if (stage && !stage.IsOvertime) overtimeActivated = false;
+            if (stagePortalAudio && stagePortalAudio.isActiveAndEnabled)
+            {
+                if (!portalAudioSettings) portalAudioSettings = FindAnyObjectByType<MiningAudioManager>();
+                stagePortalAudio.Sample(stagePortal.IsOpeningOrOpen, restoringPortal, shrinePlayer, portalAudioSettings);
+            }
             if (!PopulationReady || overtimeActivated || !stage || !stage.IsOvertime ||
                 RunCheckpoint.IsRestoring || string.IsNullOrEmpty(overtimeFeature)) return;
             ActivateFeature(overtimeFeature);

@@ -34,12 +34,12 @@ namespace MiningSimulator.Ores.Editor
                 style.headingFont = style.bodyFont = TMP_Settings.defaultFontAsset;
                 AssetDatabase.CreateAsset(style, Root + "/Resources/Capsule Bonk UI Style.asset");
             }
-            Skin("classic", "Classic White", "The original CapsuleBoy finish.", new Color32(232, 226, 212, 255), 0, 0, 1);
-            Skin("obsidian", "Obsidian Black", "A graphite shell with a matte finish.", new Color32(96, 103, 112, 255), 125, 0, 2);
-            Skin("crimson", "Crimson Red", "A deep red coat with a hint of iron oxide.", new Color32(201, 70, 66, 255), 175, 0, 2);
-            Skin("hazard", "Hazard Yellow", "The safety paint used on the old mine equipment.", new Color32(237, 185, 56, 255), 220, 0, 3);
-            Skin("toxic", "Toxic Green", "A sharp green finish inspired by the glowing caves.", new Color32(114, 194, 89, 255), 0, 4, 4);
-            Skin("royal", "Royal Blue", "A cool cobalt shell with a deep blue finish.", new Color32(76, 131, 221, 255), 0, 6, 5);
+            Skin("classic", "Classic White", "An ivory tunic under weathered armour.", new Color32(232, 226, 212, 255), 0, 0, 1);
+            Skin("obsidian", "Obsidian Black", "A charcoal tunic with dark leather straps.", new Color32(96, 103, 112, 255), 125, 0, 2);
+            Skin("crimson", "Crimson Red", "A tunic dyed the deep red of iron ore.", new Color32(201, 70, 66, 255), 175, 0, 2);
+            Skin("hazard", "Hazard Yellow", "A golden tunic inspired by the old mines.", new Color32(237, 185, 56, 255), 220, 0, 3);
+            Skin("toxic", "Toxic Green", "A green tunic inspired by glowing caves.", new Color32(114, 194, 89, 255), 0, 4, 4);
+            Skin("royal", "Royal Blue", "A cobalt blue tunic with bronze buckles.", new Color32(76, 131, 221, 255), 0, 6, 5);
             if (!AssetDatabase.LoadAssetAtPath<CharacterSkinCatalog>(CatalogPath))
             {
                 var catalog = ScriptableObject.CreateInstance<CharacterSkinCatalog>();

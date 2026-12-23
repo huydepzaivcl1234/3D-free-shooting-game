@@ -2930,7 +2930,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -3355233401472744865, guid: 99c12788c589d7e45900f77e11da022b, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 7608a918fac2a4d46b009fa82e4f274d, type: 2}
   m_Bones:
   - {fileID: 5824673900109602502}
   - {fileID: 7072647903499879780}

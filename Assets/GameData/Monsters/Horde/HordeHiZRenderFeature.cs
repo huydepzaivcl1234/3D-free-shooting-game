@@ -13,6 +13,10 @@ namespace MiningSimulator.Ores
 
         private static Camera requestedCamera;
         private static int requestedFrame = -1;
+        private static bool skipBuild;
+        private static Vector3 requestedPosition;
+        private static Quaternion requestedRotation;
+        private static Matrix4x4 requestedProjection;
         private static HordeHiZRenderFeature current;
         private HiZPass pass;
 
@@ -28,7 +32,7 @@ namespace MiningSimulator.Ores
             if (pass == null || !pass.supported ||
                 !SystemInfo.IsFormatSupported(GraphicsFormat.R32_SFloat, GraphicsFormatUsage.LoadStore) ||
                 SystemInfo.copyTextureSupport == CopyTextureSupport.None ||
-                requestedFrame != Time.frameCount || camera != requestedCamera ||
+                requestedFrame != Time.frameCount || skipBuild || camera != requestedCamera ||
                 renderingData.cameraData.renderType != CameraRenderType.Base || camera.stereoEnabled ||
                 camera.allowDynamicResolution || camera.rect != new Rect(0, 0, 1, 1))
                 return;
@@ -38,42 +42,56 @@ namespace MiningSimulator.Ores
             current = this;
         }
 
+        private static bool Stable(Vector3 position, Quaternion rotation, Matrix4x4 projection,
+            Vector3 previousPosition, Quaternion previousRotation, Matrix4x4 previousProjection) =>
+            (position - previousPosition).sqrMagnitude <= .08f * .08f &&
+            Mathf.Abs(Quaternion.Dot(rotation, previousRotation)) > .99996f &&
+            projection == previousProjection;
+
         internal static HordeHiZRenderFeature Request(Camera camera)
         {
-            requestedCamera = camera;
-            requestedFrame = Time.frameCount;
-            if (!current || !current.isActive || current.pass == null || current.pass.camera != camera ||
-                current.pass.frame != Time.frameCount - 1 || !current.pass.pyramid.rt.IsCreated())
+            int frame = Time.frameCount;
+            camera.transform.GetPositionAndRotation(out var position, out var rotation);
+            var projection = camera.projectionMatrix;
+            if (requestedFrame != frame || requestedCamera != camera)
+            {
+                // Track requests even when there is no new depth. This lets the first
+                // stable frame rebuild immediately after a long pan or teleport.
+                skipBuild = requestedCamera == camera && requestedFrame == frame - 1 &&
+                    !Stable(position, rotation, projection, requestedPosition, requestedRotation, requestedProjection);
+                requestedCamera = camera;
+                requestedFrame = frame;
+                requestedPosition = position;
+                requestedRotation = rotation;
+                requestedProjection = projection;
+            }
+
+            if (skipBuild || !current || !current.isActive || current.pass == null || current.pass.camera != camera ||
+                current.pass.frame != frame - 1 || !current.pass.pyramid.rt.IsCreated())
                 return null;
-            return current;
+
+            // The camera can still move between the request and render. Validate
+            // the actual depth pose independently of the build prediction.
+            var history = current.pass;
+            return Stable(position, rotation, projection,
+                history.cameraPosition, history.cameraRotation, history.projection) ? current : null;
         }
 
-        internal void Cull(Camera camera, Vector4[] planes, GraphicsBuffer source, GraphicsBuffer visible,
-            int count, Vector3 center, float radius, float maxDistance)
+        internal void Cull(GraphicsBuffer source, GraphicsBuffer visible, int count, Vector3 center, float radius)
         {
-            var transform = camera.transform;
-            // A camera cut or projection change invalidates the old depth, but
-            // the GPU can still cull against the current frustum immediately.
-            bool stable = (transform.position - pass.cameraPosition).sqrMagnitude <= .08f * .08f &&
-                Quaternion.Dot(transform.rotation, pass.cameraRotation) is > .99996f or < -.99996f &&
-                camera.projectionMatrix == pass.projection;
             var texture = pass.pyramid.rt;
             int kernel = pass.cullKernel;
             hiZCompute.SetBuffer(kernel, "_AllInstances", source);
             hiZCompute.SetBuffer(kernel, "_VisibleInstances", visible);
             hiZCompute.SetTexture(kernel, "_HiZPyramid", texture);
-            hiZCompute.SetVectorArray("_FrustumPlanes", planes);
             hiZCompute.SetMatrix("_PrevViewProj", pass.viewProjection);
-            hiZCompute.SetVector("_CamPos", transform.position);
             hiZCompute.SetVector("_BoundsCenter", center);
             hiZCompute.SetFloat("_BoundsRadius", radius);
-            hiZCompute.SetFloat("_MaxRenderDistance", maxDistance);
             hiZCompute.SetFloat("_DepthBias", depthBias);
             hiZCompute.SetFloat("_UvYSign", SystemInfo.graphicsUVStartsAtTop ? -1f : 1f);
             pass.SetBaseSize(hiZCompute, texture.width, texture.height);
             hiZCompute.SetInt("_MaxMipLevel", texture.mipmapCount - 1);
             hiZCompute.SetInt("_InstanceCount", count);
-            hiZCompute.SetInt("_UseHiZ", stable ? 1 : 0);
             hiZCompute.SetInt("_ReversedZ", SystemInfo.usesReversedZBuffer ? 1 : 0);
             hiZCompute.Dispatch(kernel, (count + 63) / 64, 1, 1);
         }

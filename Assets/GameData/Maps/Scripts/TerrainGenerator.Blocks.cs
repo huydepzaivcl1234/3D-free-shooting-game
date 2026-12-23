@@ -99,7 +99,7 @@ namespace MiningSimulator.Ores
         {
             owner.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = owner.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = blockSurfaceMaterial;
+            renderer.sharedMaterial = OpalBiomeGraphics.BlockSurface ?? blockSurfaceMaterial;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             return renderer;
         }
@@ -123,9 +123,11 @@ namespace MiningSimulator.Ores
             var vertices = new List<Vector3>();
             var uvs = new List<Vector2>();
             var indices = new List<int>();
+            var opalSurface = new List<Vector3>();
             var corners = new Vector3[4];
             float tileSize = worldSize / MapSize;
             float grassDepth = tierHeight * .24f;
+            bool wallAxisX = true;
 
             if (size <= 0) size = MapSize;
             int endX = Mathf.Min(startX + size, MapSize);
@@ -182,6 +184,7 @@ namespace MiningSimulator.Ores
             if (vertices.Count > ushort.MaxValue) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(vertices);
             mesh.SetUVs(0, uvs);
+            mesh.SetUVs(1, opalSurface);
             mesh.SetTriangles(indices, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
@@ -214,6 +217,8 @@ namespace MiningSimulator.Ores
             {
                 // Each 256 px atlas quadrant has an 8 px extruded gutter for mipmaps.
                 vertices.Add(point);
+                opalSurface.Add(new Vector3(tile < 2 || wallAxisX ? point.x : point.z,
+                    tile < 2 ? point.z : point.y, tile));
                 uvs.Add(new Vector2(
                     ((tile % 2) * 256 + 8.5f + u * 239f) / 512,
                     ((1 - tile / 2) * 256 + 8.5f + v * 239f) / 512));
@@ -221,6 +226,7 @@ namespace MiningSimulator.Ores
 
             void Strip(Vector3 a, Vector3 b, float depthA, float depthB, float start, float end, int tile)
             {
+                wallAxisX = Mathf.Abs(a.x - b.x) > Mathf.Abs(a.z - b.z);
                 if (Mathf.Max(depthA, depthB) <= start) return;
                 float change = depthB - depthA;
                 float from = 0f, to = 1f;
@@ -310,12 +316,20 @@ namespace MiningSimulator.Ores
                 upper.y - lower.y >= .65f;
         }
 
-        private bool SampleBlock(Vector3 point, out Vector3 surface, out Vector3 normal)
+        // Pickup drops need exactly the same height as TrySample, but never use the surface normal.
+        internal bool TrySamplePickupFloor(Vector3 point, out Vector3 surface)
+        {
+            if (UsesBlocks && blockTiers != null) return SampleBlock(point, out surface, out _, false);
+            return TrySample(point, out surface, out _);
+        }
+
+        private bool SampleBlock(Vector3 point, out Vector3 surface, out Vector3 normal, bool needNormal = true)
         {
             surface = point;
             normal = Vector3.up;
             float size = worldSize / MapSize;
-            Vector3 local = point - transform.position;
+            Vector3 origin = transform.position;
+            Vector3 local = point - origin;
             int x = Mathf.FloorToInt(local.x / size), z = Mathf.FloorToInt(local.z / size);
             if ((uint)x >= MapSize || (uint)z >= MapSize) return false;
             float level = blockTiers[z, x];
@@ -325,12 +339,12 @@ namespace MiningSimulator.Ores
                 var dir = Directions[slope];
                 float offset = (local.x / size - x - .5f) * dir.x + (local.z / size - z - .5f) * dir.y;
                 level += offset - .5f;
-                normal = new Vector3(-dir.x * tierHeight / size, 1f, -dir.y * tierHeight / size).normalized;
+                if (needNormal) normal = new Vector3(-dir.x * tierHeight / size, 1f, -dir.y * tierHeight / size).normalized;
             }
             float variation = slope < 0
-                ? SurfaceOffset(blockRelief, x, z, local.x / size - x, local.z / size - z, out normal)
+                ? SurfaceOffset(blockRelief, x, z, local.x / size - x, local.z / size - z, out normal, needNormal)
                 : 0f;
-            surface.y = transform.position.y + tierHeight * level + variation;
+            surface.y = origin.y + tierHeight * level + variation;
             return true;
         }
 
@@ -360,7 +374,7 @@ namespace MiningSimulator.Ores
             return relief;
         }
 
-        private float SurfaceOffset(float[,] relief, int x, int z, float u, float v, out Vector3 normal)
+        private float SurfaceOffset(float[,] relief, int x, int z, float u, float v, out Vector3 normal, bool needNormal = true)
         {
             normal = Vector3.up;
             if (relief == null) return 0f;
@@ -375,8 +389,11 @@ namespace MiningSimulator.Ores
             float b = fx <= fz ? relief[z + 1, x] : relief[z, x + 1];
             float dx = fx <= fz ? d - b : b - a;
             float dz = fx <= fz ? b - a : d - b;
-            float inverseStep = MapSize * ReliefSubdivisions / worldSize;
-            normal = new Vector3(-dx * inverseStep, 1f, -dz * inverseStep).normalized;
+            if (needNormal)
+            {
+                float inverseStep = MapSize * ReliefSubdivisions / worldSize;
+                normal = new Vector3(-dx * inverseStep, 1f, -dz * inverseStep).normalized;
+            }
             return a + fx * dx + fz * dz;
         }
     }

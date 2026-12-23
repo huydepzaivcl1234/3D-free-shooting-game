@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
-    /// <summary>Owns one rune session; restores time, animation, cursor and ambience on every exit path.</summary>
+    /// <summary>Owns one rune session; restores time, animation, and cursor on every exit path.</summary>
     [DisallowMultipleComponent]
     public sealed class RuneStation : MonoBehaviour
     {
@@ -24,22 +24,22 @@ namespace MiningSimulator.Ores
         private float previousTimeScale;
         private bool inside;
         private static RuneStation active;
-        public static bool PlayerUsesRuneTime => active != null && active.inside;
+        public static bool PlayerUsesRuneTime => !CoopRoom.Playing && active != null && active.inside;
         public static float PlayerDeltaTime => PlayerUsesRuneTime ? Time.unscaledDeltaTime : Time.deltaTime;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => active = null;
         private void Start()
         {
-            player = FindFirstObjectByType<PlayerStats>();
+            player = FindAnyObjectByType<PlayerStats>();
             if (player != null) player.RuneUpgrades.Configure(data);
             health = player != null ? player.GetComponent<CharacterHealth>() : null;
             // Convex hulls fill the stairs/platform recesses and create a sloping invisible wall.
             // This shrine is static; keep its actual triangles and retain all authored colliders.
             foreach (var collider in GetComponentsInChildren<MeshCollider>(true))
                 if (collider.attachedRigidbody == null) collider.convex = false;
-            wallet = FindFirstObjectByType<PlayerWallet>();
-            audioManager = FindFirstObjectByType<MiningAudioManager>();
-            menu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
+            wallet = FindAnyObjectByType<PlayerWallet>();
+            audioManager = FindAnyObjectByType<MiningAudioManager>();
+            menu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
             panelCoordinator = FindAnyObjectByType<UiPanelCoordinator>();
             viewCamera = Camera.main;
             ConfigurePanel();
@@ -104,8 +104,7 @@ namespace MiningSimulator.Ores
             previousCursorLock = Cursor.lockState; previousCursorVisible = Cursor.visible;
             usesSharedClock = panelCoordinator && panelCoordinator.isActiveAndEnabled;
             if (usesSharedClock) panelCoordinator.SetRuneSessionPause(true);
-            else Time.timeScale = 0f;
-            if (audioManager != null) audioManager.BeginRuneAmbience(data.ambience);
+            else if (!CoopRoom.Playing) Time.timeScale = 0f;
             Refresh();
         }
         private void Exit()
@@ -124,7 +123,6 @@ namespace MiningSimulator.Ores
                 Cursor.lockState = previousCursorLock;
                 Cursor.visible = previousCursorVisible;
             }
-            if (audioManager != null) audioManager.EndRuneAmbience();
             if (panelGroup != null) panelGroup.interactable = panelGroup.blocksRaycasts = false;
         }
         public void Buy(int index)

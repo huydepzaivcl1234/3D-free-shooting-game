@@ -36,6 +36,7 @@ namespace MiningSimulator.Ores
         [SerializeField] private Button englishButton;
         [SerializeField] private Button vietnameseButton;
         [SerializeField] private bool flatDesign;
+        [SerializeField] private bool standalone;
 
         private Coroutine resetStateCoroutine;
         private bool resetConfirmationArmed;
@@ -48,27 +49,9 @@ namespace MiningSimulator.Ores
         internal void ApplySurvivorTheme(UIStyle theme, Sprite bevel)
         {
             if (!settingsPanel || !theme || !bevel) return;
-            if (survivorTheme == theme)
-            {
-                graphicsPanel?.ApplySurvivorTheme(theme, bevel);
-                return;
-            }
+            if (survivorTheme == theme) return;
             survivorTheme = theme;
             var root = settingsPanel.transform;
-            SetSurface(settingsPanel.GetComponent<Image>(), theme.panel);
-            foreach (Transform child in root)
-            {
-                if (child.name.StartsWith("Rivet_", StringComparison.Ordinal) || child.name == "Stitched_Seam")
-                    child.gameObject.SetActive(false);
-                else if (child.name.StartsWith("Value Badge", StringComparison.Ordinal))
-                    SetSurface(child.GetComponent<Image>(), theme.slot);
-                else if (child.name == "Design Gear" && child.TryGetComponent<Image>(out var gear))
-                    gear.color = theme.accent;
-            }
-
-            if (root.Find("Controls Panel") is { } controls)
-                SetSurface(controls.GetComponent<Image>(), theme.panel);
-
             foreach (var label in settingsPanel.GetComponentsInChildren<TextMeshProUGUI>(true))
             {
                 label.font = theme.Pixel;
@@ -82,37 +65,9 @@ namespace MiningSimulator.Ores
                     label.fontSizeMax = title ? 36f : 21f;
                 }
             }
-            foreach (var button in settingsPanel.GetComponentsInChildren<Button>(true))
-            {
-                if (button.targetGraphic is Image face)
-                    SetSurface(face, button == resetDataButton ? new Color32(133, 52, 62, 255) : theme.card);
-                foreach (var image in button.GetComponentsInChildren<Image>(true))
-                    if (image != button.targetGraphic && image.gameObject.name.Contains("pressed", StringComparison.OrdinalIgnoreCase))
-                    {
-                        image.sprite = bevel;
-                        image.type = Image.Type.Sliced;
-                        image.color = theme.tray;
-                    }
-            }
-
-            foreach (var slider in new[] { masterSlider, musicSlider, sfxSlider, sensitivitySlider })
-            {
-                if (!slider) continue;
-                SetSurface(slider.transform.Find("Background")?.GetComponent<Image>(), theme.slot);
-                if (slider.fillRect) SetSurface(slider.fillRect.GetComponent<Image>(), theme.edge);
-                if (slider.handleRect) SetSurface(slider.handleRect.GetComponent<Image>(), theme.accent);
-            }
-
-            graphicsPanel?.ApplySurvivorTheme(theme, bevel);
+            graphicsPanel?.ApplySurvivorTheme(theme);
+            if (Application.isPlaying) StoneSettings.Apply(settingsPanel);
             ApplyLanguage();
-
-            void SetSurface(Image image, Color color)
-            {
-                if (!image) return;
-                image.sprite = bevel;
-                image.type = Image.Type.Sliced;
-                image.color = color;
-            }
         }
 
 #if UNITY_EDITOR
@@ -161,8 +116,8 @@ namespace MiningSimulator.Ores
                 graphicsOptions.Initialize();
                 graphicsPanel = GetComponent<PlayerGraphicsPanel>() ?? gameObject.AddComponent<PlayerGraphicsPanel>();
                 graphicsPanel.Build(settingsPanel, graphicsOptions);
-                if (survivorTheme && settingsPanel.TryGetComponent<Image>(out var surface) && surface.sprite)
-                    graphicsPanel.ApplySurvivorTheme(survivorTheme, surface.sprite);
+                if (survivorTheme) graphicsPanel.ApplySurvivorTheme(survivorTheme);
+                StoneSettings.Apply(settingsPanel);
                 var forwardedClose = settingsPanel.GetComponent<JuicySettingsPanel>()?.ForwardedCloseButton;
                 foreach (var button in settingsPanel.GetComponentsInChildren<Button>(true))
                     ApplyButtonSounds(button, button == forwardedClose);
@@ -322,7 +277,17 @@ namespace MiningSimulator.Ores
         private void SetMouseSensitivity(float value)
         {
             if(!playerController)playerController=FindAnyObjectByType<GameData.Player.Script.PlayerController1>();
-            if(!playerController)return;
+            if(!playerController)
+            {
+                if (standalone && float.IsFinite(value))
+                {
+                    float clamped = Mathf.Clamp(value, .1f, 4f);
+                    PlayerPrefs.SetFloat(GameData.Player.Script.PlayerController1.SensitivityPreferenceKey, clamped);
+                    PlayerPrefs.Save();
+                    RefreshSensitivityLabel(clamped);
+                }
+                return;
+            }
             playerController.SetMouseSensitivityMultiplier(value);
             RefreshSensitivityLabel(playerController.MouseSensitivityMultiplier);
         }
@@ -330,9 +295,11 @@ namespace MiningSimulator.Ores
         private void RefreshSensitivityBinding()
         {
             if(!playerController)playerController=FindAnyObjectByType<GameData.Player.Script.PlayerController1>();
-            if(sensitivitySlider){sensitivitySlider.minValue=.1f;sensitivitySlider.maxValue=4f;sensitivitySlider.interactable=playerController!=null;
-                if(playerController)sensitivitySlider.SetValueWithoutNotify(playerController.MouseSensitivityMultiplier);}
+            if(sensitivitySlider){sensitivitySlider.minValue=.1f;sensitivitySlider.maxValue=4f;sensitivitySlider.interactable=playerController!=null || standalone;
+                if(playerController)sensitivitySlider.SetValueWithoutNotify(playerController.MouseSensitivityMultiplier);
+                else if (standalone) sensitivitySlider.SetValueWithoutNotify(PlayerPrefs.GetFloat(GameData.Player.Script.PlayerController1.SensitivityPreferenceKey, .5f));}
             if(playerController)RefreshSensitivityLabel(playerController.MouseSensitivityMultiplier);
+            else if (standalone) RefreshSensitivityLabel(PlayerPrefs.GetFloat(GameData.Player.Script.PlayerController1.SensitivityPreferenceKey, .5f));
         }
 
         private void RefreshSensitivityLabel(float value)
@@ -409,8 +376,7 @@ namespace MiningSimulator.Ores
             }
             if (resetDataButton != null && resetDataButton.targetGraphic is Image image)
             {
-                image.color = survivorTheme ? (resetConfirmationArmed
-                    ? new Color32(156, 89, 45, 255) : new Color32(133, 52, 62, 255)) : color;
+                image.color = resetConfirmationArmed ? new Color32(255, 186, 89, 255) : new Color32(255, 122, 114, 255);
             }
         }
 
@@ -418,7 +384,7 @@ namespace MiningSimulator.Ores
         {
             if (rebirthSystem == null)
             {
-                rebirthSystem = FindFirstObjectByType<MiningRebirthSystem>(
+                rebirthSystem = FindAnyObjectByType<MiningRebirthSystem>(
                     FindObjectsInactive.Include);
             }
         }
@@ -575,8 +541,17 @@ namespace MiningSimulator.Ores
             MiningLocalization.ToggleLanguage();
         }
 
+        private bool IsGameplaySettings => !standalone && mainMenu && !mainMenu.IsOpen &&
+            gameObject.scene.path == MenuSceneHandoff.GameplayScenePath;
+
         private void HandleReturnToMenuClicked()
         {
+            if (IsGameplaySettings)
+            {
+                audioManager?.SaveVolumeSettings();
+                mainMenu.OpenFromGameplay();
+                return;
+            }
             ClosePanel();
             mainMenu?.OpenFromGameplay();
         }
@@ -590,6 +565,9 @@ namespace MiningSimulator.Ores
         private void ApplyLanguage()
         {
             MiningLocalization.ApplyToHierarchy(transform.root);
+            bool paused = IsGameplaySettings;
+            if (settingsPanel && settingsPanel.TryGetComponent(out JuicySettingsPanel presentation))
+                presentation.SetGameplayPause(paused);
             SetLocalizedChildText(openButton != null ? openButton.transform : null, "Label",
                 "SETTINGS", "CÀI ĐẶT");
             SetLocalizedChildText(settingsPanel != null ? settingsPanel.transform : null,
@@ -605,7 +583,7 @@ namespace MiningSimulator.Ores
                 : null;
             if (title != null)
             {
-                title.text = MiningLocalization.Text("SETTINGS");
+                title.text = paused ? MiningLocalization.Text("PAUSED", "TAM DUNG") : MiningLocalization.Text("SETTINGS");
             }
             if (languageLabel != null)
             {
@@ -618,19 +596,23 @@ namespace MiningSimulator.Ores
             }
             if (returnToMenuLabel != null)
             {
-                returnToMenuLabel.text = MiningLocalization.Text("MAIN MENU");
+                returnToMenuLabel.text = paused
+                    ? MiningLocalization.TextKey("MENU_RETURN_TO_TITLE", "BACK TO MAIN MENU")
+                    : MiningLocalization.Text("MAIN MENU");
             }
             if (flatDesign && settingsPanel != null)
             {
                 var root = settingsPanel.transform;
-                SetLocalizedChildText(root, "Design Settings Title", "SETTINGS", "CÀI ĐẶT");
+                if (paused && root.Find("Design Settings Title") is Transform heading && heading.TryGetComponent<TextMeshProUGUI>(out var caption))
+                    caption.text = MiningLocalization.TextKey("RUN_PAUSED", "PAUSED");
+                else SetLocalizedChildText(root, "Design Settings Title", "SETTINGS", "CÀI ĐẶT");
                 SetLocalizedChildText(root, "Language Caption", "LANGUAGE", "NGÔN NGỮ");
                 SetLocalizedChildText(root, "Language Hint", "Change interface language", "Đổi ngôn ngữ giao diện");
                 SetLocalizedChildText(root, "Reset Caption", "ERASE SAVED PROGRESS", "XÓA TIẾN TRÌNH");
                 SetLocalizedChildText(root, "Reset Hint", "Erase saved progress", "Xóa tiến trình đã lưu");
                 SetLocalizedChildText(root, "Design Controls", "CONTROLS", "ĐIỀU KHIỂN");
-                Color on = survivorTheme ? survivorTheme.edge : new Color32(255, 210, 83, 255);
-                Color off = survivorTheme ? survivorTheme.card : Color.white;
+                Color on = StoneSettings.Selected;
+                Color off = Color.white;
                 if (englishButton != null) englishButton.targetGraphic.color = MiningLocalization.IsEnglish ? on : off;
                 if (vietnameseButton != null) vietnameseButton.targetGraphic.color = !MiningLocalization.IsEnglish ? on : off;
             }

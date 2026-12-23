@@ -1,11 +1,9 @@
-using System.Collections;
 using System.Collections.Generic;
-using PrimeTween;
 using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
-    /// <summary>Manages music, ambience and sound effects for the scene.</summary>
+    /// <summary>Manages music and sound effects for the scene.</summary>
     [DisallowMultipleComponent]
     public sealed partial class MiningAudioManager : MonoBehaviour
     {
@@ -26,24 +24,12 @@ namespace MiningSimulator.Ores
         private DayNightSystem dayNightSystem;
         [SerializeField] private AudioSource musicSource;
         [SerializeField] private AudioSource sfxSource;
-        [SerializeField] private AudioSource ambienceSource;
-        [SerializeField] private AudioSource ambienceCueSource;
 
         private bool musicMuted;
         private bool sfxMuted;
         private float masterVolume = 1f;
         private float musicVolume = 1f;
         private float sfxVolume = 1f;
-        private AudioClip requestedMusic;
-        private bool shopThemeActive;
-        private bool mainMenuMusicActive;
-        private bool ambienceFadedForPeriodChange;
-        private GameMainMenu mainMenu;
-        private Tween ambienceFade;
-        private Tween musicFade;
-        private Coroutine ambiencePlaylist;
-        private Coroutine worldAmbienceTransition;
-        private AudioClip currentPlaylistAmbience;
         // Local/spatial channels retain their authored level; settings apply once.
         private readonly Dictionary<AudioSource, float> externalSfxSources = new();
         private readonly List<AudioSource> deadSfxSources = new();
@@ -51,8 +37,7 @@ namespace MiningSimulator.Ores
 
         public void RegisterSfxSource(AudioSource source, float baseVolume = -1f)
         {
-            if (source == null || source == sfxSource || source == musicSource ||
-                source == ambienceSource || source == ambienceCueSource) return;
+            if (!source || source == sfxSource || source == musicSource) return;
             if (audioData != null && audioData.MusicMixerGroup != null &&
                 audioData.MusicMixerGroup != audioData.SfxMixerGroup &&
                 source.outputAudioMixerGroup == audioData.MusicMixerGroup) return;
@@ -98,32 +83,28 @@ namespace MiningSimulator.Ores
 
             if (upgradeSystem == null)
             {
-                upgradeSystem = FindFirstObjectByType<EconomyUpgradeSystem>(FindObjectsInactive.Include);
+                upgradeSystem = FindAnyObjectByType<EconomyUpgradeSystem>(FindObjectsInactive.Include);
             }
 
             if (rebirthSystem == null)
             {
-                rebirthSystem = FindFirstObjectByType<MiningRebirthSystem>(FindObjectsInactive.Include);
+                rebirthSystem = FindAnyObjectByType<MiningRebirthSystem>(FindObjectsInactive.Include);
             }
             if (rebirthPanel == null)
             {
-                rebirthPanel = FindFirstObjectByType<MiningRebirthPanel>(FindObjectsInactive.Include);
+                rebirthPanel = FindAnyObjectByType<MiningRebirthPanel>(FindObjectsInactive.Include);
             }
             if (audioSettingsPanel == null)
             {
-                audioSettingsPanel = FindFirstObjectByType<MiningAudioSettingsPanel>(FindObjectsInactive.Include);
+                audioSettingsPanel = FindAnyObjectByType<MiningAudioSettingsPanel>(FindObjectsInactive.Include);
             }
             if (giftBoxWheelPanel == null)
             {
-                giftBoxWheelPanel = FindFirstObjectByType<MiningGiftBoxWheelPanel>(FindObjectsInactive.Include);
+                giftBoxWheelPanel = FindAnyObjectByType<MiningGiftBoxWheelPanel>(FindObjectsInactive.Include);
             }
             if (dayNightSystem == null)
             {
-                dayNightSystem = FindFirstObjectByType<DayNightSystem>(FindObjectsInactive.Include);
-            }
-            if (mainMenu == null)
-            {
-                mainMenu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
+                dayNightSystem = FindAnyObjectByType<DayNightSystem>(FindObjectsInactive.Include);
             }
         }
 
@@ -165,51 +146,24 @@ namespace MiningSimulator.Ores
             }
 
             ConfigureSources();
+            musicDirector = gameObject.scene.path == MenuDiorama.ScenePath ? null :
+                FindAnyObjectByType<MonsterSpawnZone>(FindObjectsInactive.Include);
+            if (MenuSceneHandoff.MusicGain > 0f) PlayBackgroundMusic();
             // One enable-time scan covers authored UI/player/monster channels. Runtime
             // channels register when created; never scan the scene each frame.
-            foreach (var source in FindObjectsByType<AudioSource>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var source in FindObjectsByType<AudioSource>(FindObjectsInactive.Include))
                 RegisterSfxSource(source);
         }
 
         private void Start()
         {
             PrewarmWorldSfx();
-            if (audioData != null && audioData.PlayMusicOnStart)
-            {
-                if (IsMainMenuVisible())
-                {
-                    PlayMainMenuMusic();
-                }
-                else
-                {
-                    PlayWorldAmbience(false);
-                }
-            }
-        }
-
-        private void Update()
-        {
-            SynchronizeMainMenuMusic();
-            TickOvertimeIntro();
-
-            if (OvertimeIntroActive || audioData == null || dayNightSystem == null || ambienceSource == null ||
-                mainMenuMusicActive || shopThemeActive || runeAmbienceActive ||
-                worldAmbienceTransition != null ||
-                ambienceFadedForPeriodChange ||
-                !ambienceSource.isPlaying || audioData.AmbienceFadeDuration <= 0f)
-            {
-                return;
-            }
-
-            if (dayNightSystem.CurrentPeriodRemainingSeconds <= audioData.AmbienceFadeDuration)
-            {
-                ambienceFadedForPeriodChange = true;
-                FadeAmbienceTo(0f, true);
-            }
         }
 
         private void OnDisable()
         {
+            EndUpgradePanelAudio();
+            if (musicSource) musicSource.Stop();
             CharacterHealth.AnyDamaged -= HandlePlayerDamaged;
             if (worldSfxVoices != null)
                 foreach (var voice in worldSfxVoices)
@@ -217,9 +171,6 @@ namespace MiningSimulator.Ores
             foreach (var pair in externalSfxSources)
                 if (pair.Key != null) pair.Key.volume = pair.Value;
             externalSfxSources.Clear();
-            StopWorldAmbienceSwitch();
-            StopAmbiencePlaylist();
-            StopOvertimeIntro();
 
             if (upgradeSystem != null)
             {
@@ -258,36 +209,7 @@ namespace MiningSimulator.Ores
         public void SetMusicMuted(bool muted)
         {
             musicMuted = muted;
-            if (muted) StopWorldAmbienceSwitch();
-            if (musicSource != null)
-            {
-                musicSource.mute = muted;
-            }
-            if (ambienceSource != null)
-            {
-                ambienceSource.mute = muted;
-            }
-            if (ambienceCueSource != null)
-            {
-                ambienceCueSource.mute = muted;
-            }
-            if (overtimeSource) overtimeSource.mute = muted;
-
-            if (!muted)
-            {
-                if (shopThemeActive)
-                {
-                    PlayMusic(requestedMusic != null ? requestedMusic : audioData?.ShopMusic, false);
-                }
-                else if (mainMenuMusicActive || IsMainMenuVisible())
-                {
-                    PlayMainMenuMusic();
-                }
-                else
-                {
-                    PlayWorldAmbience();
-                }
-            }
+            if (musicSource) musicSource.mute = muted;
         }
 
         public void SetSfxMuted(bool muted)
@@ -359,125 +281,6 @@ namespace MiningSimulator.Ores
             {
                 PlaySfx(audioData.WheelRewardSfx);
             }
-        }
-
-        private void StopWorldAmbienceSwitch()
-        {
-            if (worldAmbienceTransition == null) return;
-            StopCoroutine(worldAmbienceTransition);
-            worldAmbienceTransition = null;
-        }
-
-        private void SynchronizeMainMenuMusic()
-        {
-            bool menuVisible = IsMainMenuVisible();
-            if (menuVisible && !mainMenuMusicActive && !shopThemeActive)
-            {
-                PlayMainMenuMusic();
-            }
-            else if (!menuVisible && mainMenuMusicActive && !shopThemeActive)
-            {
-                PlayWorldAmbience();
-            }
-        }
-
-        private bool IsMainMenuVisible()
-        {
-            mainMenu ??= FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
-            return mainMenu != null && mainMenu.IsOpen;
-        }
-
-        private void FadeAmbienceTo(float targetVolume, bool stopWhenSilent)
-        {
-            if (ambienceSource == null)
-            {
-                return;
-            }
-
-            StopAmbienceFade();
-            float duration = audioData != null ? audioData.AmbienceFadeDuration : 0f;
-            if (duration <= 0f)
-            {
-                ambienceSource.volume = targetVolume;
-                if (stopWhenSilent && targetVolume <= 0f) ambienceSource.Stop();
-                return;
-            }
-
-            ambienceFade = Tween.Custom(this, ambienceSource.volume, targetVolume, duration,
-                static (manager, volume) => manager.ambienceSource.volume = volume, Ease.InOutSine,
-                useUnscaledTime: true)
-                .OnComplete(this, manager =>
-                {
-                    if (stopWhenSilent && targetVolume <= 0f)
-                    {
-                        manager.ambienceSource.Stop();
-                    }
-                });
-        }
-
-        private void FadeMusicTo(float targetVolume, bool stopWhenSilent)
-        {
-            if (musicSource == null)
-            {
-                return;
-            }
-
-            StopMusicFade();
-            float duration = audioData != null ? audioData.AmbienceFadeDuration : 0f;
-            if (duration <= 0f)
-            {
-                musicSource.volume = targetVolume;
-                if (stopWhenSilent && targetVolume <= 0f) musicSource.Stop();
-                return;
-            }
-
-            musicFade = Tween.Custom(this, musicSource.volume, targetVolume, duration,
-                static (manager, volume) => manager.musicSource.volume = volume, Ease.InOutSine,
-                useUnscaledTime: true)
-                .OnComplete(this, manager =>
-                {
-                    if (stopWhenSilent && targetVolume <= 0f)
-                    {
-                        manager.musicSource.Stop();
-                    }
-                });
-        }
-
-        private float GetMusicVolume() => audioData.MusicVolume * masterVolume * musicVolume;
-
-        private float GetAmbienceVolume() => audioData.AmbienceVolume * masterVolume * musicVolume;
-
-        private void StopAudioFades()
-        {
-            StopAmbienceFade();
-            StopMusicFade();
-        }
-
-        private void StopAmbienceFade()
-        {
-            if (ambienceFade.isAlive)
-            {
-                ambienceFade.Stop();
-            }
-        }
-
-        private void StopMusicFade()
-        {
-            if (musicFade.isAlive)
-            {
-                musicFade.Stop();
-            }
-        }
-
-        private void PlaySunriseRooster()
-        {
-            AudioClip rooster = audioData != null ? audioData.SunriseRoosterSfx : null;
-            if (ambienceCueSource == null || musicMuted || !EnsureClipLoaded(rooster))
-            {
-                return;
-            }
-
-            ambienceCueSource.PlayOneShot(rooster);
         }
     }
 }

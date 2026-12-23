@@ -22,6 +22,7 @@ namespace MiningSimulator.Ores
         public Surface[] surfaces=Array.Empty<Surface>();
         [Tooltip("Used on unknown layers or when that surface has no assigned steps.")]
         public AudioClip[] fallbackSteps=Array.Empty<AudioClip>();
+        public AudioClip fallbackLanding;
         public Surface ForLayer(int layer){foreach(var s in surfaces)if(s!=null&&(s.layers.value&(1<<layer))!=0)return s;return null;}
     }
 }

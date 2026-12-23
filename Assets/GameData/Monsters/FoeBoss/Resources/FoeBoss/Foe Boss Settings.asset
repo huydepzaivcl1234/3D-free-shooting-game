@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f60d00c98af4f0845ad4eb93a66693ec, type: 3}
+  m_Name: Foe Boss Settings
+  m_EditorClassIdentifier: Assembly-CSharp::MiningSimulator.Ores.FoeBossData
+  prefab: {fileID: 8015233886743836465, guid: 6b6a6296d16791649b23fd4546e6d055, type: 3}
+  toxicOrb: {fileID: 3679687135798598375, guid: 44f8c4d242edd5045a70a2fe99b47e68, type: 3}
+  rewards: {fileID: 11400000, guid: b6e86d824c04f9f459af0b9f05fdc6f7, type: 2}
+  startingHealth: 1000
+  healthPerMinute: 200
+  moveSpeed: 2
+  rightDamage: 10
+  rightDamagePerMinute: 1
+  leftMaxHealthFraction: 0.05
+  meleeRange: 2.64
+  meleeTargetElevation: 1.1
+  comboAttackSpeed: 1.5
+  rightHitSeconds: 0.93333334
+  leftHitSeconds: 1.6833333
+  comboSeconds: 2.5666668
+  comboRecovery: 0.4
+  deathSeconds: 1.5000001
+  raisedAtSeconds: 0.76666665
+  summonDelayAfterRaise: 0.5
+  castSeconds: 2.2
+  summonCooldown: 12
+  eliteHealthThreshold: 0.5
+  elitePerCastChance: 0.25
+  maxLivingFoeSummons: 12
+  poisonMaxHealthFraction: 0.0025
+  poisonTickSeconds: 0.5
+  poisonTicks: 3
+  poisonCooldown: 7
+  poisonRange: 11
+  poisonMinimumRange: 2.75
+  poisonSpeed: 9
+  poisonRadius: 0.38

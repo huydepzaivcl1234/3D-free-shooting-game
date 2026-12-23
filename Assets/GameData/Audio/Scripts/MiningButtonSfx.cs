@@ -16,6 +16,18 @@ namespace MiningSimulator.Ores
         internal bool MainMenuOnly { get; set; }
         internal bool HoverOnly { get; set; }
 
+        internal MenuCue ClickCue { get; set; }
+
+        internal static void BindMenu(Button target, MenuCue cue, bool hoverOnly = false)
+        {
+            if (!target) return;
+            if (!target.TryGetComponent(out MiningButtonSfx sound))
+                sound = target.gameObject.AddComponent<MiningButtonSfx>();
+            sound.UseMainMenuSounds = true;
+            sound.ClickCue = cue;
+            sound.HoverOnly = hoverOnly;
+        }
+
         private void Awake()
         {
             button = GetComponent<Button>();
@@ -48,18 +60,14 @@ namespace MiningSimulator.Ores
 
         internal void PlayHover()
         {
-            var clip = UseMainMenuSounds && audioManager && audioManager.AudioData
-                ? audioManager.AudioData.MainMenuHoverSfx : null;
-            if (clip) audioManager.PlaySfx(clip, .62f);
+            if (UseMainMenuSounds) audioManager?.PlayMenuCue(MenuCue.Hover0);
             else audioManager?.PlayCardHoverSfx();
         }
 
         private void Play()
         {
             if (HoverOnly) return;
-            var clip = UseMainMenuSounds && audioManager && audioManager.AudioData
-                ? audioManager.AudioData.MainMenuClickSfx : null;
-            if (clip) audioManager.PlaySfx(clip, .4f);
+            if (UseMainMenuSounds) audioManager?.PlayMenuCue(ClickCue);
             else if (!MainMenuOnly) audioManager?.PlayButtonSfx();
         }
 
@@ -72,7 +80,7 @@ namespace MiningSimulator.Ores
 
         private void ResolveAudioManager()
         {
-            audioManager ??= FindFirstObjectByType<MiningAudioManager>(FindObjectsInactive.Include);
+            audioManager ??= FindAnyObjectByType<MiningAudioManager>(FindObjectsInactive.Include);
         }
     }
 }

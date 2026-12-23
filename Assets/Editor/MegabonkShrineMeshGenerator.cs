@@ -3,7 +3,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-public static class MegabonkShrineMeshGenerator
+public static partial class MegabonkShrineMeshGenerator
 {
     private const string Output = "Assets/GameData/Survivor/Shrines";
     private const int AtlasSize = 128;
@@ -48,11 +48,14 @@ public static class MegabonkShrineMeshGenerator
         {
             string name = ShrineNames[i];
             var source = filters[i];
+            var details = ReadForma(name.Replace("Shrine", ""));
             var mesh = new Mesh();
             mesh.CombineMeshes(new[]
             {
-                new CombineInstance { mesh = source.sharedMesh, transform = source.transform.localToWorldMatrix }
+                new CombineInstance { mesh = source.sharedMesh, transform = source.transform.localToWorldMatrix },
+                new CombineInstance { mesh = details, transform = Matrix4x4.identity }
             });
+            UnityEngine.Object.DestroyImmediate(details);
             var storedMesh = SaveAsset(mesh, name + "_Mesh");
             var color = SaveAsset(BuildAtlas(i, false), name + "_Albedo");
             var glow = SaveAsset(BuildAtlas(i, true), name + "_Emission");
@@ -86,80 +89,10 @@ public static class MegabonkShrineMeshGenerator
             }
         }
 
+        BakeFinishes();
         BuildSuccShrine();
         AssetDatabase.SaveAssets();
         Debug.Log($"Saved shrine prefabs in {Output}.");
-    }
-
-    private static void BuildSuccShrine()
-    {
-        var positions = new System.Collections.Generic.List<Vector3>(420);
-        var indices = new System.Collections.Generic.List<int>(480);
-        var uv = new System.Collections.Generic.List<Vector2>(420);
-        Stone(0,.20f,.50f,.41f,13);
-        Stone(.16f,.53f,.41f,.32f,1);
-        Stone(.48f,1.0f,.34f,.30f,0);
-        Stone(.94f,1.51f,.34f,.29f,0);
-
-        Vector3 previous = RunePoint(0);
-        for (int i=1; i<=30; i++)
-        {
-            Vector3 next = RunePoint(i);
-            Vector3 sideways = Vector3.Cross(Vector3.forward,next-previous).normalized*.016f;
-            Face(previous+sideways, next+sideways, next-sideways, previous-sideways, 6);
-            previous = next;
-        }
-        var mesh = new Mesh();
-        mesh.SetVertices(positions);
-        mesh.SetUVs(0,uv);
-        mesh.SetTriangles(indices,0);
-        mesh.RecalculateNormals();
-        var root = new GameObject("SuccShrine");
-        try
-        {
-            var mat = AssetDatabase.LoadAssetAtPath<Material>($"{Output}/ChargeShrine.mat");
-            AddRenderer(root,SaveAsset(mesh,"SuccShrine_Mesh"),mat);
-            if (!PrefabUtility.SaveAsPrefabAsset(root,$"{Output}/SuccShrine.prefab"))
-                throw new InvalidOperationException("Could not save SuccShrine.prefab.");
-        }
-        finally { UnityEngine.Object.DestroyImmediate(root); }
-
-        Vector3 RunePoint(int i)
-        {
-            float angle = i*.42f;
-            float r = .011f+i*.006f;
-            return new Vector3(Mathf.Cos(angle)*r,1.20f+Mathf.Sin(angle)*r,.275f);
-        }
-
-        void Stone(float bottom,float top,float halfWidth,float depth,int tile)
-        {
-            Vector3 Ring(int corner,int row)
-            {
-                float angle = Mathf.PI*.25f*corner+Mathf.PI/8f;
-                float inset = row is 0 or 3 ? .81f : 1f;
-                float y = row switch { 0=>bottom, 1=>bottom+.058f, 2=>top-.069f, _=>top };
-                return new Vector3(Mathf.Cos(angle)*halfWidth*inset,y,Mathf.Sin(angle)*depth*inset);
-            }
-            for(int row=0;row<3;row++)
-                for(int side=0;side<8;side++)
-                    Face(Ring(side,row),Ring((side+1)%8,row),Ring((side+1)%8,row+1),Ring(side,row+1),tile);
-            Vector3 center = new Vector3(0,top,0);
-            for(int side=0;side<8;side++)
-                Face(center,Ring(side,3),Ring((side+1)%8,3),center,tile,true);
-        }
-
-        void Face(Vector3 a,Vector3 b,Vector3 c,Vector3 d,int tile,bool triangle=false)
-        {
-            int n=positions.Count;
-            float x=(tile%4)*32, y=(tile/4)*32;
-            positions.Add(a); positions.Add(b); positions.Add(c);
-            uv.Add(new Vector2(x+2,y+2)/128); uv.Add(new Vector2(x+29,y+2)/128); uv.Add(new Vector2(x+29,y+29)/128);
-            indices.Add(n); indices.Add(n+2); indices.Add(n+1);
-            if (triangle) return;
-            positions.Add(d);
-            uv.Add(new Vector2(x+2,y+29)/128);
-            indices.Add(n); indices.Add(n+3); indices.Add(n+2);
-        }
     }
 
     private static MeshRenderer AddRenderer(GameObject target, Mesh mesh, Material material)
@@ -238,6 +171,15 @@ public static class MegabonkShrineMeshGenerator
         uint grain = Hash(u, v, seed);
         uint cluster = Hash(u / 3, v / 3, seed);
         float shade = .89f + (grain % 7) * .022f + (cluster % 5) * .035f;
+        if (shrine == 4)
+        {
+            color = tile switch { 10 => new Color32(192,59,46,255), 5 => new Color32(113,89,73,255), 0 => new Color32(72,106,113,255), _ => color };
+            int edge = Mathf.Min(Mathf.Min(u,31-u),Mathf.Min(v,31-v));
+            if (edge == 0) shade *= .45f;
+            else if (edge == 1) shade *= 1.32f;
+            if (tile == 8) shade *= .81f+.095f*((u+v)/4%5);
+            if (tile == 10 && cluster%19==0) shade *= .72f;
+        }
         if (glowing)
             return color * (.88f + (cluster % 5) * .03f);
         if (tile is 0 or 1 or 12 or 13)
@@ -256,7 +198,7 @@ public static class MegabonkShrineMeshGenerator
                 int drip = 13 + (int)(Hash(0, v / 5, seed) % 4);
                 bool stain = v < 5 + cluster % 6 && u is > 6 and < 25 ||
                     Mathf.Abs(u - drip) <= 1 && v < 23 || grain % 53 == 0 && v < 20;
-                if (stain) color = Color.Lerp(color, Palette[10], .82f);
+                if (stain && (tile == 13 || v < 8 || cluster % 5 == 0)) color = Color.Lerp(color, Palette[10], .82f);
             }
         }
         else if (tile is 2 or 3 or 5)
@@ -275,7 +217,7 @@ public static class MegabonkShrineMeshGenerator
         {
             color = Color.Lerp(color, Palette[10], .84f);
         }
-        else if (tile is 10 or 15)
+        else if (shrine != 4 && tile is 10 or 15)
         {
             shade *= cluster % 6 < 2 ? .61f : 1.14f;
         }
@@ -347,7 +289,7 @@ public static class MegabonkShrineMeshGenerator
         if (v >= height || height <= .001f) return 0f;
         float taper = Mathf.Clamp01((height-v) * 12f);
         float baseFade = Mathf.Min(1f, v * 38f);
-        return Mathf.Clamp01(envelope * taper * baseFade * (.52f + Hash(x/3,y/3,13) % 5 * .08f));
+        return Mathf.Clamp01(envelope * taper * baseFade * (.36f + Hash(x/3,y/3,13) % 5 * .08f));
     }
 
     private static Mesh BuildEffectMesh(bool flame)
@@ -363,8 +305,8 @@ public static class MegabonkShrineMeshGenerator
             float angle = i * Mathf.PI * 2f / quads;
             var radial = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
             var across = new Vector3(-radial.z, 0f, radial.x) * .34f;
-            var center = radial * (.55f + .065f * (i % 2)) + Vector3.up * (.095f + .07f * (i % 3));
-            var rise = Vector3.up * (.71f + .14f * (i % 3));
+            var center = radial * (.52f + .065f * (i % 2)) + Vector3.up * (.095f + .07f * (i % 3));
+            var rise = Vector3.up * (.43f + .1f * (i % 3));
             vertices[v] = center - across;
             vertices[v+1] = center + across;
             vertices[v+2] = center + across + rise;

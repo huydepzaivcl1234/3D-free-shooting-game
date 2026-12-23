@@ -104,6 +104,57 @@ namespace GameData.Player.Script
             pillar.SetPropertyBlock(properties);
         }
 
+        // Build only the visible closed-chest art. Never clone the paid chest's gameplay,
+        // trigger, animation, particles, or audio into a dropped reward.
+        internal static GameObject CreateDroppedModel(GameObject prefab, Color tint)
+        {
+            if (!prefab) return null;
+            var parts = new System.Collections.Generic.List<MeshRenderer>();
+            foreach (var source in prefab.GetComponentsInChildren<MeshRenderer>())
+                if (source.enabled && source.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh)
+                    parts.Add(source);
+            if (parts.Count == 0) return null;
+
+            var model = new GameObject("Dropped Treasure Chest");
+            var copied = new System.Collections.Generic.Dictionary<Transform, Transform>
+            {
+                [prefab.transform] = model.transform
+            };
+            Transform CopyTransform(Transform source)
+            {
+                if (copied.TryGetValue(source, out var existing)) return existing;
+                var copy = new GameObject(source.name).transform;
+                copy.SetParent(CopyTransform(source.parent), false);
+                copy.SetLocalPositionAndRotation(source.localPosition, source.localRotation);
+                copy.localScale = source.localScale;
+                return copied[source] = copy;
+            }
+
+            bool first = true;
+            Bounds bounds = default;
+            var tintBlock = new MaterialPropertyBlock();
+            tintBlock.SetColor("_BaseColor", tint);
+            foreach (var source in parts)
+            {
+                var part = CopyTransform(source.transform).gameObject;
+                part.AddComponent<MeshFilter>().sharedMesh = source.GetComponent<MeshFilter>().sharedMesh;
+                var renderer = part.AddComponent<MeshRenderer>();
+                renderer.sharedMaterials = source.sharedMaterials;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                renderer.SetPropertyBlock(tintBlock);
+                if (first) bounds = renderer.bounds;
+                else bounds.Encapsulate(renderer.bounds);
+                first = false;
+            }
+
+            float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+            float scale = .95f / Mathf.Max(.01f, size);
+            model.transform.localScale = Vector3.one * scale;
+            model.transform.localPosition = -new Vector3(bounds.center.x, bounds.min.y, bounds.center.z) * scale;
+            return model;
+        }
+
         private static void CreateSharedBeam()
         {
             var shader = Resources.Load<Shader>("SurvivorChestGlow");

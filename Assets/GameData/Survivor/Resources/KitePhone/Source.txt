@@ -1,0 +1,1 @@
+KITE 05: original 1998-triangle mesh. Audio from "cell phone ring" by jordanielmills, https://freesound.org/people/jordanielmills/sounds/654935/ (CC0, https://creativecommons.org/publicdomain/zero/1.0/). Recorded outgoing ring, pickup and disconnect; trimmed, faded and sequenced for the three-second call and failed-call feedback. Mono PCM, 24 kHz.

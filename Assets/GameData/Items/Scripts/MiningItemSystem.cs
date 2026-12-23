@@ -94,28 +94,15 @@ namespace MiningSimulator.Ores
                 return occupied;
             }
         }
-        public float NpcDamageMultiplier => GetEffectMultiplier(MiningItemEffectType.NpcDamage);
         public float MoneyRewardMultiplier => GetEffectMultiplier(MiningItemEffectType.MoneyReward);
-        public float NpcMoveSpeedMultiplier => GetEffectMultiplier(MiningItemEffectType.NpcMoveSpeed);
-        public float MiningSpeedMultiplier => GetEffectMultiplier(MiningItemEffectType.MiningSpeed);
         public float PlayerAttackSpeedMultiplier => GetEffectMultiplier(MiningItemEffectType.PlayerAttackSpeed);
         public float PlayerExperienceMultiplier => GetEffectMultiplier(MiningItemEffectType.PlayerExperience);
         public float PlayerDamageMultiplier => GetEffectMultiplier(MiningItemEffectType.PlayerDamage);
-        public float EventChanceBonusPercent => GetActiveEffectPercent(MiningItemEffectType.EventChance);
         public float PlayerMoveSpeedBonus => GetActiveEffectPercent(MiningItemEffectType.PlayerMoveSpeed);
         public float PlayerHealthMultiplier => GetEffectMultiplier(MiningItemEffectType.PlayerMaxHealth);
         public float PlayerDamageReduction => Mathf.Clamp01(GetActiveEffectPercent(MiningItemEffectType.PlayerDamageReduction) * .01f);
         public float MonsterTrueDamageFraction => GetActiveEffectPercent(MiningItemEffectType.MonsterMaxHealthTrueDamage) * .01f;
         private CharacterHealth consumablePlayer;
-
-        public float RollOreLuckyDamage(float baseDamage)
-        {
-            if (activeEffects.TryGetValue(MiningItemEffectType.OreLuckyCritical,
-                    out RuntimeEffect effect) && effect.item != null && Time.time < effect.endTime &&
-                UnityEngine.Random.value * 100f < effect.item.CriticalChancePercent)
-                return baseDamage * (1f + effect.item.EffectPercent * .01f);
-            return baseDamage;
-        }
 
         public event Action InventoryChanged;
         public event Action EffectsChanged;
@@ -148,23 +135,20 @@ namespace MiningSimulator.Ores
 
         private void Update()
         {
-            if (consumablePlayer == null)
+            if (activeEffects.Count == 0) return;
+            bool healing = activeEffects.TryGetValue(MiningItemEffectType.PlayerHealing, out var heal) && heal.item != null;
+            if (healing && consumablePlayer == null)
             {
-                var player = FindFirstObjectByType<PlayerStats>();
+                var player = FindAnyObjectByType<PlayerStats>();
                 if (player != null) consumablePlayer = player.GetComponent<CharacterHealth>();
             }
-            if (consumablePlayer != null && activeEffects.TryGetValue(MiningItemEffectType.PlayerHealing, out var heal) && heal.item != null)
+            if (healing && consumablePlayer != null)
             {
                 float intervalStart = Mathf.Max(heal.startTime, Time.time - Time.deltaTime);
                 float intervalEnd = Mathf.Min(heal.endTime, Time.time);
                 if (intervalEnd > intervalStart)
                     consumablePlayer.Heal(heal.item.EffectPercent / heal.item.EffectDurationSeconds * (intervalEnd - intervalStart));
             }
-            if (activeEffects.Count == 0)
-            {
-                return;
-            }
-
             expiredEffects.Clear();
             foreach (KeyValuePair<MiningItemEffectType, RuntimeEffect> pair in activeEffects)
             {
@@ -491,13 +475,12 @@ namespace MiningSimulator.Ores
             }
 
             WorldItemPickup[] worldItems = FindObjectsByType<WorldItemPickup>(
-                FindObjectsInactive.Include, FindObjectsSortMode.None);
+                FindObjectsInactive.Include);
             foreach (WorldItemPickup worldItem in worldItems)
             {
                 if (worldItem != null && worldItem.gameObject.scene.IsValid())
                 {
-                    worldItem.gameObject.SetActive(false);
-                    Destroy(worldItem.gameObject);
+                    worldItem.Recycle();
                 }
             }
             InventoryChanged?.Invoke();
@@ -541,7 +524,7 @@ namespace MiningSimulator.Ores
                 effect.item != null && Time.time < effect.endTime ? effect.item.EffectPercent : 0f;
         }
 
-        private int GetAvailableSpace(MiningItemData item)
+        internal int GetAvailableSpace(MiningItemData item)
         {
             int available = 0;
             foreach (RuntimeSlot slot in slots)
@@ -571,14 +554,8 @@ namespace MiningSimulator.Ores
 
         private void SpawnWorldItem(MiningItemData item, Vector3 sourcePosition)
         {
-            GameObject root = new($"Dropped {item.DisplayName}");
-            if (droppedItemParent != null)
-            {
-                root.transform.SetParent(droppedItemParent, true);
-            }
-            root.transform.position = sourcePosition + Vector3.up * database.SpawnHeight;
-            WorldItemPickup worldItem = root.AddComponent<WorldItemPickup>();
-            worldItem.Initialize(this, item, database);
+            WorldItemPickup.Spawn(this, item, database, sourcePosition + Vector3.up * database.SpawnHeight,
+                Quaternion.identity, droppedItemParent);
         }
 
 
@@ -591,7 +568,7 @@ namespace MiningSimulator.Ores
 
             if (upgradeSystem == null)
             {
-                upgradeSystem = FindFirstObjectByType<EconomyUpgradeSystem>(
+                upgradeSystem = FindAnyObjectByType<EconomyUpgradeSystem>(
                     FindObjectsInactive.Include);
             }
         }

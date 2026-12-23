@@ -15,6 +15,14 @@ namespace MiningSimulator.Ores
         [SerializeField] private AnimationClip idle, startupBackstep;
         [SerializeField] private Light sunset, lantern;
         [SerializeField] private Camera mainShot, skinShot;
+        [SerializeField] private MenuForestStage forestPrefab;
+        private MenuForestStage forest;
+        private string forestPage;
+        private Vector3 turnPosition, turnScale, forestAvatarScale, forestAvatarPosition;
+        private Quaternion turnRotation;
+        private readonly System.Collections.Generic.List<GameObject> hiddenLegacyArt = new();
+        internal MenuForestStage Forest => forest;
+        internal bool HasForest => forest;
         [SerializeField] private Volume atmosphere;
         [SerializeField] private Color horizon = new Color32(143, 180, 201, 255);
         [SerializeField] private Color warmFog = new Color32(216, 184, 144, 255);
@@ -28,6 +36,10 @@ namespace MiningSimulator.Ores
         private DayNightSystem clock;
         private Light worldSun, previousSun;
         private Camera view;
+        private Skybox previewSky;
+        private CameraClearFlags previousClearFlags;
+        private Material previousSkyMaterial, framedMenuSky;
+        private bool previousSkyEnabled;
         public const string ScenePath = "Assets/Scenes/MainMenu.unity";
         public const string LayerName = "MenuWorld";
         [SerializeField] private Animator menuAnimator;
@@ -83,7 +95,7 @@ namespace MiningSimulator.Ores
             previousSun = RenderSettings.sun;
             worldSun = previousSun;
             if (!worldSun)
-                foreach (var light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                foreach (var light in FindObjectsByType<Light>())
                     if (light.type == LightType.Directional && light != sunset) { worldSun = light; break; }
             worldSunState = worldSun && worldSun.enabled;
             if (worldSun) worldSun.enabled = false;
@@ -98,8 +110,58 @@ namespace MiningSimulator.Ores
             RenderSettings.fogDensity = fogDensity;
             camera.backgroundColor = horizon;
             gameObject.SetActive(true);
-            profile = atmosphere.profile;
-            profile.TryGet(out depth);
+            if (forestPrefab)
+            {
+                turnPosition = turntable.localPosition;
+                turnRotation = turntable.localRotation;
+                turnScale = turntable.localScale;
+                if (visualPivot)
+                {
+                    forestAvatarScale = visualPivot.localScale;
+                    forestAvatarPosition = visualPivot.localPosition;
+                }
+                if (!forest) forest = Instantiate(forestPrefab, transform, false);
+                hiddenLegacyArt.Clear();
+                foreach (Transform child in transform)
+                {
+                    if (child == forest.transform || child == turntable || turntable.IsChildOf(child) ||
+                        child == atmosphere.transform || atmosphere.transform.IsChildOf(child) || !child.gameObject.activeSelf) continue;
+                    hiddenLegacyArt.Add(child.gameObject);
+                    child.gameObject.SetActive(false);
+                }
+                forest.gameObject.SetActive(true);
+                forestPage = null;
+                forest.ApplyAtmosphere();
+                camera.backgroundColor = MenuForestStage.Horizon;
+                var sky = Resources.Load<Material>("Maps/Opal Meridian");
+                if (sky && sky.shader && sky.shader.isSupported)
+                {
+                    // Match the Play Scene's camera sky without touching its lighting or fog.
+                    previousClearFlags = camera.clearFlags;
+                    if (!camera.TryGetComponent(out previewSky))
+                    {
+                        previewSky = camera.gameObject.AddComponent<Skybox>();
+                        previewSky.enabled = false;
+                    }
+                    previousSkyEnabled = previewSky.enabled;
+                    previousSkyMaterial = previewSky.material;
+                    var skyShader = Resources.Load<Shader>("MenuOpalSky");
+                    if (!framedMenuSky && skyShader && skyShader.isSupported)
+                    {
+                        framedMenuSky = new Material(skyShader) { name = "Opal Meridian (Menu)", hideFlags = HideFlags.DontSave };
+                        framedMenuSky.SetTexture("_Tex", sky.GetTexture("_Tex"));
+                        framedMenuSky.SetColor("_Tint", sky.GetColor("_Tint"));
+                        framedMenuSky.SetFloat("_Exposure", sky.GetFloat("_Exposure") * .90f);
+                    }
+                    previewSky.material = framedMenuSky ? framedMenuSky : sky;
+                    previewSky.enabled = true;
+                    camera.clearFlags = CameraClearFlags.Skybox;
+                }
+                cameraData.renderPostProcessing = false;
+                cameraData.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+            }
+            else profile = atmosphere.profile;
+            if (profile && !forest) profile.TryGet(out depth);
             if (Application.isPlaying) PlayMenuClip(idle);
         }
 
@@ -108,7 +170,17 @@ namespace MiningSimulator.Ores
             if (!running) return;
             running = false;
             if (graph.IsValid()) graph.Destroy();
-            if (visualPivot) visualPivot.localPosition = Vector3.zero;
+            if (forest)
+            {
+                forest.gameObject.SetActive(false);
+                foreach (var art in hiddenLegacyArt) if (art) art.SetActive(true);
+                hiddenLegacyArt.Clear();
+                turntable.localPosition = turnPosition;
+                turntable.localRotation = turnRotation;
+                turntable.localScale = turnScale;
+                ResetForestAvatar();
+            }
+            if (visualPivot && !forest) visualPivot.localPosition = Vector3.zero;
             if (cameraData)
             {
                 var graphics = Application.isPlaying ? FindAnyObjectByType<PlayerGraphicsOptions>() : null;
@@ -118,6 +190,13 @@ namespace MiningSimulator.Ores
                 cameraData.renderPostProcessing = values != null ? values.postProcessing : previousPost;
             }
             if (view) view.backgroundColor = previousClear;
+            if (view && previewSky)
+            {
+                view.clearFlags = previousClearFlags;
+                previewSky.material = previousSkyMaterial;
+                previewSky.enabled = previousSkyEnabled;
+            }
+            previewSky = null;
             RenderSettings.sun = previousSun;
             RenderSettings.fog = previousFog;
             RenderSettings.fogMode = previousFogMode;
@@ -137,6 +216,7 @@ namespace MiningSimulator.Ores
 
         private void OnDestroy()
         {
+            if (framedMenuSky) Destroy(framedMenuSky);
             if (graph.IsValid()) graph.Destroy();
         }
 
@@ -144,7 +224,9 @@ namespace MiningSimulator.Ores
         {
             if (!clip || !menuAnimator) return;
             if (graph.IsValid()) graph.Destroy();
-            graph = PlayableGraph.Create("CapsuleBoy menu animation");
+            var scout = menuAnimator.GetComponentInChildren<ScoutPose>(true);
+            if (scout) clip = clip == startupBackstep ? scout.backstep : scout.breathingIdle;
+            graph = PlayableGraph.Create("Scout menu animation");
             graph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime);
             var playback = AnimationClipPlayable.Create(graph, clip);
             AnimationPlayableOutput.Create(graph, "Menu pose", menuAnimator).SetSourcePlayable(playback);
@@ -164,8 +246,22 @@ namespace MiningSimulator.Ores
 
         internal void Punch() => squashTime = Time.unscaledTime;
 
+        internal bool SetForestPage(string page)
+        {
+            if (!forest || page == forestPage) return false;
+            forestPage = page;
+            forest.SetPage(page);
+            ResetForestAvatar();
+            return forest.PlaceAvatar(turntable, page);
+        }
+
         internal void Tick(float focusDistance)
         {
+            if (forest)
+            {
+                TickForestSkinPunch();
+                return;
+            }
             ApplyPreviewCameraQuality();
             float now = Time.unscaledTime;
             float t = now - start;
@@ -180,6 +276,24 @@ namespace MiningSimulator.Ores
             if (lantern) lantern.intensity = lanternPower * (.94f + .045f * Mathf.Sin(t * 6.1f) + .025f * Mathf.Sin(t * 10.9f));
             if (clouds) clouds.localPosition = cloudPosition + Vector3.right * (Mathf.Sin(t * .045f) * 1.8f);
             SetFocus(focusDistance);
+        }
+
+        private void ResetForestAvatar()
+        {
+            if (!visualPivot) return;
+            visualPivot.localScale = forestAvatarScale;
+            visualPivot.localPosition = forestAvatarPosition;
+        }
+
+        private void TickForestSkinPunch()
+        {
+            if (!visualPivot || forestPage != "SkinSelect") return;
+            float phase = Mathf.Clamp01((Time.unscaledTime - squashTime) / .38f);
+            float squash = Mathf.Sin(phase * 2f * Mathf.PI) * (1f - phase) * .24f;
+            float lift = Mathf.Sin(phase * Mathf.PI) * Mathf.SmoothStep(0f, 1f, phase / .28f) * .13f;
+            visualPivot.localScale = Vector3.Scale(forestAvatarScale,
+                new Vector3(1f + squash * .7f, 1f - squash, 1f + squash * .7f));
+            visualPivot.localPosition = forestAvatarPosition + Vector3.up * lift;
         }
 
         public void SetFocus(float focusDistance)
@@ -202,6 +316,13 @@ namespace MiningSimulator.Ores
         public void CameraPose(bool selecting, float aspect, float distanceScale, float viewportShift,
             out Vector3 position, out Quaternion rotation, out float fov, out float distance)
         {
+            if (forest)
+            {
+                forest.GetCameraPose(out position, out rotation);
+                fov = 39f;
+                distance = (turntable.position - position).magnitude;
+                return;
+            }
             var shot = selecting ? skinShot : mainShot;
             fov = shot.fieldOfView;
             var offset = transform.TransformDirection(shot.transform.localPosition);
@@ -213,7 +334,7 @@ namespace MiningSimulator.Ores
 
         public bool FrameTerrain(TerrainGenerator terrain)
         {
-            if (positioned || !terrain) return false;
+            if (forest || positioned || !terrain) return false;
             var root = terrain.transform.Find("Terrain Blocks");
             if (!root || !root.TryGetComponent<MeshCollider>(out var ground)) return false;
             positioned = true;

@@ -13,7 +13,7 @@ namespace MiningSimulator.Ores
         [SerializeField] private int canvasSortingOrder = 100;
         [SerializeField] private bool openUpgradePanelOnPlay;
 
-        [Header("NPC Shop Layout")]
+        [Header("Shop Layout")]
         [SerializeField] private Vector2 shopPanelPosition = new(24f, -24f);
         [SerializeField] private Vector2 shopPanelSize = new(330f, 320f);
         [SerializeField] private Vector2 shopTextSize = new(294f, 32f);
@@ -65,11 +65,7 @@ namespace MiningSimulator.Ores
         [SerializeField] private Vector2 upgradeCardIconPosition = new(22f, -25f);
         [Min(0f), SerializeField] private float upgradeCardIconPadding = 1f;
         [SerializeField] private Sprite moneyRewardIconSprite;
-        [SerializeField] private Sprite luckyBlockRewardIconSprite;
-        [SerializeField] private Sprite luckyBlockDropChanceIconSprite;
         [SerializeField] private string moneyRewardIconFallback = "$";
-        [SerializeField] private string luckyBlockRewardIconFallback = "L$";
-        [SerializeField] private string luckyBlockDropChanceIconFallback = "L%";
         [SerializeField] private Sprite itemDropChanceIconSprite;
         [SerializeField] private string itemDropChanceIconFallback = "I%";
 
@@ -205,7 +201,7 @@ namespace MiningSimulator.Ores
         [Tooltip("How long the modal backdrop takes to fade in/out when a panel opens/closes, in seconds.")]
         [Min(0f), SerializeField] private float modalBackdropFadeDuration = 0.2f;
 
-        [Header("NPC Shop Style")]
+        [Header("Shop Style")]
         [SerializeField] private string shopTitle = "KHU ĐÀO QUẶNG";
         [SerializeField] private Vector2 shopHeaderSize = new(330f, 54f);
         [Min(1f), SerializeField] private float shopTitleFontSize = 21f;
@@ -218,7 +214,7 @@ namespace MiningSimulator.Ores
         [Min(0.01f), SerializeField] private float rewardPopupDuration = 1.1f;
         [Min(0f), SerializeField] private float rewardPopupRiseDistance = 1.2f;
         [Min(0.001f), SerializeField] private float rewardPopupWorldScale = 0.18f;
-        [Header("Ore Reward Popup Motion")]
+        [Header("Currency Reward Popup Motion")]
         [Range(0.1f, 1f), SerializeField] private float rewardPopupStartScale = 0.55f;
         [Min(1f), SerializeField] private float rewardPopupPopScale = 1.18f;
         [Min(0.01f), SerializeField] private float rewardPopupPopDuration = 0.18f;
@@ -235,7 +231,6 @@ namespace MiningSimulator.Ores
         [SerializeField] private Color rewardPopupIconColor = Color.white;
 
         [Header("Unlock Toast")]
-        [SerializeField] private string luckyBlockUnlockToastFormat = "Đã mở khóa Lucky Block: {0}!";
         [SerializeField] private Vector2 unlockToastPosition = new(0f, -140f);
         [SerializeField] private Vector2 unlockToastSize = new(460f, 64f);
         [Min(1f), SerializeField] private float unlockToastFontSize = 24f;
@@ -257,11 +252,8 @@ namespace MiningSimulator.Ores
         [SerializeField] private Vector2 closeButtonPosition = new(1848f, -12f);
         [SerializeField] private Vector2 backButtonSize = new(220f, 54f);
         [SerializeField] private Vector2 backButtonPosition = new(850f, -990f);
-        [Tooltip("Minimum panel height used when all Lucky Block upgrade cards are present.")]
         [Min(1f), SerializeField] private float expandedUpgradePanelMinimumHeight = 960f;
-        [Tooltip("Back button Y position used when all Lucky Block upgrade cards are present.")]
         [SerializeField] private float expandedUpgradeBackButtonY = -878f;
-        [Tooltip("Minimum panel height when the NPC experience upgrade card is present.")]
         [Min(1f), SerializeField] private float experienceUpgradePanelMinimumHeight = 1060f;
         [SerializeField] private float experienceUpgradeBackButtonY = -978f;
         [SerializeField] private Vector2 openButtonSize = new(294f, 46f);
@@ -377,14 +369,8 @@ namespace MiningSimulator.Ores
         public Vector2 UpgradeCardIconPosition => upgradeCardIconPosition;
         public float UpgradeCardIconPadding => upgradeCardIconPadding;
         public Sprite MoneyRewardIconSprite => moneyRewardIconSprite;
-        public Sprite LuckyBlockRewardIconSprite => luckyBlockRewardIconSprite;
-        public Sprite LuckyBlockDropChanceIconSprite => luckyBlockDropChanceIconSprite;
         public Sprite ItemDropChanceIconSprite => itemDropChanceIconSprite;
         public string MoneyRewardIconFallback => moneyRewardIconFallback;
-        public string LuckyBlockRewardIconFallback => string.IsNullOrWhiteSpace(
-            luckyBlockRewardIconFallback) ? "L$" : luckyBlockRewardIconFallback;
-        public string LuckyBlockDropChanceIconFallback => string.IsNullOrWhiteSpace(
-            luckyBlockDropChanceIconFallback) ? "L%" : luckyBlockDropChanceIconFallback;
         public string ItemDropChanceIconFallback => string.IsNullOrWhiteSpace(
             itemDropChanceIconFallback) ? "I%" : itemDropChanceIconFallback;
         public bool SmoothButtonAnimationEnabled => smoothButtonAnimationEnabled;
@@ -511,7 +497,6 @@ namespace MiningSimulator.Ores
         public Vector3 RewardPopupIconLocalPosition => rewardPopupIconLocalPosition;
         public float RewardPopupIconScale => rewardPopupIconScale;
         public Color RewardPopupIconColor => rewardPopupIconColor;
-        public string LuckyBlockUnlockToastFormat => luckyBlockUnlockToastFormat;
         public Vector2 UnlockToastPosition => unlockToastPosition;
         public Vector2 UnlockToastSize => unlockToastSize;
         public float UnlockToastFontSize => unlockToastFontSize;

@@ -16,6 +16,8 @@ namespace MiningSimulator.Ores
         TowerShopPanel shop;
         UiPanelCoordinator panels;
         PlayerStats player;
+        CharacterHealth playerHealth;
+        bool PlayerDead => playerHealth && playerHealth.Health <= 0;
         PlayerInput input;
         [System.NonSerialized] InputAction buildAction;
         CursorLockMode cursor;
@@ -28,7 +30,7 @@ namespace MiningSimulator.Ores
 
         public static TowerBuildHud Ensure(PlayerWallet wallet,UiPanelCoordinator coordinator)
         {
-            var hud=FindFirstObjectByType<TowerBuildHud>();
+            var hud=FindAnyObjectByType<TowerBuildHud>();
             if(hud!=null)return hud;
             var go=new GameObject("Tower Construction HUD",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             var canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=40;
@@ -38,8 +40,9 @@ namespace MiningSimulator.Ores
         }
         void Initialize(PlayerWallet wallet,UiPanelCoordinator coordinator)
         {
-            panels=coordinator!=null?coordinator:FindFirstObjectByType<UiPanelCoordinator>();
-            player=FindFirstObjectByType<PlayerStats>();
+            panels=coordinator!=null?coordinator:FindAnyObjectByType<UiPanelCoordinator>();
+            player=FindAnyObjectByType<PlayerStats>();
+            playerHealth=player?player.GetComponent<CharacterHealth>():null;
             input=player!=null?player.GetComponent<PlayerInput>():null;
             buildAction=input!=null?input.actions.FindAction("Player/Build",false):null;
             drawer=TowerFantasyUi.Frame("Construction Drawer",transform,new Vector2(520,624),Vector2.zero,TowerFantasyUi.Background,16);
@@ -69,7 +72,7 @@ namespace MiningSimulator.Ores
         public void Open()
         {
             if(drawer==null||opened||TowerPlacement.IsPlacing||player==null||!player.gameObject.activeInHierarchy||
-                player.GetComponent<CharacterHealth>()?.Health<=0||panels!=null&&panels.BlocksGameplay)return;
+                PlayerDead||panels!=null&&panels.BlocksGameplay)return;
             cursor=Cursor.lockState;cursorVisible=Cursor.visible;
             opened=true;drawer.gameObject.SetActive(true);shop.ShowCatalog();
             panels?.NotifyExternalPanelOpened(drawer);
@@ -104,7 +107,7 @@ namespace MiningSimulator.Ores
         void Update()
         {
             if(drawer==null)return;
-            if(opened&&(!drawer.gameObject.activeSelf||player==null||player.GetComponent<CharacterHealth>()?.Health<=0))CloseImmediately();
+            if(opened&&(!drawer.gameObject.activeSelf||player==null||PlayerDead))CloseImmediately();
             if(buildAction?.WasPressedThisFrame()==true)Toggle();
             if(opened&&Keyboard.current?.escapeKey.wasPressedThisFrame==true)Close();
             visibility=Mathf.MoveTowards(visibility,opened?1:0,Time.unscaledDeltaTime/transitionSeconds);
@@ -112,7 +115,7 @@ namespace MiningSimulator.Ores
             if(!opened&&visibility==0)drawer.gameObject.SetActive(false);
             Resize();
             button.gameObject.SetActive(!opened&&visibility==0&&!TowerPlacement.IsPlacing&&player!=null&&player.gameObject.activeInHierarchy&&
-                !(player.GetComponent<CharacterHealth>()?.Health<=0)&&(panels==null||!panels.BlocksGameplay));
+                !PlayerDead&&(panels==null||!panels.BlocksGameplay));
             if(Time.unscaledTime>=nextBindingRefresh)
             {
                 nextBindingRefresh=Time.unscaledTime+.2f;

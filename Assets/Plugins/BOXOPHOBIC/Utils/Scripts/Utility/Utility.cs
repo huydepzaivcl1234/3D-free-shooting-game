@@ -1504,7 +1504,7 @@ namespace Boxophobic.Utility
 #if UNITY_6000_6_OR_NEWER
             return UnityEngine.Object.FindObjectsByType<Light>();
 #elif UNITY_2023_1_OR_NEWER
-            return UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            return UnityEngine.Object.FindObjectsByType<Light>();
 #else
             return UnityEngine.Object.FindObjectsOfType<Light>();
 #endif
@@ -1515,7 +1515,7 @@ namespace Boxophobic.Utility
 #if UNITY_6000_6_OR_NEWER
             return UnityEngine.Object.FindObjectsByType<GameObject>();
 #elif UNITY_2023_1_OR_NEWER
-            return UnityEngine.Object.FindObjectsByType<GameObject>(FindObjectsSortMode.None);
+            return UnityEngine.Object.FindObjectsByType<GameObject>();
 #else
             return UnityEngine.Object.FindObjectsOfType<GameObject>();
 #endif

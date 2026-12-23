@@ -10,13 +10,14 @@ namespace MiningSimulator.Ores
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetPlacement()=>active=null;
         MiningItemSystem inventory;MiningItemData item;TowerPlacementVisuals visuals;
         Transform player;Camera cameraView;
+        CharacterHealth playerHealth;BoxCollider placementBody;
         Vector3 savedPosition,focus;Quaternion savedRotation;
         Quaternion placementRotation=Quaternion.identity;
         float savedFov,started;bool savedOrthographic,savedCursorVisible;CursorLockMode savedCursor;int slotIndex;
         public static bool CanBeginPlacement(MiningItemSystem inventory,MiningItemData item)
         {
             if(item?.Tower?.prefab==null||inventory==null||IsPlacing)return false;
-            var player=FindFirstObjectByType<PlayerStats>();
+            var player=FindAnyObjectByType<PlayerStats>();
             return player!=null&&player.gameObject.activeInHierarchy&&Camera.main!=null&&
                 !(player.GetComponent<CharacterHealth>()?.Health<=0);
         }
@@ -25,10 +26,14 @@ namespace MiningSimulator.Ores
             if(item?.Tower?.prefab==null||inventory==null)return false;
             inventory.TransferLegacyTowersToConstruction();
             if(inventory.GetTowerStockCount(item)==0)return false;
-            var player=FindFirstObjectByType<PlayerStats>();var camera=Camera.main;
-            if(player==null||camera==null||player.GetComponent<CharacterHealth>()?.Health<=0)return false;
+            var player=FindAnyObjectByType<PlayerStats>();var camera=Camera.main;
+            if(player==null||camera==null)return false;
+            var health=player.GetComponent<CharacterHealth>();
+            var body=item.Tower.prefab.GetComponent<BoxCollider>();
+            if(!body||(health&&health.Health<=0))return false;
             if(active!=null)active.Cancel();
             var p=inventory.GetComponent<TowerPlacement>()??inventory.gameObject.AddComponent<TowerPlacement>();
+            p.playerHealth=health;p.placementBody=body;
             p.inventory=inventory;p.item=item;p.slotIndex=index;p.player=player.transform;p.cameraView=camera;p.focus=player.transform.position;
             p.savedPosition=camera.transform.position;p.savedRotation=camera.transform.rotation;p.savedFov=camera.fieldOfView;p.savedOrthographic=camera.orthographic;
             p.savedCursor=Cursor.lockState;p.savedCursorVisible=Cursor.visible;p.started=Time.unscaledTime;p.placementRotation=Quaternion.identity;active=p;
@@ -38,7 +43,7 @@ namespace MiningSimulator.Ores
         public void Cancel()
         {
             if(item==null)return;
-            visuals?.Dispose();visuals=null;item=null;if(active==this)active=null;
+            visuals?.Dispose();visuals=null;item=null;placementBody=null;playerHealth=null;if(active==this)active=null;
             if(cameraView!=null){cameraView.transform.SetPositionAndRotation(savedPosition,savedRotation);cameraView.fieldOfView=savedFov;cameraView.orthographic=savedOrthographic;}
             Cursor.lockState=savedCursor;Cursor.visible=savedCursorVisible;
         }
@@ -63,7 +68,7 @@ namespace MiningSimulator.Ores
             int remaining=inventory!=null?inventory.GetTowerStockCount(item):0;
             if(remaining<=0){Cancel();return;}
             visuals.SetRemaining(remaining);
-            if(player==null||player.GetComponent<CharacterHealth>()?.Health<=0||cameraView==null||Keyboard.current?.escapeKey.wasPressedThisFrame==true||Mouse.current?.rightButton.wasPressedThisFrame==true){Cancel();return;}
+            if(player==null||(playerHealth&&playerHealth.Health<=0)||!placementBody||cameraView==null||Keyboard.current?.escapeKey.wasPressedThisFrame==true||Mouse.current?.rightButton.wasPressedThisFrame==true){Cancel();return;}
             if(Mouse.current==null||Time.unscaledTime-started<.35f)return;
             if(Keyboard.current?.rKey.wasPressedThisFrame==true)placementRotation*=Quaternion.Euler(0,90,0);
             bool valid=PreviewAt(cameraView.ScreenPointToRay(Mouse.current.position.ReadValue()),out var foot);
@@ -72,8 +77,8 @@ namespace MiningSimulator.Ores
         }
         private bool PlaceAt(Vector3 foot)
         {
-            if(item==null||inventory==null)return false;
-            var body=item.Tower.prefab.GetComponent<BoxCollider>();
+            if(item==null||inventory==null||!placementBody)return false;
+            var body=placementBody;
             if(!TowerPlacementGeometry.Validate(ref foot,body,player,12,placementRotation))return false;
             if(!inventory.TryTakeConstructionTower(item,out float paid))return false;
             var placed=Instantiate(item.Tower.prefab,foot,placementRotation);
@@ -86,9 +91,9 @@ namespace MiningSimulator.Ores
         public bool PreviewAt(Ray ray,out Vector3 foot)
         {
             foot=default;
-            if(item==null)return false;
+            if(item==null||!placementBody)return false;
             if(!TowerPlacementGeometry.RayGround(ray,100,out var hit)){visuals.Hide();return false;}
-            var body=item.Tower.prefab.GetComponent<BoxCollider>();foot=TowerPlacementGeometry.Snap(hit.point,body,1,placementRotation);
+            var body=placementBody;foot=TowerPlacementGeometry.Snap(hit.point,body,1,placementRotation);
             bool valid=TowerPlacementGeometry.Validate(ref foot,body,player,12,placementRotation);
             visuals.Show();visuals.Move(foot,valid,placementRotation);return valid;
         }

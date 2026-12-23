@@ -119,8 +119,8 @@ MonoBehaviour:
   statGrowthPerLevel: 0.75
   goldGrowthPerLevel: 0.75
   randomStatMultiplier: {x: 0.9, y: 1.1}
-  experience: 25
-  gold: 100
+  experience: 150
+  gold: 50
   armor: 0
   magicResistance: 0
   armorPerLevel: 0

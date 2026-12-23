@@ -11,11 +11,6 @@ namespace MiningSimulator.Ores.Editor
     [CustomEditor(typeof(GameUiData))]
     public sealed class MiningUiDataAnimationEditor : UnityEditor.Editor
     {
-        private static readonly string[] ExperienceAnimation =
-        {
-            "npcExperienceBarAnimationSpeed"
-        };
-
         private static readonly string[] ButtonAnimation =
         {
             "smoothButtonAnimationEnabled",
@@ -84,7 +79,6 @@ namespace MiningSimulator.Ores.Editor
                 "This asset now exposes animation settings only; changing Scene UI will not be reapplied from here.",
                 MessageType.Info);
 
-            DrawSection("Experience Animation", ExperienceAnimation);
             DrawSection("Button Animation", ButtonAnimation);
             DrawSection("HUD / Panel Fade (CanvasGroup)", PanelAnimation);
             DrawSection("Reward Popup Animation", RewardPopupAnimation);

@@ -44,7 +44,7 @@ namespace MiningSimulator.Ores
             Level = original.Level;
             if (IsOvertimeGhost) SetGhostTier(original.ghostTier);
 
-            inheritedHealth = original.health.MaxHealth;
+            inheritedHealth = original.health.BaseSpawnHealth;
             inheritedArmor = original.health.Armor;
             inheritedResistance = original.health.MagicResistance;
             inheritedDamage = original.scaledDamage;

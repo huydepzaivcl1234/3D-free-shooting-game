@@ -8,7 +8,7 @@ public sealed class GodBossDataEditor : Editor
     public override void OnInspectorGUI(){
         serializedObject.Update();var data=(GodBossData)target;
         EditorGUILayout.LabelField("GOD BOSS",EditorStyles.boldLabel);
-        EditorGUILayout.LabelField($"{data.health:0.##} HP | Melee {data.meleeRange:0.##} m | Jump {data.jumpRange:0.##} m");
+        EditorGUILayout.LabelField($"{GameplayNumberFormatter.FormatHealth(data.health)} HP | Melee {data.meleeRange:0.##} m | Jump {data.jumpRange:0.##} m");
         if(data.prefab&&GUILayout.Button("Preview attack ranges in Scene"))MonsterDataPreview.Open(data.prefab.gameObject,data,Mathf.Max(data.meleeRange,data.jumpRange));
         if(MonsterSpeciesInspector.Group(serializedObject,"Health, defenses & movement",true))Fields("health","armor","magicResistance","height","walkSpeed","runSpeed","startRunningDistance","stopRunningDistance","turnSpeed","crowdControlResistancePercent");
         if(MonsterSpeciesInspector.Group(serializedObject,"Melee — punch & swipe",true))Fields("meleeRange","attackHalfAngle","recovery","punch","swipe");

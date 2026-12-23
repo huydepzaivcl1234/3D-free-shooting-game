@@ -35,13 +35,6 @@ MonoBehaviour:
       bonusAttackDamagePercent: 10
     ignite:
       title: Ignite
-      visual:
-        prefab: {fileID: 4571672527024763902, guid: 5b68eec19e1e6b140aba172ab7014cf4, type: 3}
-        followBodyBounds: 1
-        worldSpace: 0
-        offset: {x: 0, y: 0, z: -0.15}
-        scale: {x: 0.3, y: 0.3, z: 0.3}
-        referenceRadius: 1
       sounds:
       - {fileID: 8300000, guid: 818e83412d6d4e91bb700ef8da5c7141, type: 3}
       volume: 0.65

@@ -28,7 +28,15 @@ public sealed class MonsterCrowdTests
         try{var m=go.AddComponent<MushroomMonster>();var motor=go.GetComponent<CharacterController>();motor.excludeLayers=1<<5;
             var flags=BindingFlags.Instance|BindingFlags.NonPublic;typeof(MushroomMonster).GetField("motor",flags).SetValue(m,motor);
             var configure=typeof(MushroomMonster).GetMethod("ConfigureCrowd",flags);configure.Invoke(m,new object[]{true});
-            Assert.That(motor.excludeLayers.value & LayerMask.GetMask("Enemy"),Is.Not.Zero);configure.Invoke(m,new object[]{false});
+            // Soft steering uses the project collision matrix, not per-instance filtering.
+            int enemy = LayerMask.NameToLayer("Enemy");
+            Assert.That(enemy, Is.GreaterThanOrEqualTo(0));
+            Assert.That(Physics.GetIgnoreLayerCollision(enemy, enemy), Is.True);
+            var soft = typeof(MushroomMonster).GetField("softCrowd", flags);
+            Assert.That(soft.GetValue(m), Is.True);
+            Assert.That(motor.excludeLayers.value, Is.EqualTo(1 << 5));
+            configure.Invoke(m,new object[]{false});
+            Assert.That(soft.GetValue(m), Is.False);
             Assert.That(motor.excludeLayers.value,Is.EqualTo(1<<5));
         }finally{Object.DestroyImmediate(go);}
     }

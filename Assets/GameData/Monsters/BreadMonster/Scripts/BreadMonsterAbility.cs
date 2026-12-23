@@ -34,8 +34,8 @@ namespace MiningSimulator.Ores
         public void ThrowSlice(){thrown=true;if(heldSlice)heldSlice.gameObject.SetActive(false);}
         private void Update()
         {
-            if(!monster||!monster.Health||monster.Health.Health<=0||monster.IsDespawning||WorldActorVisibility.ShouldPause(monster)||RuneStation.PlayerUsesRuneTime)return;
-            if(monster.TryGetComponent<GameData.Player.Script.SurvivorEnemyStatus>(out var status)&&status.Airborne)return;
+            if(!monster||!monster.Health||monster.Health.Health<=0||monster.IsDespawning||monster.SimulationPaused||RuneStation.PlayerUsesRuneTime)return;
+            if (monster.IsAirborne) return;
             var data=Data;if(!data)return;
             if(thrown&&animator&&!animator.IsInTransition(0)&&!animator.GetCurrentAnimatorStateInfo(0).IsName(data.combat.fireState)){
                 thrown=false;if(heldSlice)heldSlice.gameObject.SetActive(true);
@@ -45,9 +45,9 @@ namespace MiningSimulator.Ores
         // Keep the authored poses; only correct their vertical contact after Animator evaluation.
         private void LateUpdate()
         {
-            if(!groundVisual||!monster||!monster.Health||monster.Health.Health<=0||monster.IsDespawning||WorldActorVisibility.ShouldPause(monster))return;
+            if(!groundVisual||!monster||!monster.Health||monster.Health.Health<=0||monster.IsDespawning||monster.SimulationPaused)return;
             var position=groundVisual.localPosition;position.y=groundVisualY;groundVisual.localPosition=position;
-            if(monster.TryGetComponent<GameData.Player.Script.SurvivorEnemyStatus>(out var status)&&status.Airborne)return;
+            if (monster.IsAirborne) return;
             float bottom=Mathf.Min(SoleHeight(leftGroundFoot,leftSoleVertices),SoleHeight(rightGroundFoot,rightSoleVertices));
             if(float.IsInfinity(bottom))return;
             groundVisual.position+=Vector3.up*(transform.position.y+.002f-bottom);

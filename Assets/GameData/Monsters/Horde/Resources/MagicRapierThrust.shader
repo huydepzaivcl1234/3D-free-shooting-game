@@ -31,9 +31,9 @@ Shader "Survivor/Horde/Magic Rapier"
                 InitIndirectDrawArgs(0);
                 Instance thrust = _HordeInstances[GetIndirectInstanceID(instance)];
                 float phase = thrust.pose.x;
-                float extension = smoothstep(0, .56, phase);
-                float withdrawal = smoothstep(.58, 1, phase);
-                vertex.z *= lerp(.22, 1, extension) - .45 * withdrawal;
+                float extension = smoothstep(0, .16, phase);
+                float withdrawal = smoothstep(.42, 1, phase);
+                vertex.z *= lerp(.55, 1, extension) - .22 * withdrawal;
                 Varyings output;
                 output.position = TransformWorldToHClip(mul(thrust.worldMatrix, float4(vertex,1)).xyz);
                 output.color = half4(tint.rgb, tint.a * (1 - withdrawal));

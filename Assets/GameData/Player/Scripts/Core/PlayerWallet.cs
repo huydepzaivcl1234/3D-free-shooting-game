@@ -31,7 +31,7 @@ namespace MiningSimulator.Ores
         private void Awake()
         {
             currentMoney = SafeBalance(GameSave.GetFloat(MoneySaveKey, currentMoney));
-            MoneyChanged += PersistMoney;
+            MoneyChanged += OnBalanceChanged;
             currentGems = LoadGems();
             MoneyChanged?.Invoke(currentMoney);
             GemsChanged?.Invoke(currentGems);
@@ -114,6 +114,28 @@ namespace MiningSimulator.Ores
             SetGems(Mathf.Min(float.MaxValue, currentGems + amount));
         }
 
+        // Publish both balances together. Exchanging currencies is not a monster gold drop.
+        internal bool TryExchange(CoinPack pack)
+        {
+            if (pack == null || !pack.IsValid || !TryDebit(currentGems, pack.GemCost, out float remaining))
+                return false;
+            float total = currentMoney + pack.Coins;
+            if (!float.IsFinite(total) || total <= currentMoney ||
+                Math.Abs((double)total - currentMoney - pack.Coins) >= .5 ||
+                Math.Abs((double)currentGems - remaining - pack.GemCost) >= .5) return false;
+
+            currentMoney = total;
+            currentGems = remaining;
+            GameSave.SetFloat(MoneySaveKey, currentMoney);
+            GameSave.SetFloat(GemSaveKey, currentGems);
+            pendingBalance = false;
+            GameSave.Save();
+            MoneyChanged?.Invoke(currentMoney);
+            GemsChanged?.Invoke(currentGems);
+            GemsSpent?.Invoke(pack.GemCost);
+            return true;
+        }
+
         public bool TrySpendGems(float amount)
         {
             if (!TryDebit(currentGems, amount, out float remaining)) return false;
@@ -174,14 +196,33 @@ namespace MiningSimulator.Ores
         }
 
         public const string MoneySaveKey = "ChestDefense.Wallet.Money.v1";
+        private bool pendingBalance;
+
+        private void OnEnable() => GameSaveHost.BeforeCheckpoint += SavePendingBalance;
+
+        private void OnBalanceChanged(float amount)
+        {
+            if (isActiveAndEnabled && MonsterSpawnZone.UsesCheckpointSaves)
+                pendingBalance = true;
+            else
+                PersistMoney(amount);
+        }
+
+        private void SavePendingBalance()
+        {
+            if (pendingBalance) PersistMoney(currentMoney);
+        }
+
         private void PersistMoney(float amount)
         {
             if (!Application.isPlaying) return;
+            pendingBalance = false;
             GameSave.SetFloat(MoneySaveKey, amount);
             GameSave.Save();
         }
         private void OnDisable()
         {
+            GameSaveHost.BeforeCheckpoint -= SavePendingBalance;
             if (!Application.isPlaying) return;
             PersistMoney(currentMoney);
             SaveGems();

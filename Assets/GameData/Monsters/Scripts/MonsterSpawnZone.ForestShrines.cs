@@ -35,10 +35,19 @@ namespace MiningSimulator.Ores
         internal ForestShrineKind ShrineNotice => lastShrineNotice;
         internal float ShrineNoticeRemaining => Mathf.Max(0f, shrineNoticeUntil - Time.time);
 
+        internal bool CanUseForestShrine(ForestShrineKind kind)
+        {
+            if (!playerStats || !UsesStageDirector || StageRunComplete || restoringWorld) return false;
+            if (kind == ForestShrineKind.Bloody) return spawnSettings.stageBoss && bossCurses < 2;
+            if (kind != ForestShrineKind.Challenge) return true;
+            if (SkullCutoffReached || DebugSpawningPaused || HordeOnly) return false;
+            foreach (var wave in challenges) if (!wave.active) return true;
+            return false;
+        }
+
         internal bool TryActivateForestShrine(ForestShrineKind kind, Vector3 point)
         {
-            if (!playerStats || !UsesStageDirector || StageRunComplete || restoringWorld ||
-                (stageLoot && stageLoot.ClaimsInteract) || (kind == ForestShrineKind.Challenge && SkullCutoffReached)) return false;
+            if (!CanUseForestShrine(kind) || (stageLoot && stageLoot.ClaimsInteract)) return false;
             var drops = XPGemManager.For(playerStats);
             switch (kind)
             {
@@ -54,7 +63,6 @@ namespace MiningSimulator.Ores
                     AddDifficulty(.05f);
                     break;
                 case ForestShrineKind.Challenge:
-                    if (DebugSpawningPaused || HordeOnly) return false;
                     for (int i = 0; i < challenges.Length; i++)
                     {
                         if (challenges[i].active) continue;
@@ -63,15 +71,17 @@ namespace MiningSimulator.Ores
                         nextChallengeWave = i;
                         shrineNoticeUntil = 0f;
                         TickForestShrineSpawns(force: true);
+                        if (audioManager) audioManager.PlayChallengeShrineSfx(point + Vector3.up);
                         return true;
                     }
                     return false;
                 case ForestShrineKind.Bloody:
-                    if (!spawnSettings.stageBoss || bossCurses >= 2) return false;
                     bossCurses++;
+                    if (audioManager) audioManager.PlayBossCurseShrineSfx(point + Vector3.up);
                     break;
                 case ForestShrineKind.Succ:
                     drops.MagnetizeAllGems();
+                    drops.MagnetizeStaminaPotions();
                     break;
                 default:
                     return false;
@@ -87,9 +97,7 @@ namespace MiningSimulator.Ores
             nextShrineSpawnAttempt = Time.time + .2f;
             if (pendingPortalBosses > 0 && bossShrinePosition is { } bossPoint)
             {
-                var boss = DirectorEntry(spawnSettings.stageBoss);
-                if (SpawnOne(boss, variant: StageEnemyVariant.PortalBoss, anchor: bossPoint) ||
-                    SpawnOne(boss, variant: StageEnemyVariant.PortalBoss))
+                if (SpawnCursedPortalBoss(bossPoint))
                 {
                     pendingPortalBosses--;
                     remainingPortalBosses++;
@@ -108,7 +116,7 @@ namespace MiningSimulator.Ores
                 }
                 if (wave.pending == 0 || budget == 0) continue;
                 budget--;
-                var entry = RollMonsterEntry(false);
+                var entry = RollMonsterEntry();
                 if (entry != null && SpawnOne(entry, variant: StageEnemyVariant.Challenge, anchor: wave.anchor, challengeId: id))
                     wave.pending--;
             }
@@ -130,15 +138,22 @@ namespace MiningSimulator.Ores
         {
             if ((uint)id >= (uint)challenges.Length) return;
             ref var wave = ref challenges[id];
-            if (!wave.active || wave.remaining <= wave.pending || --wave.remaining != 0) return;
+            if (!wave.active || wave.remaining <= wave.pending) return;
+            wave.remaining--;
+            // Coalesce kills into one end-of-frame checkpoint with the updated roster.
+            if (CoopRoom.Playing) GameSaveHost.RequestCheckpoint();
+            if (wave.remaining != 0) return;
             wave.rewardPoint = position + Vector3.up * .5f;
             TryDropChallengeReward(ref wave);
         }
 
         private void TryDropChallengeReward(ref ChallengeWave wave)
         {
-            if (playerStats && XPGemManager.For(playerStats).DropPickup(PickupType.FreeChest, wave.rewardPoint, 1f))
+            if (playerStats && XPGemManager.For(playerStats).DropPickup(PickupType.FreeChest, wave.rewardPoint, 1f, shareChest: false))
+            {
                 wave = default;
+                if (CoopRoom.Playing) GameSaveHost.RequestCheckpoint();
+            }
         }
 
         private void RestoreChallenges(SavedWorld saved)
@@ -160,7 +175,7 @@ namespace MiningSimulator.Ores
             System.Array.Clear(challenges, 0, challenges.Length);
             nextChallengeWave = 0;
             bossCurses = remainingPortalBosses = pendingPortalBosses = 0;
-            cursedEncounter = portalBossActive = StageExitReady = false;
+            cursedEncounter = portalBossActive = StageExitReady = godPortalEncounter = false;
             bossShrinePosition = null;
             nextShrineSpawnAttempt = shrineNoticeUntil = 0f;
         }

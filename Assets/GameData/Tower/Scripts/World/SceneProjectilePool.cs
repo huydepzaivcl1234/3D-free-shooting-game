@@ -25,6 +25,7 @@ namespace MiningSimulator.Ores
         sealed class Bucket
         {
             public int capacity;
+            public float lastUse;
             public readonly Stack<ProjectilePoolMember> free = new();
         }
 
@@ -47,6 +48,7 @@ namespace MiningSimulator.Ores
             var key = (prefab, typeof(T));
             if (!pool.buckets.TryGetValue(key, out var bucket))
             { bucket = new Bucket(); pool.buckets.Add(key, bucket); }
+            bucket.lastUse = Time.unscaledTime;
             bucket.capacity = Mathf.Max(0, capacity);
             ProjectilePoolMember member = null;
             while (bucket.free.Count > 0 && member == null)
@@ -91,7 +93,28 @@ namespace MiningSimulator.Ores
                 bucket.free.Count >= bucket.capacity || pool.stored >= pool.maximumStored)
             { pool.DiscardedCount++; Discard(projectile); return; }
             member.transform.SetParent(pool.storage, false);
+            bucket.lastUse = Time.unscaledTime;
             bucket.free.Push(member); pool.stored++;
+        }
+
+        float nextTrim;
+        void Update()
+        {
+            if (stored == 0 || Time.unscaledTime < nextTrim) return;
+            nextTrim = Time.unscaledTime + .5f;
+            int budget = 8;
+            foreach (var bucket in buckets.Values)
+            {
+                if (Time.unscaledTime - bucket.lastUse < 15f) continue;
+                while (bucket.free.Count > 4)
+                {
+                    var member = bucket.free.Pop();
+                    if (member) Discard(member.gameObject);
+                    stored--;
+                    DiscardedCount++;
+                    if (--budget == 0) return;
+                }
+            }
         }
 
         static void Discard(GameObject projectile)

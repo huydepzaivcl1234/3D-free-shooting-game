@@ -28,7 +28,6 @@ namespace MiningSimulator.Ores
         private Coroutine animationRoutine;
         private bool initialized;
         private bool hovered;
-        private bool pressed;
         private bool acceptedPointerPress;
 
         public void Configure(float configuredHoverScale, float configuredHoverPunchScale,
@@ -116,7 +115,6 @@ namespace MiningSimulator.Ores
         {
             StopAnimation();
             hovered = false;
-            pressed = false;
             acceptedPointerPress = false;
             if (initialized && target != null)
             {
@@ -136,7 +134,6 @@ namespace MiningSimulator.Ores
         public void OnPointerExit(PointerEventData eventData)
         {
             hovered = false;
-            pressed = false;
             acceptedPointerPress = false;
             PlaySingle(1f, hoverSettleDuration);
         }
@@ -148,7 +145,6 @@ namespace MiningSimulator.Ores
                 return;
             }
 
-            pressed = true;
             acceptedPointerPress = true;
             PlaySingle(pressedScale, pressDuration);
         }
@@ -160,7 +156,6 @@ namespace MiningSimulator.Ores
                 return;
             }
 
-            pressed = false;
             PlaySingle(hovered && CanAnimate() ? hoverScale : 1f, hoverSettleDuration);
         }
 
@@ -185,7 +180,6 @@ namespace MiningSimulator.Ores
         public void OnDeselect(BaseEventData eventData)
         {
             hovered = false;
-            pressed = false;
             PlaySingle(1f, hoverSettleDuration);
         }
 

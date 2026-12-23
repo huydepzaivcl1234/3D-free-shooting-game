@@ -34,22 +34,19 @@ namespace MiningSimulator.Ores
         {
             public int version=1;
             public float elapsed,credit,overtimeCredit;
+            public float hostileHealthScale;
             public float skullRunSeconds, skullClearSeconds;
             public bool skullDefeated;
             public SkullFightState skullFight;
-            public bool hasOvertimeMusicPosition;
-            public float overtimeMusicPosition;
             public bool godShrinePlaced,godShrineUsed;
             public Vector3 godShrinePoint;
             public List<GodShrineState> godShrines;
-            public bool hasQuest;
-            public QuestNpcEncounter.QuestEncounter quest;
             public int spawnPacingVersion,spawnKills;public bool initialMonsterSpawned;
             public int pendingStageSpawns;
             public int directorStage, directorMinibossMask;
             public float directorDifficultyBonus;
             public int bossCurses, pendingPortalBosses, challengeSize, challengeDefeated, challengePending;
-            public bool cursedEncounter;
+            public bool cursedEncounter, godPortalEncounter;
             public Vector3 challengeAnchor;
             public ChallengeWave[] challenges;
             public bool directorRunComplete, eliteChestDropped;
@@ -57,9 +54,8 @@ namespace MiningSimulator.Ores
             public Vector3 bossShrinePosition;
             public string playerId;
             public RunCheckpoint.State runtime;
-            public AluneMeteorEvent.Saved alune;
-            public int day,eventKind,thiefDay,thieves;
-            public bool eventAnnouncement,skullRolled,skullPending;
+            public int day,thiefDay,thieves;
+            public bool skullRolled,skullPending;
             public Vector3 playerPosition;
             public List<SavedMonster> monsters=new();
         }
@@ -74,7 +70,51 @@ namespace MiningSimulator.Ores
         [SerializeField, Tooltip("Optional permanent save ID. Give additional zones in the same world distinct IDs and do not rename them.")]
         private string worldSaveId;
         private const string ShippedLegacyWorldKey = "Survivor.WorldMonsters.v1/Assets/Scenes/SampleScene.unity/Map/Mushroom Spawn Zone";
-        private string StableWorldSaveKey => "Survivor.WorldMonsters.v2/" +
+        private const string WorldSavePrefix = "Survivor.WorldMonsters.v2/";
+        internal static bool HasSavedRun => GameSave.HasKey(WorldSavePrefix + "world-1") ||
+            GameSave.HasKey(ShippedLegacyWorldKey);
+        internal const string CompletedRunArchiveKey = "Survivor.LastCompletedRun.v1";
+        private const string LegacyWorldSavePrefix = "Survivor.WorldMonsters.v1/";
+        private static readonly string[] NewRunSections =
+        {
+            WorldSavePrefix + "world-1", WorldSavePrefix + "world-2",
+            ShippedLegacyWorldKey, ShippedLegacyWorldKey + "/World2",
+            "MiningSimulator.PlayerProgress.v1", "MiningSimulator.DayNight.v1",
+            "Survivor.SupportUpgrades.v1", "Survivor.AbilityLoot.v1", "Survivor.DailyLoot.v1",
+            "ChestDefense.PlacedTowers.v1", "BaseTreasureChest.v1.Level",
+            "BaseTreasureChest.v1.XP", "BaseTreasureChest.v1.Health",
+            "Player.GunSpecialUpgrades.v1", "World.GodBoss.Appearance.v2", PlayerWallet.MoneySaveKey
+        };
+        [Serializable] private sealed class RunOutcome { public int version; public bool skullDefeated; }
+
+        internal static bool PrepareCompletedRunForPlay(GameSaveStore store)
+        {
+            string current = WorldSavePrefix + "world-1";
+            // The active stable checkpoint wins over a stale legacy checkpoint.
+            string json = store.Contains(current) ? store.Get(current, null) : store.Get(ShippedLegacyWorldKey, null);
+            if (string.IsNullOrEmpty(json)) return true;
+            try
+            {
+                var outcome = JsonUtility.FromJson<RunOutcome>(json);
+                if (outcome == null || outcome.version != 1 || !outcome.skullDefeated) return true;
+            }
+            catch (ArgumentException) { return true; } // Existing restore safeguards own invalid saves.
+
+            // Run gold resets to the gameplay wallet default; account gems and unlocks stay.
+            var keys = new HashSet<string>(NewRunSections, StringComparer.Ordinal);
+            foreach (string key in store.SectionKeys)
+                if (key.StartsWith(WorldSavePrefix, StringComparison.Ordinal) ||
+                    key.StartsWith(LegacyWorldSavePrefix, StringComparison.Ordinal) ||
+                    key.StartsWith("Survivor.UnityTerrain.TileSeed/", StringComparison.Ordinal) ||
+                    key.StartsWith("Survivor.UnityTerrain.Seed/", StringComparison.Ordinal) ||
+                    key.StartsWith("Survivor.TerracedArena.Seed/", StringComparison.Ordinal))
+                    keys.Add(key);
+            if (!store.ArchiveAndClearRun(keys, CompletedRunArchiveKey)) return false;
+            TowerWorldSave.EndRunCache();
+            return true;
+        }
+
+        private string StableWorldSaveKey => WorldSavePrefix +
             (!string.IsNullOrWhiteSpace(worldSaveId) ? worldSaveId.Trim() :
                 spawnWorld == MonsterSpawnWorld.World2 ? "world-2" : "world-1");
 
@@ -135,14 +175,14 @@ namespace MiningSimulator.Ores
             }
         }
 
-        public static void CaptureWorldsIfDue(bool stopping=false,bool force=false, bool checkpoint=false)
+        public static bool CaptureWorldsIfDue(bool stopping=false,bool force=false, bool checkpoint=false)
         {
             if (RunCheckpoint.IsRestoring || HasWorldRestoreInProgress || GameSave.WorldRestoreFailed ||
-                worldStopping || !Application.isPlaying) return;
+                worldStopping || !Application.isPlaying) return false;
             if (!checkpoint && !stopping && UsesCheckpointSaves)
             {
                 if (force) GameSaveHost.RequestCheckpoint();
-                return;
+                return false;
             }
             worldSaveRequested |= checkpoint || force || Time.unscaledTime >= nextWorldSave;
             bool busy = false;
@@ -154,7 +194,7 @@ namespace MiningSimulator.Ores
                 busy |= zone.pendingWorldJson != null;
             }
 #endif
-            if (!stopping && !checkpoint && (!worldSaveRequested || busy)) return;
+            if (!stopping && !checkpoint && (!worldSaveRequested || busy)) return false;
 
             worldSaveRequested = false;
             nextWorldSave = Time.unscaledTime + 15f;
@@ -166,6 +206,7 @@ namespace MiningSimulator.Ores
                 includeRuntime = false;
             }
             if (stopping) worldStopping = true;
+            return !includeRuntime;
         }
 #if !UNITY_WEBGL || UNITY_EDITOR
         private void PublishWorldJson()
@@ -187,15 +228,7 @@ namespace MiningSimulator.Ores
             if (background && pendingWorldJson != null) return;
             pendingWorldJson = null;
 #endif
-            var save=new SavedWorld{playerId=RunStateFields.Id(player),elapsed=spawnElapsedSeconds,credit=spawnCredit,overtimeCredit=overtimeCredit,godShrines=godShrines,hasQuest=questNpcEncounter?.State!=null,quest=questNpcEncounter?.State,spawnPacingVersion=1,spawnKills=spawnKills,initialMonsterSpawned=initialMonsterSpawned,playerPosition=player.transform.position,day=SpawnDayNumber,eventKind=(int)CurrentDailyEvent,eventAnnouncement=dailyAnnouncementPending,thiefDay=thiefDay,thieves=spawnedThieves};
-            var track = FirstOvertimeTrack;
-            if (IsOvertime && track)
-            {
-                save.hasOvertimeMusicPosition = true;
-                save.overtimeMusicPosition = pendingOvertimeMusicPosition ??
-                    (audioManager ? audioManager.OvertimeIntroPosition(track) : -1f);
-            }
-            if(alune)save.alune=alune.Capture();
+            var save=new SavedWorld{playerId=RunStateFields.Id(player),elapsed=spawnElapsedSeconds,credit=spawnCredit,overtimeCredit=overtimeCredit,godShrines=godShrines,spawnPacingVersion=1,spawnKills=spawnKills,initialMonsterSpawned=initialMonsterSpawned,playerPosition=player.transform.position,day=SpawnDayNumber,thiefDay=thiefDay,thieves=spawnedThieves};
             save.pendingStageSpawns = pendingStageSpawns;
             save.directorStage = CurrentStage;
             save.directorMinibossMask = minibossMask;
@@ -203,7 +236,9 @@ namespace MiningSimulator.Ores
             save.bossCurses = bossCurses;
             save.pendingPortalBosses = pendingPortalBosses;
             save.cursedEncounter = cursedEncounter;
+            CaptureFoeEncounter(save);
             save.challenges = (ChallengeWave[])challenges.Clone();
+            save.hostileHealthScale = CoopRoom.HostileHealthScale;
             save.directorRunComplete = StageRunComplete;
             save.stageExitReady = StageExitReady;
             save.hasBossShrinePosition = bossShrinePosition.HasValue;
@@ -234,7 +269,15 @@ namespace MiningSimulator.Ores
                     record.speciesId = SavedSpeciesId(entry.prefab.SpeciesData);
                     save.monsters.Add(record);
                 }
-            foreach(var god in GetComponentsInChildren<GodBossController>())if(god.Health&&god.Health.Health>0){var record=new SavedMonster{kind=2,day=god.EncounterDay,appearance=god.AppearanceNumber,godShrineStrength=god.ShrineStrength};record.CaptureHealth(god.Health);save.monsters.Add(record);}
+            foreach (var god in GetComponentsInChildren<GodBossController>())
+            {
+                if (!god.Health || god.Health.Health <= 0f) continue;
+                var record = new SavedMonster { kind = 2, day = god.EncounterDay, appearance = god.AppearanceNumber,
+                    godShrineStrength = god.ShrineStrength, directorVariant = portalGodBosses.Contains(god) ?
+                        StageEnemyVariant.PortalBoss : StageEnemyVariant.Normal };
+                record.CaptureHealth(god.Health);
+                save.monsters.Add(record);
+            }
             if (includeRuntime)
             {
                 if (playerStats) playerStats.SaveProgress(checkpoint: true);
@@ -251,8 +294,6 @@ namespace MiningSimulator.Ores
             // These two records belong to live world systems. The remaining data is a detached capture.
             save.godShrines = new List<GodShrineState>(godShrines.Count);
             foreach (var shrine in godShrines) save.godShrines.Add(new GodShrineState { point = shrine.point, used = shrine.used });
-            if (save.hasQuest)
-                save.quest = JsonUtility.FromJson<QuestNpcEncounter.QuestEncounter>(JsonUtility.ToJson(save.quest));
             pendingWorldJson = Task.Run(() => JsonUtility.ToJson(save));
 #endif
         }
@@ -294,6 +335,23 @@ namespace MiningSimulator.Ores
 
         private IEnumerator RestoreWorld(SavedWorld saved)
         {
+            // Replace only the replicated crowd. Keep local shrine bosses, challenges and allies.
+            if (CoopRoom.Guest)
+                saved.monsters.RemoveAll(record => record == null ||
+                    (record.kind != FoeSaveKind && record.kind != 2 && record.kind != 4 &&
+                     !record.directorVariant.IsPersonalEncounter()));
+            // A disconnect can save the local encounter at solo HP. Restore the
+            // original damage fraction under the party size at re-entry.
+            if (CoopRoom.Guest && saved.hostileHealthScale > 0f)
+            {
+                float ratio = CoopRoom.HostileHealthScale / saved.hostileHealthScale;
+                foreach (var record in saved.monsters)
+                {
+                    if (record.kind != 3 || !record.directorVariant.IsPersonalEncounter()) continue;
+                    record.health *= ratio;
+                    record.maxHealth *= ratio;
+                }
+            }
             bool restoreRuntime = saved.runtime != null;
             var pauseCoordinator = uiCoordinator && uiCoordinator.isActiveAndEnabled ? uiCoordinator : null;
             float fallbackScale = Time.timeScale;
@@ -334,11 +392,6 @@ namespace MiningSimulator.Ores
                             record.crowdClimbHeight = 0f;
                             record.cliffTraversal = default;
                         }
-                    if (saved.quest != null)
-                    {
-                        saved.quest.origin = terrain.RegroundActor(saved.quest.origin);
-                        if (saved.quest.placed) saved.quest.location = terrain.RegroundActor(saved.quest.location);
-                    }
                     if (saved.skullFight != null)
                     {
                         saved.skullFight.position = terrain.RegroundActor(saved.skullFight.position);
@@ -372,17 +425,6 @@ namespace MiningSimulator.Ores
                 skullFight = saved.skullFight;
                 skullHandle = default;
                 RestoreDirector(saved);
-                var track = FirstOvertimeTrack;
-                if (IsOvertime && track)
-                {
-                    // Older checkpoints only stored the stage clock.
-                    float position = saved.hasOvertimeMusicPosition
-                        ? saved.overtimeMusicPosition : spawnElapsedSeconds - CurrentStageDuration;
-                    pendingOvertimeMusicPosition = float.IsFinite(position) && position >= 0f && position < track.length
-                        ? position : null;
-                }
-                if (saved.quest != null && (saved.hasQuest || saved.quest.placed))
-                    questNpcEncounter?.Restore(saved.quest);
                 overtimeCredit=Mathf.Max(0,saved.overtimeCredit);
                 godShrines.Clear();
                 if (saved.godShrines != null)
@@ -393,16 +435,25 @@ namespace MiningSimulator.Ores
                 else{initialMonsterSpawned=saved.monsters.Count>0||saved.elapsed>0;spawnKills=initialMonsterSpawned&&saved.monsters.Count==0?1:0;spawnCredit=0;} // Older saves keep their monsters, discard old burst credits.
                 thiefDay=saved.thiefDay;spawnedThieves=saved.thieves;
                 pendingStageSpawns = StagePhase is { } phase ? Mathf.Clamp(saved.pendingStageSpawns, 0, Mathf.Max(1, phase.batchSize)) : 0;
-                if(saved.day==SpawnDayNumber){scheduledDay=saved.day;CurrentDailyEvent=(DailyEncounterEvent)saved.eventKind;dailyAnnouncementPending=saved.eventAnnouncement;if(additionalRoster&&saved.skullRolled){var roll=new SkullclawNightRoll();roll.Roll(saved.day,saved.skullPending?100:0,0);skullNights[additionalRoster]=roll;}}
+                if(saved.day==SpawnDayNumber){scheduledDay=saved.day;if(additionalRoster&&saved.skullRolled){var roll=new SkullclawNightRoll();roll.Roll(saved.day,saved.skullPending?100:0,0);skullNights[additionalRoster]=roll;}}
                 var roster = BuildSavedRoster();
                 foreach(var record in saved.monsters){
                     if(record==null||record.health<=0)continue;
                     if (TryRestoreHordeRecord(record)) continue;
+                    if (record.kind == FoeSaveKind)
+                    {
+                        if (RestoreFoeEncounter(record, saved, navigation)) RestoredMonsterCount++;
+                        else worldLoadFailed = true;
+                        continue;
+                    }
                     if(record.kind==2){
                         if(!godBossData||!godBossData.prefab){worldLoadFailed=true;continue;}
                         var godMotor = godBossData.prefab.GetComponent<CharacterController>();
                         ResolvePortalRecord(record, saved.runtime, navigation, godMotor);
-                        var god=RentEnemy(godBossData.prefab,record.position,record.rotation,loading:true);if(!god){worldLoadFailed=true;continue;}god.Initialize(this,player,record.day,Mathf.Max(1,record.appearance),record.godShrineStrength);record.RestoreHealth(god.Health);god.transform.localScale=Vector3.Scale(record.scale,new Vector3(1/transform.lossyScale.x,1/transform.lossyScale.y,1/transform.lossyScale.z));god.Defeated+=OnGodDefeated;godBoss=god;RestoredMonsterCount++;continue;
+                        var god=RentEnemy(godBossData.prefab,record.position,record.rotation,loading:true);if(!god){worldLoadFailed=true;continue;}god.Initialize(this,player,record.day,Mathf.Max(1,record.appearance),record.godShrineStrength);record.RestoreHealth(god.Health);god.transform.localScale=Vector3.Scale(record.scale,new Vector3(1/transform.lossyScale.x,1/transform.lossyScale.y,1/transform.lossyScale.z));if (record.directorVariant == StageEnemyVariant.PortalBoss) BindPortalGod(god);
+                        else { god.Defeated += OnGodDefeated; godBoss = god; }
+                        RestoredMonsterCount++;
+                        continue;
                     }
                     MonsterSpawnEntry entry = FindSavedEntry(roster, record);
                     if(entry==null){worldLoadFailed=true;continue;}
@@ -429,7 +480,6 @@ namespace MiningSimulator.Ores
                     ReportWorldRestoreFailure("One or more saved enemies could not be restored.");
                     yield break;
                 }
-                if(saved.alune!=null)Alune.Restore(saved.alune);else if(alune)alune.Clear();
                 restoringWorld=false;
                 if (restoreRuntime)
                 {

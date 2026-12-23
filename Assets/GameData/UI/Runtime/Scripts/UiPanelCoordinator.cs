@@ -20,7 +20,6 @@ namespace MiningSimulator.Ores
         [SerializeField] private RectTransform upgradePanel;
         [SerializeField] private RectTransform rebirthPanel;
         [SerializeField] private RectTransform audioSettingsPanel;
-        [SerializeField] private RectTransform npcProgressHud;
         [SerializeField] private RectTransform inventoryMenuButton;
         [SerializeField] private RectTransform inventoryPanel;
         [SerializeField] private RectTransform effectToast;
@@ -36,7 +35,6 @@ namespace MiningSimulator.Ores
         private Vector2 rebirthPanelHome;
         private Vector2 audioSettingsHome;
         private Vector2 inventoryPanelHome;
-        private Vector2 npcProgressHome;
         private RectTransform currentModal;
         private RectTransform activeModal
         {
@@ -46,7 +44,14 @@ namespace MiningSimulator.Ores
         private bool ownsGameplayPause;
         private bool runeSessionPausesClock;
         private float timeScaleBeforeModal;
-        internal bool HoldsGameplayClock => BlocksGameplay || runeSessionPausesClock;
+        private bool deathPaused;
+        internal bool HoldsGameplayClock => !CoopRoom.Playing && (BlocksGameplay || runeSessionPausesClock || deathPaused);
+
+        internal void SetDeathPause(bool value)
+        {
+            deathPaused = value;
+            SyncGameplayPause();
+        }
 
         // The rune UI still allows player movement in unscaled time. It shares
         // clock ownership with screen modals, but is not itself a blocking modal.
@@ -73,24 +78,15 @@ namespace MiningSimulator.Ores
                 Time.timeScale = timeScaleBeforeModal;
             }
         }
-        internal bool RestoreAfterDeathSlowMotion(float deathScale, float gameplayScale)
-        {
-            if (!ownsGameplayPause || !HoldsGameplayClock) return false;
-            if (Mathf.Approximately(timeScaleBeforeModal, deathScale))
-                timeScaleBeforeModal = gameplayScale;
-            return true;
-        }
-
         private bool initialized;
         private GameMainMenu pauseMenu;
-        private bool hideSurvivorSettingsShortcut;
         private readonly Dictionary<RectTransform, Vector2> additionalPanelHomes = new();
         private RectTransform transparentBackdropPanel;
         private CanvasGroup backdropGroup;
         private RectTransform backdropRect;
         private Coroutine backdropRoutine;
         private readonly Dictionary<CanvasGroup, HudState> additionalHudStates = new();
-        private readonly List<RectTransform> additionalHudRoots = new();
+        private readonly Dictionary<RectTransform, CanvasGroup> additionalHudRoots = new();
         private bool suppressingAdditionalHud;
         private float additionalHudHiddenAt;
         private bool menuOpen;
@@ -164,7 +160,7 @@ namespace MiningSimulator.Ores
             if (panel != null) questPanel = panel;
         }
 
-        private float TransitionDuration => uiData != null ? uiData.PanelTransitionDuration : 0.28f;
+        internal float TransitionDuration => uiData != null ? uiData.PanelTransitionDuration : 0.28f;
         private void Awake()
         {
             ResolveOptionalHudReferences();
@@ -176,10 +172,7 @@ namespace MiningSimulator.Ores
         {
             ResolveOptionalHudReferences();
             HideMenuShortcuts();
-            pauseMenu = FindFirstObjectByType<GameMainMenu>(FindObjectsInactive.Include);
-            hideSurvivorSettingsShortcut = pauseMenu != null && pauseMenu.HasSharedSettings &&
-                audioMenuButton != null && audioMenuButton.GetComponentInParent<Canvas>(true)?.name == "Survivor HUD Canvas";
-            if (hideSurvivorSettingsShortcut) audioMenuButton.gameObject.SetActive(false);
+            pauseMenu = FindAnyObjectByType<GameMainMenu>(FindObjectsInactive.Include);
             CacheHomePositions();
             activeModal = activeModal != null ? activeModal : FindActiveModal();
             if (activeModal != null)
@@ -201,10 +194,14 @@ namespace MiningSimulator.Ores
 
         private void Update()
         {
-            if (hideSurvivorSettingsShortcut && !pauseMenu.IsOpen && !BlocksGameplay && Time.timeScale > 0f &&
-                !TowerPlacement.IsPlacing &&
-                Keyboard.current?.escapeKey.wasPressedThisFrame == true)
-                pauseMenu.OpenFromGameplay();
+            if (!pauseMenu || !pauseMenu.HasSharedSettings || pauseMenu.IsOpen || MenuSceneHandoff.InTransition ||
+                Keyboard.current?.escapeKey.wasPressedThisFrame != true ||
+                gameObject.scene.path != MenuSceneHandoff.GameplayScenePath) return;
+
+            if (audioSettingsPanel != null && IsOpenPanel(audioSettingsPanel))
+                pauseMenu.SharedSettings.CloseFromMenu();
+            else if (!BlocksGameplay && Time.timeScale > 0f && !TowerPlacement.IsPlacing)
+                pauseMenu.SharedSettings.OpenPanel();
         }
 
         public void OpenPanel(RectTransform panel)
@@ -320,7 +317,6 @@ namespace MiningSimulator.Ores
             rebirthPanelHome = GetPosition(rebirthPanel);
             audioSettingsHome = GetPosition(audioSettingsPanel);
             inventoryPanelHome = GetPosition(inventoryPanel);
-            npcProgressHome = GetPosition(npcProgressHud);
             initialized = true;
         }
 
@@ -414,8 +410,7 @@ namespace MiningSimulator.Ores
             FadeBasePanel(shopPanel, visible);
             FadeBasePanel(pcQuickActions, visible);
             FadeBasePanel(rebirthHud, visible);
-            if (!hideSurvivorSettingsShortcut) FadeBasePanel(audioMenuButton, visible);
-            FadeBasePanel(npcProgressHud, visible);
+            FadeBasePanel(audioMenuButton, visible);
             FadeBasePanel(VisibleDock(), visible);
             if (!IsInDock(inventoryMenuButton)) FadeBasePanel(inventoryMenuButton, visible);
             FadeBasePanel(effectToast, visible);
@@ -448,8 +443,7 @@ namespace MiningSimulator.Ores
             SetBasePanelImmediately(shopPanel, visible);
             SetBasePanelImmediately(pcQuickActions, visible);
             SetBasePanelImmediately(rebirthHud, visible);
-            if (!hideSurvivorSettingsShortcut) SetBasePanelImmediately(audioMenuButton, visible);
-            SetBasePanelImmediately(npcProgressHud, visible);
+            SetBasePanelImmediately(audioMenuButton, visible);
             SetBasePanelImmediately(VisibleDock(), visible);
             if (!IsInDock(inventoryMenuButton)) SetBasePanelImmediately(inventoryMenuButton, visible);
             SetBasePanelImmediately(effectToast, visible);
@@ -459,7 +453,7 @@ namespace MiningSimulator.Ores
         private bool IsExistingHudRoot(Transform root)
         {
             RectTransform[] known = { shopPanel, pcQuickActions, rebirthHud, audioMenuButton,
-                npcProgressHud, dock, inventoryMenuButton, effectToast, gemHud, shopMenuButton, questMenuButton };
+                dock, inventoryMenuButton, effectToast, gemHud, shopMenuButton, questMenuButton };
             foreach (var item in known)
                 if (item != null && (item == root || item.IsChildOf(root))) return true;
             return false;
@@ -492,7 +486,8 @@ namespace MiningSimulator.Ores
             {
                 Canvas canvas = shopPanel != null ? shopPanel.GetComponentInParent<Canvas>() :
                     activeModal != null ? activeModal.GetComponentInParent<Canvas>() : null;
-                if (canvas == null) return;
+                // A root-level modal canvas owns its children; none of them are gameplay HUD.
+                if (canvas == null || canvas.transform == activeModal) return;
                 suppressingAdditionalHud = true;
                 additionalHudHiddenAt = Time.unscaledTime + (immediate ? 0 : TransitionDuration);
                 foreach (Transform child in canvas.transform)
@@ -501,8 +496,9 @@ namespace MiningSimulator.Ores
                     if (child.GetComponentInChildren<UnityEngine.UI.Graphic>(true) == null) continue;
                     var root = child as RectTransform;
                     if (root == null) continue;
-                    if (!additionalHudRoots.Contains(root)) additionalHudRoots.Add(root);
-                    CaptureAndHide(GetCanvasGroup(root), immediate);
+                    var rootGroup = GetCanvasGroup(root);
+                    additionalHudRoots[root] = rootGroup;
+                    CaptureAndHide(rootGroup, immediate);
                     // A nested group can bypass its parent's alpha; suppress it explicitly too.
                     foreach (var nested in root.GetComponentsInChildren<CanvasGroup>(true))
                         if (nested.ignoreParentGroups) CaptureAndHide(nested, immediate);
@@ -557,10 +553,11 @@ namespace MiningSimulator.Ores
                 foreach (var health in CharacterHealth.ActiveSupportAllies)
                     if (health) HideWorldBar(health.HealthBar);
             }
-            foreach (var root in additionalHudRoots)
+            foreach (var pair in additionalHudRoots)
             {
+                var root = pair.Key;
                 if (root == null || !root.gameObject.activeInHierarchy || ContainsModal(root)) continue;
-                var group = root.GetComponent<CanvasGroup>();
+                var group = pair.Value;
                 if (group != null)
                 {
                     group.interactable = false; group.blocksRaycasts = false;
@@ -583,7 +580,7 @@ namespace MiningSimulator.Ores
                 worldBarStates.Clear();
                 return;
             }
-            foreach (var health in FindObjectsByType<CharacterHealth>(FindObjectsSortMode.None))
+            foreach (var health in FindObjectsByType<CharacterHealth>())
                 HideWorldBar(health.HealthBar);
         }
         private void HideWorldBar(Transform root)
@@ -623,7 +620,6 @@ namespace MiningSimulator.Ores
             if (panel == rebirthPanel) return rebirthPanelHome;
             if (panel == audioSettingsPanel) return audioSettingsHome;
             if (panel == inventoryPanel) return inventoryPanelHome;
-            if (panel == npcProgressHud) return npcProgressHome;
             if (panel != null && additionalPanelHomes.TryGetValue(panel, out Vector2 home))
                 return home;
             return GetPosition(panel);

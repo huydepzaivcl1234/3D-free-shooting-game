@@ -25,7 +25,7 @@ namespace MiningSimulator.Ores
         private static void SceneLoaded(Scene scene,LoadSceneMode mode)=>Attach();
         private static void Attach()
         {
-            foreach(var camera in Object.FindObjectsByType<Camera>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+            foreach(var camera in Object.FindObjectsByType<Camera>(FindObjectsInactive.Include))
                 if(camera.CompareTag("MainCamera")&&!camera.GetComponent<MiningRenderDistance>())
                     camera.gameObject.AddComponent<MiningRenderDistance>();
         }

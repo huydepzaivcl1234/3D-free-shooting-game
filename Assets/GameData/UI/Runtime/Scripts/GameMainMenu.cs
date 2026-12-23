@@ -14,6 +14,7 @@ namespace MiningSimulator.Ores
     {
         [Tooltip("Use authored Play / Settings / Quit buttons without the legacy themed pages or transitions.")]
         [SerializeField] private bool simpleMenu;
+        [SerializeField] private GameObject standaloneProfile;
         [Header("Data and pages")]
         [SerializeField] private MainMenuData data;
         [SerializeField] private GameEconomyData gameData;
@@ -159,7 +160,6 @@ namespace MiningSimulator.Ores
             }
 
             RefreshAudioControls();
-            audioManager?.PlayMainMenuMusic();
             if(!simpleMenu)PlayEntrance();
             SelectButton(playButton);
         }
@@ -186,7 +186,7 @@ namespace MiningSimulator.Ores
             else if (skinMenu && skinMenu.HandleEscape())
                 return;
             else if (openedFromGameplay && simpleMenu && !modalOpen && !closing)
-                FinishPlay();
+                PlaySelectedGame();
         }
 
         private void OnDisable()
@@ -213,7 +213,19 @@ namespace MiningSimulator.Ores
 
             if (simpleMenu)
             {
-                if (skinMenu.IsPresentationReady) PlaySelectedGame();
+                if (!skinMenu.IsPresentationReady || MenuSceneHandoff.InTransition) return;
+                if (standaloneProfile)
+                {
+                    if (!GameSave.Store.Writable) { ShowMenuMessage(GameSave.Store.LastError); return; }
+                    if (MenuSceneHandoff.Cold(standaloneProfile, RecoverColdHandoff))
+                    {
+                        closing = true;
+                        canvasGroup.interactable = false;
+                    }
+                    else ShowWorldWaiting();
+                    return;
+                }
+                PlaySelectedGame();
                 return;
             }
             ResolvePlaySelection();
@@ -244,9 +256,15 @@ namespace MiningSimulator.Ores
 
             if (simpleMenu)
             {
+                if (MenuSceneHandoff.InTransition) return;
                 closing = true;
-                if (openedFromGameplay || !skinMenu || !skinMenu.TryPlayStartupTransition(data, FinishPlay))
-                    FinishPlay();
+                if (openedFromGameplay || skinMenu && skinMenu.UsesForest)
+                {
+                    if (openedFromGameplay) MenuSceneHandoff.Warm(FinishPlay);
+                    else MenuSceneHandoff.Warm(null, FinishWhenReady, CancelWaitingForWorld);
+                    return;
+                }
+                if (!skinMenu || !skinMenu.TryPlayStartupTransition(data, FinishPlay)) FinishPlay();
                 return;
             }
             closing = true;
@@ -275,12 +293,74 @@ namespace MiningSimulator.Ores
                 .OnComplete(this, static menu => menu.FinishPlay());
         }
 
+        // The fade already covers this load. Keep startup preparation, without loading
+        // a second additive copy of the forest, cameras and shop to discard immediately.
+        internal bool TryFinishColdHandoff()
+        {
+            if (!skinMenu || !skinMenu.StartupPrepared || RunCheckpoint.IsRestoring) return false;
+            FinishPlay();
+            return !IsOpen;
+        }
+
+        internal void RestoreMenuPresentation()
+        {
+            if (skinMenu) skinMenu.RestorePresentation();
+        }
+
+        private bool FinishWhenReady()
+        {
+            if (!IsOpen) return true;
+            if (GameSave.WorldRestoreFailed) { closing = false; return true; }
+            if (!skinMenu || !skinMenu.IsPresentationReady || !skinMenu.StartupPrepared || RunCheckpoint.IsRestoring) return false;
+            FinishPlay();
+            return true;
+        }
+
+        internal void ShowWorldWaiting() => ShowMenuMessage(MiningLocalization.Text(
+            "The world is still loading. You can try Play again.", "Ban do van dang tai. Ban co the bam Play lai."));
+
+        private void RecoverColdHandoff(string error)
+        {
+            if (CoopRoom.Playing) CoopRoom.Current.Close();
+            PauseGameplay();
+            ShowImmediately();
+            if (string.IsNullOrWhiteSpace(error)) ShowWorldWaiting();
+            else ShowMenuMessage(error);
+        }
+
+        private void CancelWaitingForWorld() { closing = false; ShowWorldWaiting(); }
+
+        private void ShowMenuMessage(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) message = GameSave.WorldRestoreError;
+            var notifier = FindAnyObjectByType<MiningUnlockNotifier>();
+            if (notifier) notifier.ShowToast(message);
+            else Debug.LogWarning(message, this);
+        }
+
         public void OpenFromGameplay()
         {
-            if (!enabled || gameObject.activeSelf)
+            if (!enabled || gameObject.activeSelf || MenuSceneHandoff.InTransition || SkullVictoryPresentation.IsActive) return;
+            if (simpleMenu && !GameSave.WorldRestoreFailed &&
+                gameObject.scene.path == MenuSceneHandoff.GameplayScenePath)
             {
+                float previousScale = Time.timeScale;
+                if (MenuSceneHandoff.ReturnToMenu(error =>
+                {
+                    Time.timeScale = previousScale;
+                    ShowMenuMessage(error ?? MiningLocalization.TextKey("MENU_CHECKPOINT_FAILED",
+                        "The run could not be saved. You are still in the game."));
+                }))
+                    Time.timeScale = 0f;
+                else ShowWorldWaiting();
                 return;
             }
+            if (simpleMenu) MenuSceneHandoff.Warm(OpenFromGameplayCovered, () => skinMenu && skinMenu.IsPresentationReady);
+            else OpenFromGameplayCovered();
+        }
+
+        private void OpenFromGameplayCovered()
+        {
 
             SetRespawnMenuOpen();
             openedFromGameplay = true;
@@ -293,7 +373,6 @@ namespace MiningSimulator.Ores
             if (simpleMenu)
             {
                 ShowImmediately();
-                audioManager?.PlayMainMenuMusic();
                 skinMenu.SetResumeLabel();
                 return;
             }
@@ -303,7 +382,6 @@ namespace MiningSimulator.Ores
             ResetPlayTransition();
             ShowImmediately();
             RefreshAudioControls();
-            audioManager?.PlayMainMenuMusic();
             if(!simpleMenu)PlayEntrance();
             SelectButton(playButton);
         }
@@ -330,7 +408,7 @@ namespace MiningSimulator.Ores
         internal void OpenShopFor(Button source)
         {
             if (IsOpen && !closing && (panelCoordinator == null || !panelCoordinator.HasOpenModal))
-                shopPanel?.Open(source, !openedFromGameplay);
+                shopPanel?.Open(source, !openedFromGameplay, skinMenu);
         }
 
         public void OpenQuest() => OpenQuestFor(questButton);
@@ -346,6 +424,11 @@ namespace MiningSimulator.Ores
 
         public void CloseSettings()
         {
+            if (sharedSettingsPanel)
+            {
+                sharedSettingsPanel.CloseFromMenu();
+                return;
+            }
             audioManager?.SaveVolumeSettings();
             SwitchPage(settingsView, mainView, mainViewGroup);
             SelectButton(settingsButton);
@@ -433,7 +516,6 @@ namespace MiningSimulator.Ores
             }
             ResolvePlaySelection();
             playSelection?.MarkGameStarted();
-            audioManager?.PlayWorldAmbience();
             ReleaseGameplayPause();
             // Play explicitly starts the run even if a restored checkpoint was captured while paused.
             if (simpleMenu && !RuneStation.PlayerUsesRuneTime &&
@@ -595,16 +677,16 @@ namespace MiningSimulator.Ores
             }
             if (audioManager == null)
             {
-                audioManager = FindFirstObjectByType<MiningAudioManager>(
+                audioManager = FindAnyObjectByType<MiningAudioManager>(
                     FindObjectsInactive.Include);
             }
             if (wallet == null)
             {
-                wallet = FindFirstObjectByType<PlayerWallet>(FindObjectsInactive.Include);
+                wallet = FindAnyObjectByType<PlayerWallet>(FindObjectsInactive.Include);
             }
             ResolvePlaySelection();
-            if (shopPanel == null) shopPanel = FindFirstObjectByType<GemShopPanel>(FindObjectsInactive.Include);
-            questPanel = FindFirstObjectByType<MiningQuestPanel>(FindObjectsInactive.Include);
+            if (shopPanel == null) shopPanel = FindAnyObjectByType<GemShopPanel>(FindObjectsInactive.Include);
+            questPanel = FindAnyObjectByType<MiningQuestPanel>(FindObjectsInactive.Include);
             gameData ??= wallet != null ? wallet.GameData : null;
             if (simpleMenu) return data && canvasGroup && sharedSettingsPanel;
             return data != null && canvasGroup != null && card != null &&
@@ -700,7 +782,7 @@ namespace MiningSimulator.Ores
 
         private void ReleaseGameplayPause()
         {
-            if(quitting)return;
+            if (quitting || standaloneProfile && !standaloneProfile.activeSelf) return;
             if(panelCoordinator){if(panelCoordinator.isActiveAndEnabled)panelCoordinator.SetMainMenuOpen(false);return;}
             if (!ownsGameplayPause)
             {

@@ -9,6 +9,7 @@ namespace GameData.Player.Script
         private sealed class CubeShot
         {
             public GameObject visual;
+            public Transform pose;
             public CharacterHealth target;
             public uint targetLease;
             public EnemyHandle nativeTarget;
@@ -20,7 +21,7 @@ namespace GameData.Player.Script
         }
         private readonly List<CubeShot> cubeShots=new();
         private readonly List<CharacterHealth> cubeVictims=new();
-        private readonly List<EnemyHandle> nativeCubeVictims = new(128);
+        private readonly List<EnemyHandle> nativeCubeVictims = new(MonsterSpawnZone.MaximumLivingMonsters);
         private GameObject chargingCube;
         private Material cubeMaterial;
         private float cubeCharge;
@@ -36,7 +37,31 @@ namespace GameData.Player.Script
             if(impact)CubeImpactSoundsPlayed++;else CubeLaunchSoundsPlayed++;
         }
         public float CubeChargeProgress=>Mathf.Clamp01(cubeCharge/Mathf.Max(.1f,Settings.epic.chargedCube.chargeSeconds));
-        public int ActiveCubeProjectiles=>cubeShots.FindAll(s=>s.active).Count;
+        public int ActiveCubeProjectiles
+        {
+            get
+            {
+                int count = 0;
+                foreach (var shot in cubeShots) if (shot.active) count++;
+                return count;
+            }
+        }
+
+        private CubeShot AddCubeShot()
+        {
+            var shot = new CubeShot { visual = CreateCube("Arcane Cube - projectile", true) };
+            shot.pose = shot.visual.transform;
+            shot.visual.SetActive(false);
+            cubeShots.Add(shot);
+            return shot;
+        }
+
+        private CubeShot RentCubeShot()
+        {
+            foreach (var shot in cubeShots)
+                if (!shot.active) return shot;
+            return AddCubeShot();
+        }
         private float CubeSizeMultiplier=>1+Mathf.Max(0,stats?stats.UpgradeBonus(SurvivorUpgradeId.ProjectileSize):0)*.01f;
         public float CubeBlastRadius=>Settings.epic.chargedCube.radius.At(Level(SurvivorUpgradeId.ChargedCube))*CubeSizeMultiplier;
         public float CubeFullSize=>Settings.epic.chargedCube.fullSize*(1+Settings.epic.chargedCube.sizePercent.At(Level(SurvivorUpgradeId.ChargedCube))*.01f)*CubeSizeMultiplier;
@@ -66,7 +91,13 @@ namespace GameData.Player.Script
             if(level<=0){ResetCube();return;}
             StepCubeShots(dt);
             var rule=Settings.epic.chargedCube;
-            if(!chargingCube)chargingCube=CreateCube("Arcane Cube - charging");
+            if (!chargingCube)
+            {
+                chargingCube = CreateCube("Arcane Cube - charging");
+                if (!cubeAudio) cubeAudio = FindAnyObjectByType<MiningAudioManager>();
+                // Prepare the regular shot and its repeat while the charge begins.
+                while (cubeShots.Count < 2) AddCubeShot();
+            }
             chargingCube.SetActive(true);
             if(cubeMaterial)cubeMaterial.color=rule.color;
             cubeCharge=Mathf.Min(Mathf.Max(.1f,rule.chargeSeconds),cubeCharge+dt);
@@ -94,16 +125,16 @@ namespace GameData.Player.Script
 
         private void LaunchCube(CharacterHealth target, EnemyHandle handle, Vector3 destination, float damage, int repeat)
         {
-            CubeShot shot=cubeShots.Find(s=>!s.active);
-            if(shot==null){shot=new CubeShot{visual=CreateCube("Arcane Cube - projectile",true)};cubeShots.Add(shot);}
+            CubeShot shot = RentCubeShot();
+
             shot.target=target;shot.targetLease=target?target.PoolLease:0;shot.nativeTarget=handle;shot.destination=destination;shot.damage=damage;shot.radius=CubeBlastRadius;shot.type=Settings.epic.chargedCube.damageType;
             shot.repeatLevel = repeat;
             Vector3 origin = chargingCube.transform.position;
             if (repeat > 0) origin += transform.right * Mathf.Clamp(CubeFullSize * .35f, .15f, .6f);
-            shot.visual.transform.SetPositionAndRotation(origin,chargingCube.transform.rotation);
-            shot.visual.transform.localScale=Vector3.one*CubeFullSize;shot.visual.SetActive(true);shot.active=true;
-            shot.remaining=Mathf.Max(.01f,Vector3.Distance(shot.visual.transform.position,shot.destination)/Mathf.Max(.01f,combat.ProjectileSpeed));
-            if (repeat == 0) PlayCubeSound(false,shot.visual.transform.position);
+            shot.pose.SetPositionAndRotation(origin,chargingCube.transform.rotation);
+            shot.pose.localScale=Vector3.one*CubeFullSize;shot.visual.SetActive(true);shot.active=true;
+            shot.remaining=Mathf.Max(.01f,Vector3.Distance(shot.pose.position,shot.destination)/Mathf.Max(.01f,combat.ProjectileSpeed));
+            if (repeat == 0) PlayCubeSound(false,shot.pose.position);
             CubesLaunched++;
         }
         private void StepCubeShots(float dt)
@@ -117,18 +148,18 @@ namespace GameData.Player.Script
                     if (!shot.target || shot.target.PoolLease != shot.targetLease || !shot.target.IsTargetable)
                     {
                         var previous = shot.target;
-                        shot.target = Nearest(shot.visual.transform.position, combat.AttackRange, previous);
+                        shot.target = Nearest(shot.pose.position, combat.AttackRange, previous);
                         shot.targetLease = shot.target ? shot.target.PoolLease : 0;
                     }
                     if (shot.target) shot.destination = CubeTargetPoint(shot.target);
                     else if (native)
                     {
-                        shot.nativeTarget = native.GetNearestEnemy(shot.visual.transform.position, combat.AttackRange);
+                        shot.nativeTarget = native.GetNearestEnemy(shot.pose.position, combat.AttackRange);
                         if (native.TryHitCenter(shot.nativeTarget, out var retarget)) shot.destination = retarget;
                     }
                 }
-                var direction=shot.destination-shot.visual.transform.position;if(direction.sqrMagnitude>.0001f)shot.visual.transform.rotation=Quaternion.LookRotation(direction);
-                shot.visual.transform.position=Vector3.Lerp(shot.visual.transform.position,shot.destination,Mathf.Clamp01(dt/Mathf.Max(.0001f,shot.remaining)));
+                var direction=shot.destination-shot.pose.position;if(direction.sqrMagnitude>.0001f)shot.pose.rotation=Quaternion.LookRotation(direction);
+                shot.pose.position=Vector3.Lerp(shot.pose.position,shot.destination,Mathf.Clamp01(dt/Mathf.Max(.0001f,shot.remaining)));
                 shot.remaining-=dt;if(shot.remaining>0)continue;
                 shot.active=false;shot.visual.SetActive(false);PlayCubeSound(true,shot.destination);cubeVictims.Clear();
                 int critTier = CombatCritical.RollAbility(gameObject);
@@ -148,7 +179,7 @@ namespace GameData.Player.Script
                     }
                     nativeCubeVictims.Clear();
                 }
-                foreach(var target in CharacterHealth.ActiveMonsters)
+                foreach(var target in CharacterHealth.HostileWorldBarActors)
                     if(target&&target.isActiveAndEnabled&&target.IsTargetable&&(CubeTargetPoint(target)-shot.destination).sqrMagnitude<=shot.radius*shot.radius)cubeVictims.Add(target);
                 foreach (var target in cubeVictims)
                 {

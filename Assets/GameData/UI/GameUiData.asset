@@ -21,12 +21,10 @@ MonoBehaviour:
   shopTextSize: {x: 294, y: 32}
   shopStatTextSize: {x: 240, y: 32}
   moneyTextPosition: {x: 70, y: -70}
-  npcCountTextPosition: {x: 70, y: -116}
   buyButtonPosition: {x: 18, y: -158}
   buyButtonSize: {x: 294, y: 54}
   statusTextPosition: {x: 18, y: -220}
   moneyFontSize: 26
-  npcCountFontSize: 21
   buyButtonFontSize: 22
   statusFontSize: 17
   shopPanelColor: {r: 0.07, g: 0.06, b: 0.04, a: 0.95}
@@ -36,22 +34,16 @@ MonoBehaviour:
   buyButtonTextColor: {r: 0.06, g: 0.04, b: 0.02, a: 1}
   hudIconSize: {x: 42, y: 42}
   moneyIconPosition: {x: 16, y: -62}
-  npcIconPosition: {x: 16, y: -108}
   buyButtonIconPosition: {x: 8, y: -6}
   openUpgradeIconPosition: {x: 8, y: -2}
   hudIconFontSize: 22
   hudIconPadding: 8
   moneyIconColor: {r: 1, g: 0.8, b: 0.25, a: 1}
-  npcIconColor: {r: 0.8, g: 0.5, b: 0.2, a: 1}
   upgradeIconColor: {r: 1, g: 0.72, b: 0.19, a: 1}
   iconSymbolColor: {r: 1, g: 1, b: 1, a: 1}
   moneyIconSprite: {fileID: 62247565, guid: 4f7ca63df9f4a0e4db24cfd637f9b2d2, type: 3}
-  npcIconSprite: {fileID: 451636688, guid: bf740a43e6c32ad4fb5f99f2aa91a9a0, type: 3}
-  buyNpcIconSprite: {fileID: 451636688, guid: bf740a43e6c32ad4fb5f99f2aa91a9a0, type: 3}
   openUpgradeIconSprite: {fileID: 0}
   moneyIconFallback: $
-  npcIconFallback: N
-  buyNpcIconFallback: +
   openUpgradeIconFallback: UP
   gemHudPosition: {x: -24, y: -24}
   gemHudSize: {x: 250, y: 64}
@@ -69,44 +61,9 @@ MonoBehaviour:
   upgradeCardIconPosition: {x: 22, y: -25}
   upgradeCardIconPadding: 1
   moneyRewardIconSprite: {fileID: 21300000, guid: 8f0be4d69f2c4bed9d87f2300af36e8e, type: 3}
-  rareOreIconSprite: {fileID: 21300000, guid: 3de4b9cc4f6346bf8b55e7c1ca9bc0ad, type: 3}
-  oreDamageIconSprite: {fileID: 21300000, guid: bd3453b0181f4bb08c8b2a42e54e0957, type: 3}
-  oreSpawnSpeedIconSprite: {fileID: 21300000, guid: 79e259b7491d4a8f83a46b760a2690f1, type: 3}
-  npcMoveSpeedIconSprite: {fileID: 21300000, guid: 91682228e8024b459ce2f36dbd1ef34a, type: 3}
-  npcCapacityIconSprite: {fileID: 451636688, guid: bf740a43e6c32ad4fb5f99f2aa91a9a0, type: 3}
-  luckyBlockRewardIconSprite: {fileID: 21300000, guid: 646e8b94a79b4c0491703aa4a7f4eff3, type: 3}
-  luckyBlockDropChanceIconSprite: {fileID: 21300000, guid: e1507aa5451b4cd3b50808c42bdf9e41, type: 3}
   moneyRewardIconFallback: $
-  rareOreIconFallback: R
-  oreDamageIconFallback: '!'
-  oreSpawnSpeedIconFallback: S
-  npcMoveSpeedIconFallback: '>>'
-  npcCapacityIconFallback: +1
-  luckyBlockRewardIconFallback: L$
-  luckyBlockDropChanceIconFallback: L%
-  npcExperienceIconSprite: {fileID: 21300000, guid: 7c995e6e67c1621b7e2318c398c8c331, type: 3}
-  npcExperienceIconFallback: XP
   itemDropChanceIconSprite: {fileID: 21300000, guid: ed19d011a7066314c5a6d50465747200, type: 3}
   itemDropChanceIconFallback: I%
-  npcProgressHudPosition: {x: 370, y: -24}
-  npcProgressHudSize: {x: 380, y: 170}
-  npcProgressHeaderIconPosition: {x: 10, y: -4}
-  npcProgressHeaderIconSize: {x: 42, y: 42}
-  npcProgressTitleMargin: {x: 58, y: 0, z: 14, w: 0}
-  npcProgressTextPosition: {x: 18, y: -14}
-  npcProgressTextSize: {x: 344, y: 30}
-  npcPowerTextPosition: {x: 18, y: -50}
-  npcPowerTextSize: {x: 344, y: 30}
-  npcExperienceBarPosition: {x: 18, y: -94}
-  npcExperienceBarSize: {x: 344, y: 28}
-  npcExperienceTextPosition: {x: 18, y: -126}
-  npcExperienceTextSize: {x: 344, y: 24}
-  npcProgressTitleFontSize: 21
-  npcProgressInfoFontSize: 17
-  npcExperienceBarAnimationSpeed: 2.5
-  npcProgressPanelColor: {r: 0.08, g: 0.07, b: 0.05, a: 0.95}
-  npcExperienceBarColor: {r: 0.12, g: 0.9, b: 0.22, a: 1}
-  npcExperienceBarBackgroundColor: {r: 0.18, g: 0.22, b: 0.24, a: 1}
   smoothButtonAnimationEnabled: 1
   buttonHoverScale: 1.035
   buttonHoverPunchScale: 1.075
@@ -194,7 +151,6 @@ MonoBehaviour:
   rebirthHudSlideDirection: {x: 0, y: 1}
   audioMenuSlideDirection: {x: 1, y: 0}
   inventoryMenuSlideDirection: {x: 1, y: 0}
-  npcProgressHudSlideDirection: {x: 0, y: 1}
   gemHudSlideDirection: {x: 1, y: 0}
   shopMenuButtonSlideDirection: {x: 1, y: 0}
   modalSlideDirection: {x: 0, y: -1}
@@ -223,8 +179,6 @@ MonoBehaviour:
   rewardPopupIconLocalPosition: {x: 0, y: 0, z: -0.02}
   rewardPopupIconScale: 0.5
   rewardPopupIconColor: {r: 1, g: 1, b: 1, a: 1}
-  oreUnlockToastFormat: "\u0110\xE3 m\u1EDF kh\xF3a qu\u1EB7ng: {0}!"
-  luckyBlockUnlockToastFormat: "\u0110\xE3 m\u1EDF kh\xF3a Lucky Block: {0}!"
   unlockToastPosition: {x: 0, y: -140}
   unlockToastSize: {x: 460, y: 64}
   unlockToastFontSize: 24

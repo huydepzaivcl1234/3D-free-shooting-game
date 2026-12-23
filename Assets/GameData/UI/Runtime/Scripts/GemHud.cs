@@ -18,8 +18,9 @@ namespace MiningSimulator.Ores
         [SerializeField] private Button plusButton;
         [SerializeField] private GemShopPanel shopPanel;
         [SerializeField] private MiningGemSparkleGraphic sparkleFx;
-        [SerializeField] private string englishFormat = "Gems: {0}";
-        [SerializeField] private string vietnameseFormat = "Ngọc: {0}";
+        // Keep legacy scene formats when saving the numeric HUD.
+        [SerializeField] internal string englishFormat = "Gems: {0}";
+        [SerializeField] internal string vietnameseFormat = "Ngọc: {0}";
 
         private readonly MiningAnimatedCurrencyValue gemCounter = new();
         private Vector3 rootAuthoredScale = Vector3.one;

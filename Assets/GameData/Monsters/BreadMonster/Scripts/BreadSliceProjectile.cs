@@ -12,6 +12,8 @@ namespace MiningSimulator.Ores
         private float age,healing;
         private bool healingFlight;
         private bool resolved;
+        private MonsterThrowLanding landing;
+        private MonsterAttackWarning warning;
         private uint ownerLease, victimLease;
         private readonly RaycastHit[] hits=new RaycastHit[32];
         public Vector3 EndPoint=>end;
@@ -24,6 +26,11 @@ namespace MiningSimulator.Ores
             var collider=target?target.GetComponent<Collider>():null;
             end=collider&&collider.enabled?collider.bounds.center:target?target.position:start;
             side=Vector3.Cross(Vector3.up,(end-start).normalized).normalized;age=0;resolved=false;
+            landing=default;
+            if(victim&&!victim.IsMonster&&!attacker.IsSupportAlly){
+                resolved=!MonsterThrowLanding.TryLock(victim,out landing)||!landing.Show(gameObject,ref warning);
+                if(!resolved)end=landing.End;
+            }
         }
         public void LaunchHealing(MushroomMonster healer,CharacterHealth ally,float amount){
             Launch(healer,ally.transform);healingFlight=true;healing=Mathf.Max(0,amount);
@@ -39,11 +46,22 @@ namespace MiningSimulator.Ores
         private bool Advance(float seconds){
             if(!data||!owner||!owner.Health||owner.Health.PoolLease!=ownerLease||owner.IsDespawning||
                 !victim||victim.PoolLease!=victimLease||victim.Health<=0)return true;
-            var targetCollider=victim.GetComponent<Collider>();
-            end=targetCollider&&targetCollider.enabled?targetCollider.bounds.center:victim.transform.position;
+            if(!landing.IsSet){
+                var targetCollider=victim.GetComponent<Collider>();
+                end=targetCollider&&targetCollider.enabled?targetCollider.bounds.center:victim.transform.position;
+            }
             age+=Mathf.Max(0,seconds);float t=Mathf.Clamp01(age/Mathf.Max(.1f,healingFlight?data.healingFlightSeconds:data.flightSeconds));
             Vector3 next=Point(t),delta=next-transform.position;
             if(healingFlight){transform.position=next;if(visual)visual.Rotate(Vector3.right,data.spinDegreesPerSecond*seconds,Space.Self);if(t>=1){victim.Heal(healing);return true;}return false;}
+            if(landing.IsSet){
+                if(MonsterThrowLanding.Blocked(transform.position,next))return true;
+                transform.position=next;
+                if(visual)visual.Rotate(Vector3.right,data.spinDegreesPerSecond*seconds,Space.Self);
+                warning.SetProgress(t);
+                if(t<1f)return false;
+                if(landing.Contains(victim))owner.ApplyProjectileHit(victim);
+                return true;
+            }
             int count=delta.sqrMagnitude>.000001f?Physics.SphereCastNonAlloc(transform.position,data.combat.projectileRadius,delta.normalized,hits,delta.magnitude,data.combat.projectileCollisionLayers,QueryTriggerInteraction.Ignore):0;
             RaycastHit nearest=default;float distance=float.PositiveInfinity;
             for(int i=0;i<count;i++){
@@ -64,7 +82,7 @@ namespace MiningSimulator.Ores
             if(t>=1){var c=victim.GetComponent<Collider>();if(c&&(c.ClosestPoint(next)-next).sqrMagnitude<=data.combat.projectileRadius*data.combat.projectileRadius)owner.ApplyProjectileHit(victim);return true;}
             return false;
         }
-        public void ResetForPool(){owner=null;victim=null;data=null;age=healing=0;healingFlight=false;resolved=false;System.Array.Clear(hits,0,hits.Length);if(visual)visual.localRotation=Quaternion.identity;}
+        public void ResetForPool(){owner=null;victim=null;data=null;age=healing=0;healingFlight=false;resolved=false;landing=default;if(warning)warning.Hide();System.Array.Clear(hits,0,hits.Length);if(visual)visual.localRotation=Quaternion.identity;}
         private void OnDisable()=>ResetForPool();
     }
 }

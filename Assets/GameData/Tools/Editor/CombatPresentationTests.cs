@@ -6,6 +6,74 @@ using UnityEngine;
 
 public sealed class CombatPresentationTests
 {
+    private const System.Reflection.BindingFlags Private =
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+    [Test]
+    public void DamageDoesNotCreateLabelsOrAnIgniteEffect()
+    {
+        var victim = new GameObject("Burn and hit target");
+        victim.SetActive(false);
+        try
+        {
+            var hp = victim.AddComponent<CharacterHealth>();
+            hp.ConfigureSpawnHealth(100);
+            hp.ApplyBurn(4f, .25f, 3f);
+            hp.DealDamage(5f, CombatDamageType.True, null);
+            Assert.That(hp.Health, Is.EqualTo(95f));
+            Assert.That(victim.transform.childCount, Is.Zero);
+            Assert.IsNull(typeof(CharacterHealth).Assembly.GetType("MiningSimulator.Ores.FloatingDamagePoolManager"));
+        }
+        finally { Object.DestroyImmediate(victim); }
+    }
+
+    [TestCase(100f, 45f)]
+    [TestCase(18f, 18f)]
+    public void MixedHitAppliesPhysicalAndTrueDamageOnce(float health, float expected)
+    {
+        var victim = new GameObject("Mixed damage victim");
+        victim.SetActive(false);
+        try
+        {
+            var hp = victim.AddComponent<CharacterHealth>();
+            typeof(CharacterHealth).GetField("combatOwner", Private).SetValue(hp, victim.AddComponent<MushroomMonster>());
+            hp.ConfigureSpawnHealth(health);
+            hp.ConfigureDefenses(100f, 100f);
+            Assert.That(hp.DealDamageWithTrueBonus(60f, CombatDamageType.Physical, null, 15f), Is.EqualTo(expected));
+            Assert.That(hp.Health, Is.EqualTo(health - expected));
+        }
+        finally { Object.DestroyImmediate(victim); }
+    }
+
+    [TestCase(2)]
+    [TestCase(12)]
+    [TestCase(128)]
+    public void SingleTargetOrbVolleyFansAcrossThePlayersSilhouette(int count)
+    {
+        var muzzle = typeof(GameData.Player.Script.SurvivorAutoCombat).GetMethod("SingleTargetOrbMuzzle",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        var center = new Vector3(4f, .9f, 6f);
+        var target = center + Vector3.forward * 3f;
+        var starts = new HashSet<Vector3>();
+        float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+        float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+        for (int i = 0; i < count; i++)
+        {
+            var start = (Vector3)muzzle.Invoke(null, new object[] { center, target, i, count, 0, .75f, .14f });
+            Assert.That(starts.Add(start), Is.True, "No duplicate muzzle within a volley");
+            Assert.That(start.y, Is.GreaterThan(center.y), "The arc clears the player instead of firing at foot level");
+            minX = Mathf.Min(minX, start.x); maxX = Mathf.Max(maxX, start.x);
+            minZ = Mathf.Min(minZ, start.z); maxZ = Mathf.Max(maxZ, start.z);
+        }
+        Assert.That(minX, Is.LessThan(center.x));
+        Assert.That(maxX, Is.GreaterThan(center.x));
+        Assert.That(maxZ, Is.EqualTo(center.z).Within(.0001f), "Front row stays in the player's plane");
+        if (count > 28) Assert.That(minZ, Is.LessThan(center.z), "Additional bands create room for large volleys");
+        else Assert.That(minZ, Is.EqualTo(center.z).Within(.0001f));
+        var nextStart = (Vector3)muzzle.Invoke(null, new object[] { center, target, 0, count, 1, .75f, .14f });
+        Assert.That(starts.Contains(nextStart), Is.False, "The next volley rotates its muzzle pattern");
+    }
+
     [Test]
     public void PeriodicContextSurvivesNestedDirectDamageAndDoesNotLeak()
     {
@@ -20,7 +88,8 @@ public sealed class CombatPresentationTests
             health.DealPeriodicDamage(2, CombatDamageType.True, null);
             Assert.That(events, Is.EqualTo(new[] { false, true }));
             Assert.That(health.IsPeriodicDamage, Is.False);
-            Assert.That(health.Health, Is.EqualTo(97));
+            // Respawn initialized the live HP accumulator in this fixture.
+            Assert.That(health.Health, Is.EqualTo(97f));
         }
         finally { health.Damaged -= listener; CharacterHealth.AnyDamaged -= observer; Object.DestroyImmediate(root); }
     }
@@ -37,18 +106,6 @@ public sealed class CombatPresentationTests
             Assert.That(health.IsPeriodicDamage, Is.False);
         }
         finally { health.Damaged -= listener; Object.DestroyImmediate(root); }
-    }
-    [Test]
-    public void PopupTotalsRetainEditableSizeLimitsAndThreeSecondDefault()
-    {
-        var settings = new MiningDamagePopupSettings { minimumFontSize = 10, maximumFontSize = 40, damageForMinimumSize = 1, damageForMaximumSize = 100 };
-        Assert.That(settings.periodicQuietSeconds, Is.EqualTo(3));
-        Assert.That(settings.FontSizeForDamage(1), Is.EqualTo(10));
-        Assert.That(settings.FontSizeForDamage(100000), Is.EqualTo(40));
-        Assert.That(MiningDamagePopup.EvaluateHeight(0, settings), Is.Zero);
-        Assert.That(MiningDamagePopup.EvaluateHeight(1, settings), Is.EqualTo(-settings.fallDistance).Within(.0001f));
-        Assert.That(settings.accumulateMagicAndTrueDamage, Is.True);
-        Assert.That(settings.minimumPixelSpacing, Is.GreaterThan(0));
     }
     [Test]
     public void OnlyGunBasicHitsCarryGunContextAndNestedEffectsDoNotInheritIt()

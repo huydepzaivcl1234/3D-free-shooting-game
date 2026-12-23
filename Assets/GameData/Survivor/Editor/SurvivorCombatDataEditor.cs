@@ -1,4 +1,5 @@
 using GameData.Player.Script;
+using MiningSimulator.Ores;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine.UIElements;
@@ -19,6 +20,10 @@ public sealed class SurvivorCombatDataEditor : Editor
         var preview=new Label();root.Add(preview);
         void Refresh(){if(!target)return;var data=(SurvivorCombatData)target;float speed=data.AttacksPerSecond();preview.text=$"Base preview: {speed:0.###} attacks/s  |  {1f/speed:0.###} seconds/attack";}
         Refresh();root.schedule.Execute(Refresh).Every(250);
+        var maxHp = serializedObject.FindProperty("maxHealth");
+        var hpPreview = new Label("Base HP: " + GameplayNumberFormatter.FormatHealth(maxHp.floatValue));
+        root.Add(hpPreview);
+        root.TrackPropertyValue(maxHp, hp => hpPreview.text = "Base HP: " + GameplayNumberFormatter.FormatHealth(hp.floatValue));
         Group("Health & defenses",false,"maxHealth","regenAmount","regenInterval","armor","armorPerLevel","magicResistance","magicResistancePerLevel","resistanceScale","evasionPercent");
         Group("Movement & jump",false,"walkSpeed","jumpStrength");
         root.Add(new HelpBox("Sprint speed always equals base movement speed + 3 m/s.",HelpBoxMessageType.None));

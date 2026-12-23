@@ -11,17 +11,12 @@ namespace GameData.Player.Script
         [SerializeField] private GameObject panel;
         [SerializeField] private Button respawnButton;
         [SerializeField] private Transform spawnPoint;
-        [Header("Death presentation (real seconds)")]
-        [SerializeField,Min(.1f)] private float deathSeconds=3f;
-        [SerializeField,Range(.05f,1f)] private float deathTimeScale=.2f;
-        [SerializeField,Min(.1f)] private float respawnPopSeconds=.4f;
         private TopDownSurvivor cameraView;
         private Coroutine deathRoutine;
-        private bool ownsSlowMotion;
-        private float previousTimeScale,previousFixedStep,appliedDeathScale;
-        private Vector3 buttonScale;
-        private Vector2 buttonPosition;
-        private RectTransform buttonRect;
+        private PlayerDeathScreen screen;
+        private PlayerDeathPose pose;
+        private UiPanelCoordinator coordinator;
+        private float previousTimeScale;
         private CharacterHealth health;
         private PlayerRagdoll ragdoll;
         private PlayerController1 controller;
@@ -33,7 +28,6 @@ namespace GameData.Player.Script
         {
             health = GetComponent<CharacterHealth>();ragdoll=GetComponent<PlayerRagdoll>();
             cameraView=GetComponent<TopDownSurvivor>();
-            if(respawnButton){buttonRect=respawnButton.transform as RectTransform;buttonScale=respawnButton.transform.localScale;if(buttonRect)buttonPosition=buttonRect.anchoredPosition;}
             controller = GetComponent<PlayerController1>();
             presentation = GetComponent<PistolShooting>();
             initialPosition = transform.position; initialRotation = transform.rotation;
@@ -58,76 +52,71 @@ namespace GameData.Player.Script
         private void HandleDeath()
         {
             if (dead) return;
-            var audio=FindAnyObjectByType<MiningAudioManager>();
-            if(!RunCheckpoint.IsRestoring&&audio&&audio.AudioData)audio.PlaySfx(audio.AudioData.PlayerDeathSfx,audio.AudioData.PlayerDeathVolume);
+            if (!RunCheckpoint.IsRestoring)
+                pose = new PlayerDeathPose(transform, cameraView ? cameraView.viewCamera : Camera.main);
+            if (CoopRoom.Playing) menuOpen = false;
             dead = true; controllerWasEnabled = controller && controller.enabled;
             weaponWasEquipped = presentation && presentation.Equipped;
             if (controller) controller.enabled = false;
             GetComponent<PistolShooting>()?.CancelReload();
             if (presentation) { presentation.SetEquipped(false); presentation.SetCursorReleased(true); }
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
-            var body = GetComponent<Rigidbody>();
-            if(ragdoll)ragdoll.Activate();
-            else if(body)body.linearVelocity=new Vector3(0f,body.linearVelocity.y,0f);
-            if(RunCheckpoint.IsRestoring){ShowRespawn();return;}
-            if(panel)panel.SetActive(false);
+            if (panel) panel.SetActive(false);
             previousTimeScale = Time.timeScale;
-            if (previousTimeScale > 0f && deathTimeScale < 1f)
+            coordinator = FindAnyObjectByType<UiPanelCoordinator>();
+            if (coordinator) coordinator.SetDeathPause(true);
+            else if (!CoopRoom.Playing) Time.timeScale = 0f;
+            screen = new PlayerDeathScreen(this);
+            screen.SetVisible(!menuOpen);
+            if (pose != null)
             {
-                previousFixedStep = Time.fixedDeltaTime;
-                appliedDeathScale = previousTimeScale * deathTimeScale;
-                ownsSlowMotion = true;
-                Time.timeScale = appliedDeathScale;
-                Time.fixedDeltaTime = previousFixedStep * deathTimeScale;
+                cameraView?.BeginDeathView(DeathSpiralGraphic.Duration);
+                screen.StartSound();
             }
-            cameraView?.BeginDeathView(deathSeconds);
-            deathRoutine=StartCoroutine(DeathPresentation());
+            deathRoutine = StartCoroutine(DeathPresentation());
         }
-        private void RestoreClock()
-        {
-            if(!ownsSlowMotion)return;
-            ownsSlowMotion = false;
-            Time.fixedDeltaTime = previousFixedStep;
-            var ui = FindAnyObjectByType<UiPanelCoordinator>();
-            bool modalOwnsClock = ui && ui.RestoreAfterDeathSlowMotion(appliedDeathScale, previousTimeScale);
-            if (!modalOwnsClock && Mathf.Approximately(Time.timeScale, appliedDeathScale))
-                Time.timeScale = previousTimeScale;
-        }
-        private void ResetButton()
-        {
-            if(respawnButton)respawnButton.transform.localScale=buttonScale;
-            if(buttonRect)buttonRect.anchoredPosition=buttonPosition;
-        }
-        private void ShowRespawn(){ResetButton();if(panel)panel.SetActive(!menuOpen);}
+
         private IEnumerator DeathPresentation()
         {
-            yield return new WaitForSecondsRealtime(deathSeconds);
-            RestoreClock();ShowRespawn();
-            float elapsed=0;
-            while(elapsed<respawnPopSeconds){
-                float t=Mathf.Clamp01(elapsed/respawnPopSeconds),q=t-1;
-                float punch=1+2.70158f*q*q*q+1.70158f*q*q;
-                if(respawnButton)respawnButton.transform.localScale=buttonScale*Mathf.LerpUnclamped(.6f,1,punch);
-                if(buttonRect)buttonRect.anchoredPosition=buttonPosition+Vector2.down*(12*(1-t)*(1-t));
-                elapsed+=Time.unscaledDeltaTime;yield return null;
+            float start = Time.unscaledTime;
+            if (pose != null)
+            {
+                while (Time.unscaledTime - start < DeathSpiralGraphic.Duration + .28f)
+                {
+                    float elapsed = Time.unscaledTime - start;
+                    var focus = pose.Animate(elapsed);
+                    if (cameraView) cameraView.SetDeathFocus(focus);
+                    screen.Draw(elapsed);
+                    yield return null;
+                }
+                pose.Release();
+                pose = null;
             }
-            ResetButton();deathRoutine=null;
+            screen.Draw(DeathSpiralGraphic.Duration + 1);
+            while (dead)
+            {
+                yield return null;
+                if (!menuOpen) screen?.Input();
+            }
         }
+
         private void CancelDeathPresentation()
         {
-            if(deathRoutine!=null){StopCoroutine(deathRoutine);deathRoutine=null;}
-            RestoreClock();ResetButton();cameraView?.EndDeathView();
+            if (deathRoutine != null) { StopCoroutine(deathRoutine); deathRoutine = null; }
+            pose?.Release();
+            pose = null;
+            if (screen == null) return;
+            screen.Close();
+            screen = null;
+            if (cameraView) cameraView.EndDeathView();
+            if (coordinator) coordinator.SetDeathPause(false);
+            else if (Time.timeScale == 0f) Time.timeScale = previousTimeScale;
         }
+
         internal void SetMenuOpen(bool open)
         {
             menuOpen = open;
-            if (!dead) return;
-            if (open)
-            {
-                CancelDeathPresentation();
-                if (panel) panel.SetActive(false);
-            }
-            else ShowRespawn();
+            screen?.SetVisible(!open);
         }
 
         public void RespawnNow()
@@ -144,6 +133,17 @@ namespace GameData.Player.Script
                 if(!grid.TryGetRandomStandPoint(radius,height,out var candidate))break;
                 bool clear=true;foreach(var enemy in CharacterHealth.ActiveMonsters)if(enemy&&enemy.IsTargetable&&(enemy.transform.position-candidate).sqrMagnitude<(radius+2)*(radius+2)){clear=false;break;}
                 if(clear){position=candidate+Vector3.up*.03f;break;}
+            }
+            if (grid && CoopRoom.HasPartner)
+            {
+                Vector3 partner = CoopRoom.Partner;
+                for (int i = 0; i < 8; i++)
+                {
+                    var around = partner + Quaternion.Euler(0,i * 45f,0) * Vector3.right * 2f;
+                    if (!grid.TryGetGroundPoint(around, out var foot) || !grid.IsSpawnPlacementClear(foot,radius,height)) continue;
+                    position = foot + Vector3.up * .03f;
+                    break;
+                }
             }
             if (grid) position = grid.ResolvePortalSpawn(position, radius, height);
             Quaternion rotation = spawnPoint ? spawnPoint.rotation : initialRotation;

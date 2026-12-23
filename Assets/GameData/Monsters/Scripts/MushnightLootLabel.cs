@@ -57,7 +57,7 @@ namespace MiningSimulator.Ores
             if (shownGold != thief.StolenGold || languageDirty)
             {
                 shownGold = thief.StolenGold; languageDirty = false;
-                label.text = string.Format(MiningLocalization.TextKey("Mushnight.StolenGold", "Stolen: {0}"), shownGold.ToString("0.##"));
+                label.text = string.Format(MiningLocalization.TextKey("Mushnight.StolenGold", "Stolen: {0}"), MiningMoneyFormatter.Format(shownGold));
             }
             label.fontSize = settings.goldLabelFontSize;
             Vector3 parentScale = transform.lossyScale;

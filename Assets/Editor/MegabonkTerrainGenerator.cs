@@ -134,7 +134,7 @@ internal static class MegabonkTerrainGenerator
     {
         WarningLines.Clear();
         int mask = GroundSurfaceLayers.Mask;
-        var grids = Object.FindObjectsByType<WorldNavigationGrid>(FindObjectsSortMode.None);
+        var grids = Object.FindObjectsByType<WorldNavigationGrid>();
         if (grids.Length > 0)
         {
             mask = 0;
@@ -143,7 +143,7 @@ internal static class MegabonkTerrainGenerator
         }
 
         int checkedColliders = 0;
-        var colliders = Object.FindObjectsByType<Collider>(FindObjectsSortMode.None);
+        var colliders = Object.FindObjectsByType<Collider>();
         foreach (var collider in colliders)
         {
             if (!collider.enabled || collider.isTrigger || EditorUtility.IsPersistent(collider) ||

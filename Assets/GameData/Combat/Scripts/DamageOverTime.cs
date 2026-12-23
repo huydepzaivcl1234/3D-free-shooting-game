@@ -11,6 +11,10 @@ namespace MiningSimulator.Ores
         [SerializeField] private float remaining;
         [SerializeField] private float elapsed;
 
+        // Independent float countdown and tick clocks can drift by a few dozen
+        // microseconds at high FPS. Only snap the final tick at expiry.
+        internal const float ExpiryTolerance = .0001f;
+
         public bool IsActive => remaining > 0f;
         public float DamagePerSecond => IsActive && interval > 0f ? damagePerTick / interval : 0f;
 
@@ -33,7 +37,7 @@ namespace MiningSimulator.Ores
             if (!IsActive) return;
             float activeTime = Mathf.Min(Mathf.Max(0f, deltaTime), remaining);
             remaining -= activeTime;
-            elapsed += activeTime;
+            elapsed += activeTime + (remaining <= 0f ? ExpiryTolerance : 0f);
             while (interval > 0f && elapsed >= interval)
             {
                 elapsed -= interval;

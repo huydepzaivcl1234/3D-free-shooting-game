@@ -210,7 +210,7 @@ namespace MiningSimulator.Ores
 
         private void Start()
         {
-            foreach (var zone in FindObjectsByType<MonsterSpawnZone>(FindObjectsSortMode.None))
+            foreach (var zone in FindObjectsByType<MonsterSpawnZone>())
                 if (zone.gameObject.scene == gameObject.scene && zone.PlayerHuntMode)
                 {
                     stage = zone;

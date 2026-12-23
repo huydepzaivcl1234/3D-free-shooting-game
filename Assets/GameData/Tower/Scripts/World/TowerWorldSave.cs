@@ -53,6 +53,8 @@ namespace MiningSimulator.Ores
         private static void ResetSession()
         { Key = "ChestDefense.PlacedTowers.v1"; document = null; writable = false; loaded.Clear(); warned.Clear(); }
 
+        internal static void EndRunCache() => ResetSession();
+
         private static void Load()
         {
             if (document != null) return;

@@ -56,14 +56,14 @@ namespace MiningSimulator.Ores
         private bool pendingBurst;
         private Animator animator;
         private SkinnedMeshRenderer[] renderers;
-        private HordeIndirectBatch warning, shockwave, groundShadow;
+        private HordeIndirectBatch warning, groundShadow;
         private int warmFrame = -1;
         private NativeArray<HordeGpuInstance> effect;
         private Camera view;
         private Phase phase;
         private Vector3 landing;
         private Target lockedTarget;
-        private float timer, attackTimer, invulnerability, flash, shockTimer;
+        private float timer, attackTimer, invulnerability, flash;
         private float hp, maximum, armor, resistance, ghostStart, ghostTime;
         private int hits, attacks, animationState;
         private int rank;
@@ -86,9 +86,9 @@ namespace MiningSimulator.Ores
         internal static void RecordWeaponHit(GameObject source)
         {
             var robot = Active;
-            if (!robot || !robot.isActiveAndEnabled || !robot.model || source != robot.gameObject || robot.Rank < 1 ||
-                robot.phase is Phase.Dying or Phase.Cooldown ||
+            if (!robot || robot.phase is Phase.Dying or Phase.Cooldown ||
                 ((robot.phase is Phase.Falling or Phase.Fighting) && robot.config.pauseHitStackingWhileActive) ||
+                !robot.isActiveAndEnabled || !robot.model || source != robot.gameObject || robot.Rank < 1 ||
                 !robot.player || robot.player.Health <= 0 || RunCheckpoint.IsRestoring) return;
             robot.hits = Mathf.Min(robot.hits + 1, robot.RequiredHits);
         }
@@ -153,7 +153,6 @@ namespace MiningSimulator.Ores
 
             effect = new NativeArray<HordeGpuInstance>(1, Allocator.Persistent);
             warning = MakeRing("Robot landing warning", "HordeContactWarning");
-            shockwave = MakeRing("Robot orbital shockwave", "HordeRocketEffects");
             groundShadow = MakeRing("Robot ground shadow", "RobotContactShadow");
         }
 
@@ -211,7 +210,6 @@ namespace MiningSimulator.Ores
         {
             if (model) Destroy(model.transform.parent.gameObject);
             warning?.Dispose();
-            shockwave?.Dispose();
             groundShadow?.Dispose();
             if (effect.IsCreated) effect.Dispose();
         }
@@ -221,7 +219,7 @@ namespace MiningSimulator.Ores
             phase = Phase.Idle;
             hits = attacks = 0;
             lockedTarget = default;
-            timer = shockTimer = 0f;
+            timer = 0f;
             shotDelay = 0f;
             Park();
         }
@@ -245,7 +243,6 @@ namespace MiningSimulator.Ores
             }
             float dt = Mathf.Min(Time.deltaTime, .05f);
             if (dt <= 0f) return;
-            shockTimer = Mathf.Max(0f, shockTimer - dt);
             timer -= dt;
             switch (phase)
             {
@@ -353,7 +350,6 @@ namespace MiningSimulator.Ores
             using var measure = ImpactMarker.Auto();
             phase = Phase.Fighting;
             lockedTarget = default;
-            shockTimer = .42f;
             float radius = config.landingRadius;
             int targets = world.QuerySphere(landing, radius, nearby, planar: true);
             for (int targetIndex = 0; targetIndex < targets; targetIndex++)
@@ -658,7 +654,7 @@ namespace MiningSimulator.Ores
 
             bool falling = phase == Phase.Falling;
             bool grounded = phase is Phase.Fighting or Phase.Dying;
-            if (!falling && !grounded && shockTimer <= 0f) return;
+            if (!falling && !grounded) return;
             if (!view || !view.isActiveAndEnabled) view = Camera.main;
             if (!view) return;
 
@@ -669,10 +665,9 @@ namespace MiningSimulator.Ores
                 DrawGroundEffect(groundShadow, point, size, 0f);
             }
 
-            if (!falling && shockTimer <= 0f) return;
-            float progress = falling ? 1f - Mathf.Clamp01(timer / config.dropDuration) : 1f - shockTimer / .42f;
-            float radius = config.landingRadius * (falling ? 1f : Mathf.Lerp(.15f, 1f, progress));
-            DrawGroundEffect(falling ? warning : shockwave, landing + Vector3.up * .09f, radius, progress);
+            if (!falling) return;
+            float progress = 1f - Mathf.Clamp01(timer / config.dropDuration);
+            DrawGroundEffect(warning, landing + Vector3.up * .09f, config.landingRadius, progress);
         }
 
         private void DrawGroundEffect(HordeIndirectBatch batch, Vector3 point, float radius, float progress)

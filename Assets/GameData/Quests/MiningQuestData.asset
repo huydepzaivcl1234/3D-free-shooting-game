@@ -22,11 +22,11 @@ MonoBehaviour:
     objective: 3
     species: 0
     difficulty: 0
-    targetAmount: 40
+    targetAmount: 2000
     englishName: Defeat {0} enemies
-    vietnameseName: Hạ {0} quái
+    vietnameseName: "H\u1EA1 {0} qu\xE1i"
     rewardType: 0
-    moneyReward: 150
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_xp
@@ -34,11 +34,11 @@ MonoBehaviour:
     objective: 5
     species: 0
     difficulty: 0
-    targetAmount: 200
+    targetAmount: 5000
     englishName: Collect {0} XP
-    vietnameseName: Nhặt {0} XP
+    vietnameseName: "Nh\u1EB7t {0} XP"
     rewardType: 0
-    moneyReward: 200
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: weekly_kills
@@ -46,11 +46,11 @@ MonoBehaviour:
     objective: 3
     species: 0
     difficulty: 0
-    targetAmount: 300
+    targetAmount: 25000
     englishName: Defeat {0} enemies
-    vietnameseName: Hạ {0} quái
+    vietnameseName: "H\u1EA1 {0} qu\xE1i"
     rewardType: 0
-    moneyReward: 1000
+    moneyReward: 5
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: weekly_xp
@@ -58,11 +58,11 @@ MonoBehaviour:
     objective: 5
     species: 0
     difficulty: 0
-    targetAmount: 1500
+    targetAmount: 50000
     englishName: Collect {0} XP
-    vietnameseName: Nhặt {0} XP
+    vietnameseName: "Nh\u1EB7t {0} XP"
     rewardType: 0
-    moneyReward: 1500
+    moneyReward: 5
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_mushroom
@@ -70,11 +70,11 @@ MonoBehaviour:
     objective: 3
     species: 1
     difficulty: 0
-    targetAmount: 10
+    targetAmount: 1000
     englishName: Defeat {0} Mushroom
     vietnameseName: "H\u1EA1 {0} Mushroom"
     rewardType: 0
-    moneyReward: 100
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_golem
@@ -82,11 +82,11 @@ MonoBehaviour:
     objective: 3
     species: 2
     difficulty: 1
-    targetAmount: 5
+    targetAmount: 1000
     englishName: Defeat {0} Golem
     vietnameseName: "H\u1EA1 {0} Golem"
     rewardType: 0
-    moneyReward: 200
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_bat
@@ -94,11 +94,11 @@ MonoBehaviour:
     objective: 3
     species: 3
     difficulty: 1
-    targetAmount: 5
+    targetAmount: 1000
     englishName: Defeat {0} Bat
     vietnameseName: "H\u1EA1 {0} Bat"
     rewardType: 0
-    moneyReward: 200
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_mushranon
@@ -106,11 +106,11 @@ MonoBehaviour:
     objective: 3
     species: 4
     difficulty: 0
-    targetAmount: 5
+    targetAmount: 1000
     englishName: Defeat {0} Mushranon
     vietnameseName: "H\u1EA1 {0} Mushranon"
     rewardType: 0
-    moneyReward: 100
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_forest_golem
@@ -118,11 +118,11 @@ MonoBehaviour:
     objective: 3
     species: 5
     difficulty: 2
-    targetAmount: 2
+    targetAmount: 1200
     englishName: Defeat {0} Forest Golem
     vietnameseName: "H\u1EA1 {0} Forest Golem"
     rewardType: 0
-    moneyReward: 400
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: daily_skullclaw
@@ -130,11 +130,11 @@ MonoBehaviour:
     objective: 3
     species: 6
     difficulty: 2
-    targetAmount: 1
+    targetAmount: 1000
     englishName: Defeat {0} Skullclaw
     vietnameseName: "H\u1EA1 {0} Skullclaw"
     rewardType: 0
-    moneyReward: 500
+    moneyReward: 1
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0
   - questId: weekly_boss
@@ -142,10 +142,10 @@ MonoBehaviour:
     objective: 4
     species: 0
     difficulty: 2
-    targetAmount: 5
+    targetAmount: 100
     englishName: Defeat {0} bosses
     vietnameseName: "H\u1EA1 {0} boss"
     rewardType: 0
-    moneyReward: 1500
+    moneyReward: 5
     randomMoneyMinimum: 0
     randomMoneyMaximum: 0

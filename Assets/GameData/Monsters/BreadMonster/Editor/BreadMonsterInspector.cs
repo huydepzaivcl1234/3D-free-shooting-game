@@ -14,7 +14,7 @@ public static class BreadMonsterInspector
         Field(so,"minimumSpawnDay","First day this species can spawn");
         var data=(BreadMonsterData)so.targetObject;
         EditorGUILayout.LabelField("BREAD MONSTER", EditorStyles.boldLabel);
-        EditorGUILayout.LabelField($"{data.combat.maxHealth:0.##} HP   |   {data.combat.damage:0.##} magic damage");
+        EditorGUILayout.LabelField($"{GameplayNumberFormatter.FormatHealth(data.combat.maxHealth)} HP   |   {data.combat.damage:0.##} magic damage");
         EditorGUILayout.LabelField($"Melee: {data.combat.attackRange:0.##} m   |   Throw: {data.combat.attackRange:0.##}–{data.combat.rangedRange:0.##} m");
         EditorGUILayout.Space(5);
         if(GUILayout.Button("Preview attack ranges in Scene")) Preview(data);

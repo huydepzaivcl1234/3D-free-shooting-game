@@ -29,15 +29,24 @@ namespace MiningSimulator.Ores
         internal Texture2D ChestSparkTexture => sparkTexture;
         internal Texture2D ChestRayTexture => rayTexture;
 
-        internal void PlaySingleChest(RarityTier rarity)
+        internal void PlaySingleChest(RarityTier rarity, Color initialTint)
         {
             singleChest = true;
             elapsed = ChestCharge - .07f;
             BeginChestIntro(showChest: false);
             chestTier = (int)rarity;
-            chestTint = DraftRarity.Color(chestTier);
+            chestTint = initialTint;
             sunburst.color = Color.clear;
-            halo.color = Color.clear;
+            halo.color = WithAlpha(chestTint, .60f);
+        }
+
+        internal void SetSingleChestTint(Color tint)
+        {
+            if (!singleChest || chestTint == tint) return;
+            chestTint = tint;
+            halo.color = WithAlpha(tint, halo.color.a);
+            sunburst.color = WithAlpha(tint, sunburst.color.a);
+            leak.color = WithAlpha(tint, leak.color.a);
         }
 
         internal void StopSingleChest()

@@ -20,11 +20,13 @@ namespace MiningSimulator.Ores
             {typeof(SurvivorEnemyStatus),new[]{"weakRemaining","damageReduction","airTime","airDuration","airStartY","landingDamage","airHeight","source","airCooldownRemaining","airCooldownOnLanding","frostRemaining","frostSlow","frostVulnerability","<FrostTint>k__BackingField"}},
             {typeof(SurvivorAbilities),new[]{"shieldLevel","incomingHits","orbHits","shield","shieldDelay","lifeTimer","auraTimer","invulnTimer","invulnerable","recoveryCooldown","recoveryRemaining","recoveryPerSecond","defenseDecay","~lastIncoming","cubeCharge","bombHits","bombCooldown","bombFlight","bombAim","bombOrigin","bombLanding","bombInFlight","bombImpactTime","bombImpactPosition","regenFxTime","regenFxPosition"}},
             {typeof(SurvivorAutoCombat),new[]{"@nextAttack"}},
-            {typeof(AnimationRunMana),new[]{"secondsSinceRun","exhausted","<CurrentMana>k__BackingField"}},
+            {typeof(AnimationRunMana),new[]{"secondsSinceRun","exhausted","potionReserve","<CurrentMana>k__BackingField"}},
             {typeof(GodBossBleed),new[]{"source","elapsed","duration","nextTick","percent"}},
+            {typeof(FoePoisonStatus),new[]{"source","ticksLeft","tickSeconds","nextTick","maxHealthFraction"}},
+            {typeof(FoeBossController),new[]{"action","clock","nextCombo","nextSummon","nextToxic","firstHit","secondHit",
+                "lockedForward","orbRemaining","orbPosition","orbForward","comboMotionVersion"}},
             {typeof(BreadSugarEffect),new[]{"effect","source"}},
             {typeof(PotionPlayerEffect),new[]{"burn","source","slowRemaining","slowPercent"}},
-            {typeof(AlunePlayerEffect),new[]{"slowRemaining","slowPercent","stunRemaining","pendingStun","tickSeconds","tickElapsed","tickPercent"}},
             {typeof(BreadMonsterAbility),new[]{"healingClock","thrown"}},
             {typeof(PotionMonsterAbility),new[]{"thrown","prepared","preparedKind","preparedTarget"}},
             {typeof(MushroomMonster),new[]{"@nextAttack","@nextDecision","verticalSpeed","hitApplied","rangedStrike","secondAttack","nextSecondAttack","strikeLocked","strikeForward","strikeCenter","animationState","attackStateHash","target","~lastTargetSeen","playerDetected","lastKnownPlayer"}},
@@ -33,7 +35,7 @@ namespace MiningSimulator.Ores
             {typeof(PlayerController1),new[]{"knockbackVelocity","knockbackRemaining","knockbackDuration","_xRotation","_currentVelocity"}}
         };
         public static string Id(CharacterHealth h){if(!h)return null;if(string.IsNullOrEmpty(h.WorldSaveId))h.WorldSaveId=Guid.NewGuid().ToString("N");return h.WorldSaveId;}
-        public static Dictionary<string,CharacterHealth> Actors(){var result=new Dictionary<string,CharacterHealth>();foreach(var h in UnityEngine.Object.FindObjectsByType<CharacterHealth>(FindObjectsSortMode.None))result[Id(h)]=h;return result;}
+        public static Dictionary<string,CharacterHealth> Actors(){var result=new Dictionary<string,CharacterHealth>();foreach(var h in UnityEngine.Object.FindObjectsByType<CharacterHealth>())result[Id(h)]=h;return result;}
         public static T Get<T>(object owner,string name){var f=owner.GetType().GetField(name,Flags);return f!=null?(T)f.GetValue(owner):default;}
         public static void Set(object owner,string name,object value){var f=owner.GetType().GetField(name,Flags);if(f!=null)f.SetValue(owner,value);}
         public static Bag Capture(object owner,params string[] fields){

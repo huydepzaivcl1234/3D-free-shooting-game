@@ -31,9 +31,11 @@ namespace MiningSimulator.Ores
             mask.gameObject.AddComponent<RectMask2D>();
             var sheen = Graphic(mask, "FoilSheen", sheenTexture);
             sheen.color = Color.clear;
-            var rays = Graphic(root, "SunburstRays", rayTexture);
-            rays.rectTransform.SetSiblingIndex(1);
-            rays.rectTransform.anchorMin = rays.rectTransform.anchorMax = new Vector2(.5f, .5f);
+            var rays = Graphic(front, "Relic radiance", rayTexture);
+            rays.rectTransform.SetSiblingIndex(2);
+            rays.rectTransform.anchorMin = rays.rectTransform.anchorMax = new Vector2(.5f, 1);
+            rays.rectTransform.anchoredPosition = new Vector2(0, -130);
+            rays.rectTransform.sizeDelta = Vector2.one * 202;
             rays.color = Color.clear;
 
             var card = new Card
@@ -156,8 +158,9 @@ namespace MiningSimulator.Ores
             if (!card.embers) return;
             card.embers.Emit(new ParticleSystem.EmitParams
             {
-                position = new Vector3(card.random.NextFloat(-.42f, .42f) * card.slot.rect.width, -card.slot.rect.height * .4f, 0),
-                velocity = new Vector3(card.random.NextFloat(-26f, 26f), card.random.NextFloat(45f, 115f), 0),
+                position = new Vector3((card.random.NextBool() ? 1 : -1) * card.random.NextFloat(.405f, .48f) * card.slot.rect.width,
+                    card.random.NextFloat(-.38f, .32f) * card.slot.rect.height, 0),
+                velocity = new Vector3(card.random.NextFloat(-9f, 9f), card.random.NextFloat(45f, 115f), 0),
                 startColor = card.tint,
                 startSize = card.random.NextFloat(4f, 10f),
                 startLifetime = card.random.NextFloat(.45f, .95f)
@@ -172,7 +175,9 @@ namespace MiningSimulator.Ores
                 var p = new Vector2(x - 63.5f, y - 63.5f) / 64f;
                 float r = p.magnitude;
                 float ray = Mathf.Abs(Mathf.Sin(Mathf.Atan2(p.y, p.x) * 9));
-                return new Color(1, 1, 1, Mathf.Clamp01(1 - r) * (ray > .89f ? .95f : ray > .75f ? .35f : .02f));
+                float halo = Mathf.Clamp01(1 - Mathf.Abs(r - .65f) * 4f);
+                float flare = Mathf.SmoothStep(1, 0, r) * (ray > .9f ? 1 : ray > .78f ? .48f : .07f);
+                return new Color(1, 1, 1, Mathf.Clamp01(halo * halo * .46f + flare));
             });
             sheenTexture = Texture("Pixel foil", 64, 64, (x, y) =>
             {

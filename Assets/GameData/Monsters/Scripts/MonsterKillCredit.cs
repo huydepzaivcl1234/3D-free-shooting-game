@@ -22,6 +22,11 @@ namespace MiningSimulator.Ores
         public static void Notify(GameObject source, MonsterRewardData species, bool boss, float experience)
         {
             if (!IsPlayerOwned(source)) return;
+            NotifyPlayerKill(species, boss, experience);
+        }
+
+        internal static void NotifyPlayerKill(MonsterRewardData species, bool boss, float experience)
+        {
             TreasureChest.Active?.GrantKillExperience(experience);
             Defeated?.Invoke(species, boss);
         }

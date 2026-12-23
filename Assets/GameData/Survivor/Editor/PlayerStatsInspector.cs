@@ -48,7 +48,7 @@ public sealed class PlayerStatsInspector : Editor
             var totals=new Label();totals.style.whiteSpace=WhiteSpace.Normal;content.Add(totals);
             void RefreshTotals(){
                 if(!stats)return;var health=stats.GetComponent<CharacterHealth>();
-                totals.text=$"HP: {(health?health.Health:stats.MaxHealth):0.##} / {stats.MaxHealth:0.##}   |   Giáp: {(health?health.Armor:stats.Armor):0.##}   |   Kháng phép: {(health?health.MagicResistance:stats.MagicResistance):0.##}";
+                totals.text=$"HP: {GameplayNumberFormatter.FormatHealthPair(health ? health.Health : stats.MaxHealth, stats.MaxHealth)}   |   Giáp: {(health?health.Armor:stats.Armor):0.##}   |   Kháng phép: {(health?health.MagicResistance:stats.MagicResistance):0.##}";
                 if(combat)totals.text+=$"\nSát thương: {combat.EffectiveDamage:0.##} / viên\nTầm đánh: {combat.AttackRange:0.##} m\nTốc độ bắn: {combat.ShotsPerSecond:0.##} lần/s ({combat.AttackInterval:0.###} s/lần)\nTốc độ đạn: {combat.ProjectileSpeed:0.##} m/s\nSố đạn mỗi loạt: {combat.ProjectileCount}";
             }
             RefreshTotals();content.schedule.Execute(RefreshTotals).Every(250);

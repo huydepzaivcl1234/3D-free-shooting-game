@@ -8,6 +8,51 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
+    // Presentation only. Match overlapping orbs of comparable projected size
+    // and depth; a hash collision costs a missed merge, never an unrelated orb.
+    internal sealed class OrbVisualCells
+    {
+        private const int Capacity = 2048;
+        private readonly int4[] keys = new int4[Capacity];
+        private readonly int[] slots = new int[Capacity];
+        private readonly uint[] stamps = new uint[Capacity];
+        private uint stamp;
+        private Matrix4x4 worldToView;
+        private float focal, near;
+
+        internal bool Begin(Camera camera, int count)
+        {
+            if (count < 32 || !camera || camera.orthographic || camera.stereoEnabled) return false;
+            if (++stamp == 0) { Array.Clear(stamps, 0, Capacity); stamp++; }
+            worldToView = camera.worldToCameraMatrix;
+            focal = math.abs(camera.projectionMatrix.m11) * .5f;
+            near = camera.nearClipPlane;
+            return true;
+        }
+
+        internal int Match(Vector3 position, float radius, int slot)
+        {
+            Vector3 p = worldToView.MultiplyPoint3x4(position);
+            float depth = -p.z;
+            if (depth <= near || radius <= 0) return -1;
+            float projected = radius * focal / depth;
+            if (projected < .006f) return -1;
+            // Cell diagonal stays inside the orb footprint. Separate distant
+            // layers so front occlusion cannot consume unrelated background FX.
+            int scale = projected >= .16f ? 8 : projected >= .08f ? 16 :
+                projected >= .04f ? 32 : projected >= .02f ? 64 : projected >= .01f ? 128 : 256;
+            float toCell = scale * focal / depth;
+            int4 key = new int4((int)math.floor(p.x * toCell), (int)math.floor(p.y * toCell),
+                scale, (int)math.floor(depth / math.max(1.5f, radius * 2f)));
+            int bucket = (int)(math.hash(key) & (Capacity - 1));
+            if (stamps[bucket] == stamp && math.all(keys[bucket] == key)) return slots[bucket];
+            stamps[bucket] = stamp;
+            keys[bucket] = key;
+            slots[bucket] = slot;
+            return -1;
+        }
+    }
+
     internal sealed partial class ProjectileManager : IDisposable
     {
         private static readonly ProfilerMarker Marker = new("Horde.NativeProjectiles");
@@ -31,10 +76,37 @@ namespace MiningSimulator.Ores
                 slowMultiplier, slowDuration, damageTaken, attackRange;
             public bool abilityProc, weaponHit;
             public EnemyHandle homingTarget;
+            public float arcHeight, arcDuration, arcAge, orbTrail;
         }
         private NativeArray<int> meshTypeIds;
         private NativeArray<HordeGpuInstance> fallbackGpu, orbGpu;
         private readonly HordeIndirectBatch orbRenderer;
+        private readonly OrbVisualCells orbCells = new();
+
+        private int MergeOrbGlow(Camera view, int length)
+        {
+            if (!orbCells.Begin(view, length)) return length;
+            int written = 0;
+            for (int i = 0; i < length; i++)
+            {
+                var item = orbGpu[i];
+                int slot = orbCells.Match(item.matrix.c3.xyz, math.length(item.matrix.c2.xyz), written);
+                if (slot < 0)
+                {
+                    // A smooth ramp avoids a brightness pop at the crowd threshold.
+                    item.pose.w = math.saturate((length - 32) * .02f);
+                    orbGpu[written++] = item;
+                    continue;
+                }
+                // Keep one real trajectory, not a synthetic shot between targets.
+                // Hits come after active shots; do not let a fading hit hide a live orb.
+                var leader = orbGpu[slot];
+                leader.pose.z = math.min(leader.pose.z, item.pose.z);
+                leader.pose.w = math.min(1f, leader.pose.w + .15f);
+                orbGpu[slot] = leader;
+            }
+            return written;
+        }
         private const int OrbImpactCapacity = 128;
         private const float OrbImpactDuration = .12f;
         private readonly OrbImpact[] orbImpacts = new OrbImpact[OrbImpactCapacity];
@@ -162,8 +234,8 @@ namespace MiningSimulator.Ores
                     pierce = pierceRemaining, bounces = bounceRemaining, history = history, sequence = sequence, meshTypeIds = meshTypeIds, gpu = gpu,
                     cells = enemies.cells, enemyPositions = enemies.positions, handles = enemies.handles, affiliations = enemies.affiliations,
                     enemyTuning = enemies.tuning, enemySpecies = enemies.speciesIds, enemyScales = enemies.scales,
-                    maxTargetRadius = enemies.MaximumRadius,
-                    ground = environment.groundHeights, origin = environment.origin, width = environment.width, depth = environment.depth,
+                    maxTargetRadius = enemies.ProjectileTargetRadius,
+                    ground = environment.groundHeights, normals = environment.groundNormals, impacts = impacts, origin = environment.origin, width = environment.width, depth = environment.depth,
                     hits = hits.AsParallelWriter(), dt = dt
                 }.Schedule(Count, 32).Complete();
 
@@ -174,12 +246,13 @@ namespace MiningSimulator.Ores
                 if (enemies.Damage(hit.enemy, hit.damage, damageTypes[slot], sources[slot], hit.impulse, hit.critTier, impact.abilityProc, weaponHit: impact.weaponHit) > 0f)
                 {
                     HitsApplied++;
-                    enemies.ApplyStatus(hit.enemy, impact, sources[slot]);
+                    if (impact.burnDuration > 0f || impact.slowDuration > 0f)
+                        enemies.ApplyStatus(hit.enemy, impact, sources[slot]);
                     if (meshTypeIds[slot] == -1 && orbRenderer != null && orbImpactCount < orbImpacts.Length)
                     {
                         float3 direction = directions[slot];
                         var instance = OrbPose(positions[slot] - direction * .18f, direction,
-                            math.clamp(radii[slot], .18f, .85f), 0f, math.clamp(speeds[slot] * .04f, .6f, 2.5f));
+                            math.clamp(radii[slot], .18f, .85f), 0f, math.min(.65f, speeds[slot] * .025f));
                         orbImpacts[orbImpactCount++] = new OrbImpact { instance = instance, expires = Time.time + OrbImpactDuration };
                     }
                 }
@@ -196,6 +269,11 @@ namespace MiningSimulator.Ores
                 }
                 directions[slot] = math.normalizesafe(enemies.HitCenter(target) - positions[slot], directions[slot]);
                 swirl[slot] = default;
+                if (impact.arcHeight > 0f)
+                {
+                    impact.arcHeight = 0f;
+                    impacts[slot] = impact;
+                }
                 damages[slot] = impact.bounceDamage;
                 if (meshTypeIds[slot] != -1)
                 {
@@ -257,7 +335,7 @@ namespace MiningSimulator.Ores
             }
             orbImpactCount = retained;
             renderer.Draw(fallbackGpu, fallbackCount, view, bounds);
-            orbRenderer?.Draw(orbGpu, orbCount, view, bounds);
+            orbRenderer?.Draw(orbGpu, MergeOrbGlow(view, orbCount), view, bounds);
             fallbackCount = 0;
             for (int i = 0; i < throws.Length; i++)
             {
@@ -266,6 +344,7 @@ namespace MiningSimulator.Ores
                 else visuals.Add(shot.visual, shot.lastPoint, shot.direction, shot.speed > 0f ? 1f : shot.radius * 2f);
             }
             throwRenderer.Draw(fallbackGpu, fallbackCount, view, bounds);
+            DrawThrowWarnings(view, bounds);
             visuals.Draw(view);
         }
 
@@ -284,6 +363,7 @@ namespace MiningSimulator.Ores
             if (throws.IsCreated) throws.Dispose();
             if (throwGpu.IsCreated) throwGpu.Dispose();
             throwRenderer?.Dispose();
+            throwWarnings?.Dispose();
             if (positions.IsCreated) positions.Dispose();
             if (directions.IsCreated) directions.Dispose();
             if (speeds.IsCreated) speeds.Dispose();
@@ -335,6 +415,8 @@ namespace MiningSimulator.Ores
         [BurstCompile]
         private struct MoveProjectiles : IJobParallelFor
         {
+            [ReadOnly] public NativeArray<float3> normals;
+            public NativeArray<Impact> impacts;
             [ReadOnly] public NativeArray<float3> enemyPositions;
             public NativeArray<float3> directions;
             public NativeArray<float2> swirl;
@@ -343,7 +425,7 @@ namespace MiningSimulator.Ores
             [ReadOnly] public NativeArray<uint> sequence;
             [ReadOnly] public NativeArray<EnemyHandle> handles;
             [ReadOnly] public NativeArray<byte> affiliations;
-            [ReadOnly] public NativeParallelMultiHashMap<int2, int> cells;
+            [ReadOnly] public HordeCellGrid cells;
             public NativeArray<float3> positions;
             public NativeArray<float> lifetime;
             public NativeArray<int> pierce;
@@ -373,6 +455,19 @@ namespace MiningSimulator.Ores
                     direction = TurnXZ(direction, turn * (1f - .5f * curvedTime / math.max(.00001f, time)));
                 }
                 float range = time * speeds[i];
+                if (meshTypeIds[i] == -1 && impacts[i].arcHeight > 0f)
+                {
+                    var arc = impacts[i];
+                    float a = math.saturate(arc.arcAge / arc.arcDuration);
+                    arc.arcAge += time;
+                    float b = math.saturate(arc.arcAge / arc.arcDuration);
+                    float3 step = direction * range;
+                    step.y += 4f * arc.arcHeight * (b - a) * (1f - a - b);
+                    range = math.length(step);
+                    direction = math.normalizesafe(step, direction);
+                    if (b >= 1f) arc.arcHeight = 0f;
+                    impacts[i] = arc;
+                }
                 float travelled = range;
                 bool terrainHit = false;
                 int steps = math.max(1, (int)math.ceil(range / HordeEnvironmentGrid.CellSize));
@@ -381,7 +476,8 @@ namespace MiningSimulator.Ores
                     float fraction = (float)s / steps;
                     float3 point = start + direction * (range * fraction);
                     int cell = HordeEnvironmentGrid.Cell(point, origin, width, depth);
-                    if (cell < 0 || (math.isfinite(ground[cell]) && point.y - radii[i] < ground[cell]))
+                    float floor = HordeEnvironmentGrid.HeightOnCell(point, cell, origin, width, ground, normals);
+                    if (cell < 0 || (math.isfinite(floor) && point.y - radii[i] < floor))
                     {
                         travelled = range * fraction;
                         terrainHit = true;
@@ -399,8 +495,8 @@ namespace MiningSimulator.Ores
                 {
                     float nearest = limit;
                     int candidate = -1;
-                    for (int z = low.y; z <= high.y; z++)
-                        for (int x = low.x; x <= high.x; x++)
+                    for (int z = low.y; z <= high.y && nearest > 0f; z++)
+                        for (int x = low.x; x <= high.x && nearest > 0f; x++)
                         {
                             if (!cells.TryGetFirstValue(new int2(x, z), out int enemy, out var iterator)) continue;
                             do
@@ -414,6 +510,7 @@ namespace MiningSimulator.Ores
                                 if (distance >= nearest || remembered.Contains(handles[enemy])) continue;
                                 nearest = distance;
                                 candidate = enemy;
+                                if (nearest == 0f) break;
                             } while (cells.TryGetNextValue(out enemy, ref iterator));
                         }
                     if (candidate < 0) { pierce[i] -= repeat; break; }
@@ -439,7 +536,7 @@ namespace MiningSimulator.Ores
                 lifetime[i] = terrainHit ? 0f : lifetime[i] - dt;
                 gpu[i] = meshTypeIds[i] == -1
                     ? OrbPose(positions[i], directions[i], radii[i], turn != 0f ? motion.y * .075f : 0f,
-                        math.min(1.65f, speeds[i] * .065f))
+                        impacts[i].orbTrail > 0f ? impacts[i].orbTrail : math.min(1.65f, speeds[i] * .065f))
                     : BoltPose(positions[i], direction, radii[i], meshTypeIds[i]);
             }
 

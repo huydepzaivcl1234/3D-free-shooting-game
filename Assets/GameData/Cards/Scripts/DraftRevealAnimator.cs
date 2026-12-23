@@ -275,23 +275,22 @@ namespace MiningSimulator.Ores
             }
             else card.sheen.color = Color.clear;
 
-            if (card.rarity >= 2)
+            if (card.flipped)
             {
-                float rays = card.flipped ? .24f + .16f * (card.rarity - 2) : card.rarity >= 3 ? charge * .46f : 0;
-                var raysRect = card.rays.rectTransform;
-                raysRect.localPosition = root.InverseTransformPoint(card.slot.TransformPoint(card.slot.rect.center));
-                raysRect.sizeDelta = Vector2.one * (Mathf.Max(card.slot.rect.width, card.slot.rect.height) + 110);
-                card.rays.color = WithAlpha(card.tint, rays);
-                card.rays.rectTransform.localRotation = Quaternion.Euler(0, 0, age * (card.rarity == 4 ? 28 : 15));
+                float pulse = Mathf.Sin(age * (1.55f + .22f * card.rarity) + index);
+                float strength = .12f + card.rarity * .135f + pulse * .065f;
+                float flash = 1 - Mathf.Clamp01(revealAge / .54f);
+                card.rays.color = WithAlpha(card.tint, Mathf.Clamp01(strength + .48f * flash + (card.zoom - 1) * 5));
+                card.rays.rectTransform.localRotation = Quaternion.Euler(0, 0, age * (3 + card.rarity * 2));
             }
             if (card.rarity == 4 && revealAge >= .14f && !card.secondRing)
             {
                 card.secondRing = true;
                 EmitRing(card, .8f);
             }
-            if (card.flipped && card.rarity >= 3)
+            if (card.flipped && card.rarity >= 2)
             {
-                card.emberTime += dt * (card.rarity == 4 ? 22f : 12f);
+                card.emberTime += dt * (card.rarity == 4 ? 17f : card.rarity == 3 ? 9f : 4f);
                 int sparks = Mathf.Min(5, Mathf.FloorToInt(card.emberTime));
                 card.emberTime -= sparks;
                 for (int i = 0; i < sparks; i++) EmitEmber(card);

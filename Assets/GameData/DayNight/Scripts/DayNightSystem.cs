@@ -108,7 +108,11 @@ namespace MiningSimulator.Ores
 
         public event Action<MiningTimePeriod> PeriodChanged;
 
-        internal void SetMenuLightingPaused(bool paused) => menuLightingPaused = paused;
+        internal void SetMenuLightingPaused(bool paused)
+        {
+            menuLightingPaused = paused;
+            if (!paused && data && !data.CycleEnabled) ApplyLighting(daylight);
+        }
 
         private void Awake()
         {
@@ -131,7 +135,7 @@ namespace MiningSimulator.Ores
 
         internal void SaveClock(bool checkpoint = false)
         {
-            if (!Application.isPlaying || !initialized || data == null ||
+            if (!Application.isPlaying || !initialized || data == null || !data.CycleEnabled ||
                 (!checkpoint && MonsterSpawnZone.UsesCheckpointSaves)) return;
             GameSave.SetString(ClockSaveKey, JsonUtility.ToJson(new SavedClock
             {
@@ -145,7 +149,7 @@ namespace MiningSimulator.Ores
         {
             GameSave.DeleteKey(ClockSaveKey);
             foreach (var clock in FindObjectsByType<DayNightSystem>(
-                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+                         FindObjectsInactive.Include))
             {
                 clock.StopLightingTween();
                 clock.DayNumber = 1;
@@ -183,15 +187,10 @@ namespace MiningSimulator.Ores
             }
 
             InitializeIfNeeded();
-            if (data.CycleEnabled)
-            {
-                TickCycle(Time.deltaTime);
-            }
-            else { clearedPeriodElapsed = 0f; encounterCleared = false; }
-
-            // Re-apply every frame instead of only during the ~few-second transition tween,
-            // so the sun keeps drifting across the sky and gently shimmering for the whole
-            // ~1-2 minute period instead of freezing in place once the transition ends.
+            if (!data.CycleEnabled) return;
+            // A solo modal freezes scaled time. Multiplayer still advances normally.
+            if (Time.deltaTime <= 0f) return;
+            TickCycle(Time.deltaTime);
             ApplyLighting(daylight);
             if (Time.unscaledTime >= nextClockSaveTime && !MonsterSpawnZone.UsesCheckpointSaves) SaveClock();
         }
@@ -229,7 +228,7 @@ namespace MiningSimulator.Ores
         public void SetPeriod(MiningTimePeriod period)
         {
             InitializeIfNeeded();
-            if (currentPeriod == period)
+            if ((data && !data.CycleEnabled) || currentPeriod == period)
             {
                 return;
             }
@@ -269,6 +268,7 @@ namespace MiningSimulator.Ores
                     !float.IsNaN(saved.elapsed) && !float.IsInfinity(saved.elapsed))
                 {
                     DayNumber = saved.day;
+                    if (data && !data.CycleEnabled) return;
                     currentPeriod = saved.period;
                     periodElapsed = Mathf.Clamp(saved.elapsed, 0f,
                         Mathf.Max(0f, GetPeriodDuration(currentPeriod) - .001f));
@@ -345,6 +345,9 @@ namespace MiningSimulator.Ores
             }
         }
 
+        private float previousDaylight = float.NaN;
+        private float previousGlow = float.NaN;
+
         private void ApplyLighting(float daylightAmount)
         {
             if (menuLightingPaused) return;
@@ -388,9 +391,11 @@ namespace MiningSimulator.Ores
                     sun.shadowBias = data.ShadowBias;
                     sun.shadowNormalBias = data.ShadowNormalBias;
                     float shadowDistance = Mathf.Lerp(data.NightShadowDistance, data.DayShadowDistance, daylightAmount);
-                    QualitySettings.shadowDistance = graphicsOptions
-                        ? Mathf.Min(shadowDistance, graphicsOptions.ShadowDistanceLimit)
-                        : shadowDistance;
+                    if (graphicsOptions && graphicsOptions.Values != null)
+                        shadowDistance = Mathf.Min(shadowDistance,
+                            Mathf.Min(graphicsOptions.ShadowDistanceLimit, graphicsOptions.Values.shadowDistance));
+                    if (QualitySettings.shadowDistance != shadowDistance)
+                        QualitySettings.shadowDistance = shadowDistance;
                 }
             }
 
@@ -416,8 +421,14 @@ namespace MiningSimulator.Ores
             }
 
             RenderSettings.ambientLight = ambient * ambientShimmer;
-            ApplyCinematicPostProcessing(daylightAmount, goldenAmount);
-            ApplySkybox(daylightAmount);
+            // Sun motion and shimmer continue above. Only transitions change these material inputs.
+            if (previousDaylight != daylightAmount || previousGlow != goldenAmount)
+            {
+                previousDaylight = daylightAmount;
+                previousGlow = goldenAmount;
+                ApplyCinematicPostProcessing(daylightAmount, goldenAmount);
+                ApplySkybox(daylightAmount);
+            }
             if (data.ControlFog && (!mapAtmosphere || !mapAtmosphere.isActiveAndEnabled))
             {
                 RenderSettings.fog = true;
@@ -434,7 +445,7 @@ namespace MiningSimulator.Ores
                 return;
             }
 
-            cinematicVolume ??= FindFirstObjectByType<Volume>(FindObjectsInactive.Include);
+            cinematicVolume ??= FindAnyObjectByType<Volume>(FindObjectsInactive.Include);
             if (cinematicVolume == null || cinematicVolume.sharedProfile == null)
             {
                 return;

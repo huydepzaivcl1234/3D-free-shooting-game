@@ -30,7 +30,7 @@ namespace GameData.Player.Script
         [SerializeField,Range(30,80)] private float deathFov=50f;
         private bool deathView;
         private float deathDuration,deathElapsed,deathStartTime,deathYaw,deathStartFov;
-        private Vector3 deathStartPosition,deathFocus,deathFocusVelocity;
+        private Vector3 deathStartPosition,deathFocus,deathFocusVelocity,poseFocus;
         private Quaternion deathStartRotation;
         private Renderer[] deathObstacles=System.Array.Empty<Renderer>();
         private readonly Dictionary<Renderer,bool> hiddenForDeath=new();
@@ -50,13 +50,13 @@ namespace GameData.Player.Script
             deathView=true;deathDuration=Mathf.Max(.1f,seconds);deathElapsed=0;deathStartTime=Time.unscaledTime;
             deathYaw=viewCamera.transform.eulerAngles.y;deathStartPosition=viewCamera.transform.position;
             deathStartRotation=viewCamera.transform.rotation;deathStartFov=viewCamera.fieldOfView;
-            deathFocus=DeathFocus();deathFocusVelocity=Vector3.zero;
+            deathFocus=poseFocus=DeathFocus();deathFocusVelocity=Vector3.zero;
             ReleaseCameraCursor();
             var obstacles=new List<Renderer>();
             foreach(var enemy in CharacterHealth.ActiveMonsters){if(!enemy||(enemy.transform.position-deathFocus).sqrMagnitude>900)continue;foreach(var r in enemy.GetComponentsInChildren<Renderer>())if(r is MeshRenderer||r is SkinnedMeshRenderer)obstacles.Add(r);}
             deathObstacles=obstacles.ToArray();
         }
-        public void EndDeathView(){if(!deathView)return;deathView=false;initialized=false;followVelocity=Vector3.zero;foreach(var pair in hiddenForDeath)if(pair.Key)pair.Key.forceRenderingOff=pair.Value;hiddenForDeath.Clear();deathObstacles=System.Array.Empty<Renderer>();}
+        public void EndDeathView(){if(!deathView)return;deathView=false;if(viewCamera){viewCamera.fieldOfView=deathStartFov;viewCamera.transform.SetPositionAndRotation(deathStartPosition,deathStartRotation);}initialized=false;followVelocity=Vector3.zero;foreach(var pair in hiddenForDeath)if(pair.Key)pair.Key.forceRenderingOff=pair.Value;hiddenForDeath.Clear();deathObstacles=System.Array.Empty<Renderer>();}
         private void OnDisable()
         {
             ReleaseCameraCursor();
@@ -68,17 +68,24 @@ namespace GameData.Player.Script
             if (!focused) ReleaseCameraCursor();
         }
         Vector3 DeathFocus()=>ragdoll&&ragdoll.IsRagdoll?ragdoll.FollowPosition+Vector3.up*.2f:transform.position+Vector3.up*.8f;
+        internal void SetDeathFocus(Vector3 focus) => poseFocus = focus;
         private void UpdateDeathView()
         {
             float dt=Mathf.Min(.1f,Time.unscaledDeltaTime);deathElapsed=Mathf.Clamp(Time.unscaledTime-deathStartTime,0,deathDuration);
-            float t=deathElapsed/deathDuration,orbit=Mathf.SmoothStep(0,1,t);
-            deathFocus=Vector3.SmoothDamp(deathFocus,DeathFocus(),ref deathFocusVelocity,.09f,Mathf.Infinity,dt);
-            var rotation=Quaternion.Euler(deathPitch,deathYaw+360*orbit,0);
+            float impact = deathElapsed - .6776f;
+            deathFocus=Vector3.SmoothDamp(deathFocus,poseFocus,ref deathFocusVelocity,.09f,Mathf.Infinity,dt);
+            var rotation=Quaternion.Euler(deathPitch,deathYaw,0);
             var backwards=-(rotation*Vector3.forward);float distance=Mathf.Max(deathDistance,Mathf.Abs(transform.lossyScale.y)*deathDistance);
             int count=Physics.SphereCastNonAlloc(deathFocus,.15f,backwards,cameraHits,distance,deathCameraObstacles,QueryTriggerInteraction.Ignore);
             for(int i=0;i<count;i++){var c=cameraHits[i].collider;if(c.transform.IsChildOf(transform)||c.GetComponentInParent<CharacterHealth>())continue;distance=Mathf.Min(distance,Mathf.Max(.5f,cameraHits[i].distance-.1f));}
-            float zoom=Mathf.SmoothStep(0,1,Mathf.Clamp01(deathElapsed/.65f));
+            float zoom=Mathf.SmoothStep(0,1,Mathf.Clamp01(deathElapsed/.38f));
             viewCamera.transform.SetPositionAndRotation(Vector3.Lerp(deathStartPosition,deathFocus+backwards*distance,zoom),Quaternion.Slerp(deathStartRotation,rotation,zoom));
+            if (impact >= 0 && impact < .24f)
+            {
+                float fade = 1f - impact / .24f;
+                viewCamera.transform.position += rotation * new Vector3(.028f * Mathf.Sin(impact * 86f),
+                    -.045f * Mathf.Cos(impact * 73f), 0) * (fade * fade);
+            }
             viewCamera.fieldOfView=Mathf.Lerp(deathStartFov,deathFov,zoom);
             // Near-camera enemies must not fill the screen and hide the fallen player.
             var toward=deathFocus-viewCamera.transform.position;var ray=new Ray(viewCamera.transform.position,toward.normalized);

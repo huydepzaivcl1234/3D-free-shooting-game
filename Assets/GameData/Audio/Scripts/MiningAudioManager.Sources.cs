@@ -16,8 +16,7 @@ namespace MiningSimulator.Ores
             {
                 musicSource.playOnAwake = false;
                 musicSource.loop = audioData.LoopMusic;
-                musicSource.volume = upgradeThemeActive && audioData.UpgradeMusic != null &&
-                    musicSource.clip == audioData.UpgradeMusic ? GetUpgradeMusicVolume() : GetMusicVolume();
+                RefreshMusicVolume();
                 musicSource.spatialBlend = 0f;
                 musicSource.mute = musicMuted;
                 musicSource.outputAudioMixerGroup = audioData.MusicMixerGroup;
@@ -31,26 +30,6 @@ namespace MiningSimulator.Ores
                 sfxSource.spatialBlend = 0f;
                 sfxSource.mute = sfxMuted;
                 sfxSource.outputAudioMixerGroup = audioData.SfxMixerGroup;
-            }
-
-            if (ambienceSource != null)
-            {
-                ambienceSource.playOnAwake = false;
-                ambienceSource.loop = !OvertimeIntroActive && ambiencePlaylist == null;
-                if (!ambienceFade.isAlive) ambienceSource.volume = GetAmbienceVolume();
-                ambienceSource.spatialBlend = 0f;
-                ambienceSource.mute = musicMuted;
-                ambienceSource.outputAudioMixerGroup = audioData.MusicMixerGroup;
-            }
-
-            if (ambienceCueSource != null)
-            {
-                ambienceCueSource.playOnAwake = false;
-                ambienceCueSource.loop = false;
-                ambienceCueSource.volume = masterVolume * musicVolume;
-                ambienceCueSource.spatialBlend = 0f;
-                ambienceCueSource.mute = musicMuted;
-                ambienceCueSource.outputAudioMixerGroup = audioData.MusicMixerGroup;
             }
         }
 
@@ -74,7 +53,7 @@ namespace MiningSimulator.Ores
             ApplyUpgradeAudioBypass(hasFocus);
             if (audioData != null && audioData.MuteAudioOnLostFocus)
             {
-                AudioListener.pause = upgradeThemeActive || !hasFocus;
+                AudioListener.pause = upgradeAudioBypass || !hasFocus;
             }
         }
 
@@ -96,19 +75,9 @@ namespace MiningSimulator.Ores
 
             musicSource = ResolveSource(musicSource, audioRoot, "Music Source");
             sfxSource = ResolveSource(sfxSource, audioRoot, "SFX Source");
-            ambienceSource = ResolveSource(ambienceSource, audioRoot, "Ambience Source");
-            ambienceCueSource = ResolveSource(ambienceCueSource, audioRoot, "Ambience Cue Source");
             if (sfxSource == musicSource)
             {
                 sfxSource = ResolveSource(null, audioRoot, "SFX Source");
-            }
-            if (ambienceSource == musicSource || ambienceSource == sfxSource)
-            {
-                ambienceSource = ResolveSource(null, audioRoot, "Ambience Source");
-            }
-            if (ambienceCueSource == musicSource || ambienceCueSource == sfxSource || ambienceCueSource == ambienceSource)
-            {
-                ambienceCueSource = ResolveSource(null, audioRoot, "Ambience Cue Source");
             }
         }
 
@@ -143,20 +112,8 @@ namespace MiningSimulator.Ores
                 return;
             }
 
-            EnsureClipLoaded(audioData.BackgroundMusic);
-            EnsureClipLoaded(audioData.ShopMusic);
-            EnsureClipLoaded(audioData.UpgradeMusic);
             EnsureClipLoaded(audioData.CardHoverSfx);
             EnsureClipLoaded(audioData.CardPickSfx);
-            EnsureClipLoaded(audioData.MorningAmbience);
-            for (int index = 0; index < audioData.MorningAmbienceCount; index++)
-            {
-                EnsureClipLoaded(audioData.GetMorningAmbienceAt(index));
-            }
-            for (int index = 0; index < audioData.NightAmbienceCount; index++)
-            {
-                EnsureClipLoaded(audioData.GetNightAmbienceAt(index));
-            }
             EnsureClipLoaded(audioData.SunriseRoosterSfx);
             EnsureClipLoaded(audioData.ButtonClickSfx);
             EnsureClipLoaded(audioData.MainMenuHoverSfx);
@@ -166,6 +123,9 @@ namespace MiningSimulator.Ores
             EnsureClipLoaded(audioData.RebirthSfx);
             EnsureClipLoaded(audioData.MonsterDropSfx);
             EnsureClipLoaded(audioData.MonsterLootSfx);
+            EnsureClipLoaded(audioData.KiteGreetingSfx);
+            EnsureClipLoaded(audioData.KiteLiftSfx);
+            EnsureClipLoaded(audioData.KiteLandingSfx);
             EnsureClipLoaded(audioData.PanelOpenSfx);
             EnsureClipLoaded(audioData.PanelCloseSfx);
             EnsureClipLoaded(audioData.WheelSpinSfx);

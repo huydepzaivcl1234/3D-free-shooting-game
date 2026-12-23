@@ -36,6 +36,7 @@ Shader "Survivor/Horde/Indirect"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_fog
+            #pragma multi_compile_local_fragment _ HORDE_ALPHA_TEST
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #define UNITY_INDIRECT_DRAW_ARGS IndirectDrawIndexedArgs
@@ -104,7 +105,9 @@ Shader "Survivor/Horde/Indirect"
             half4 Frag(Varyings input) : SV_Target
             {
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _Tint;
+                #if defined(HORDE_ALPHA_TEST)
                 clip(tex.a - _Cutoff);
+                #endif
                 Light light = GetMainLight();
                 half3 normal = normalize(input.normal);
                 half diffuse = saturate(dot(normal, light.direction));

@@ -18,11 +18,6 @@ namespace GameData.Player.Script
         [InspectorName("Thợ săn / Hunter")] public HunterUpgradeData hunter;
         [InspectorName("Huyết lệ / Blood Tears")] public BloodTearsUpgradeData bloodTears;
         [InspectorName("Bom khổng lồ / Giant Bomb")] public GiantBombUpgradeData giantBomb;
-        [Header("Damage popup")]
-        public MiningSimulator.Ores.MiningDamagePopupData popupData;
-        [HideInInspector,SerializeField,UnityEngine.Serialization.FormerlySerializedAs("damagePopup")]
-        private MiningSimulator.Ores.MiningDamagePopupSettings legacyDamagePopup=new();
-        public MiningSimulator.Ores.MiningDamagePopupSettings damagePopup=>popupData?popupData.settings:legacyDamagePopup;
         [Header("Orange Box / Hộp cam")]
         public OrangeGunUpgradeData orange;
     }

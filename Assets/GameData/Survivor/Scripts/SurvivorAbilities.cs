@@ -7,6 +7,7 @@ namespace GameData.Player.Script
     [DisallowMultipleComponent]
     public sealed partial class SurvivorAbilities : MonoBehaviour
     {
+        private GameObject owner;
         private PlayerStats stats;
         private CharacterHealth health;
         private SurvivorAutoCombat combat;
@@ -51,6 +52,7 @@ namespace GameData.Player.Script
 
         private void Awake()
         {
+            owner = gameObject;
             stats = GetComponent<PlayerStats>();
             health = GetComponent<CharacterHealth>();
             combat = GetComponent<SurvivorAutoCombat>();
@@ -67,7 +69,13 @@ namespace GameData.Player.Script
             MonsterKillCredit.Defeated += OnAppetiteKill;
             if (moneyWallet) moneyWallet.MoneyEarned += OnMoneyEarned;
         }
-        private void Start(){ResetLife();if(health&&health.HealthBar&&!GetComponent<PlayerShieldBar>())gameObject.AddComponent<PlayerShieldBar>();}
+        private void Start()
+        {
+            ResetLife();
+            if (health && health.HealthBar && !GetComponent<PlayerShieldBar>())
+                gameObject.AddComponent<PlayerShieldBar>();
+            if (stats && stats.CoreData) PrepareBomb();
+        }
         public void ResetLife(){ResetMoneyCoins();ResetStamina();ResetCube();ResetBomb();shieldLevel=Level(SurvivorUpgradeId.Shield);shield=MaxShield;shieldDelay=lifeTimer=auraTimer=invulnTimer=invulnerable=recoveryCooldown=recoveryRemaining=0;incomingHits=orbHits=orbBurstsPending=0;attackers.Clear();}
         private void OnDisable()
         {
@@ -139,7 +147,7 @@ namespace GameData.Player.Script
                         if (target && target.IsTargetable) target.DealPeriodicDamage(damage, damageType, gameObject, weaponHit: true);
                     var native = NativeHordeRuntime.ActiveRun;
                     if (native) native.DamageArea(point, radius, damage, damageType, gameObject,
-                        planar: true, rollCrit: true, weaponHit: true);
+                        planar: true, rollCrit: true, weaponHit: true, deferBarDamage: true);
                 }
             }
             bool showPrefab = level > 0 && auraRing == null && visual != null;
@@ -203,7 +211,7 @@ namespace GameData.Player.Script
         }
         private void OnNativeDamage(Vector3 point, float amount, GameObject source, bool abilityProc)
         {
-            if (source != gameObject || amount <= 0f) return;
+            if (source != owner || amount <= 0f) return;
             RecordBombHit(point);
             if (!abilityProc) RecordOrbHit();
         }
@@ -271,7 +279,7 @@ namespace GameData.Player.Script
 
             if(!isActiveAndEnabled||!victim||!victim.IsMonster||source!=gameObject||!stats)return;
             var monster=victim.GetComponent<MushroomMonster>();
-            if((monster&&monster.IsBoss)||victim.GetComponent<GodBossController>())stats.RecordBossKill();
+            if ((monster && monster.IsBoss) || victim.GetComponent<GodBossController>() || victim.GetComponent<FoeBossController>()) stats.RecordBossKill();
         }
         public static CharacterHealth Nearest(Vector3 point, float range, CharacterHealth exclude) =>
             SurvivorTargetQuery.Nearest(point, range, exclude);

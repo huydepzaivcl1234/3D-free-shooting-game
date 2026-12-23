@@ -269,7 +269,7 @@ namespace MiningSimulator.Ores
                 }
                 else if (hasSaveData)
                 {
-                    int level = FindFirstObjectByType<PlayerStats>()?.Level ?? 1;
+                    int level = FindAnyObjectByType<PlayerStats>()?.Level ?? 1;
                     float gems = wallet != null ? wallet.CurrentGems : 0f;
                     string english = $"LEVEL {level}  |  {MiningMoneyFormatter.Format(gems)} GEMS";
                     string vietnamese = $"CẤP {level}  |  {MiningMoneyFormatter.Format(gems)} NGỌC";
@@ -310,8 +310,8 @@ namespace MiningSimulator.Ores
         private void ResolveReferences()
         {
             mainMenu ??= GetComponent<GameMainMenu>();
-            rebirthSystem ??= FindFirstObjectByType<MiningRebirthSystem>(FindObjectsInactive.Include);
-            wallet ??= FindFirstObjectByType<PlayerWallet>(FindObjectsInactive.Include);
+            rebirthSystem ??= FindAnyObjectByType<MiningRebirthSystem>(FindObjectsInactive.Include);
+            wallet ??= FindAnyObjectByType<PlayerWallet>(FindObjectsInactive.Include);
 
         }
 

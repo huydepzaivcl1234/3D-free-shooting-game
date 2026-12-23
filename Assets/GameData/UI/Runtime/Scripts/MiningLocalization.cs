@@ -148,6 +148,29 @@ namespace MiningSimulator.Ores
         }
 
         /// <summary>Applies the saved choice after LeanLocalization has registered its sources.</summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void InstallOverflowFallback()
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= FixOverflow;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += FixOverflow;
+        }
+
+        static void FixOverflow(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            // Serialized Lean entries can predate the text sources shipped with a scene.
+            var roots = scene.GetRootGameObjects();
+            foreach (var root in roots)
+                foreach (var table in root.GetComponentsInChildren<LeanLanguageCSV>(true))
+                    if (table.Source && (table.Language == EnglishLanguageName || table.Language == VietnameseLanguageName))
+                        table.LoadFromSource();
+
+            foreach(var root in roots)
+            foreach(var label in root.GetComponentsInChildren<TMP_Text>(true))
+                if(label.overflowMode==TextOverflowModes.Ellipsis && label.font &&
+                   !label.font.HasCharacter('\u2026'))
+                    label.overflowMode=TextOverflowModes.Truncate;
+        }
+
         public static void InitializeRuntime()
         {
             EnsureInitialized();
@@ -177,8 +200,6 @@ namespace MiningSimulator.Ores
             return type switch
             {
                 EconomyUpgradeType.MoneyReward => Text("Increase money earned", "Tăng tiền nhận được thêm"),
-                EconomyUpgradeType.LuckyBlockReward => Text("Increase Lucky Block money", "Tăng tiền Lucky Block"),
-                EconomyUpgradeType.LuckyBlockDropChance => Text("Increase Lucky Block chance", "Tăng tỉ lệ Lucky Block"),
                 EconomyUpgradeType.ItemDropChance => Text("Increase item drop chance", "Tăng tỉ lệ rơi vật phẩm"),
                 EconomyUpgradeType.RegenIntervalReduction => Text("Reduce regeneration interval", "Giảm thời gian hồi máu"),
                 EconomyUpgradeType.HealingEffectiveness => Text("Increase healing effectiveness", "Tăng hiệu quả hồi máu"),
@@ -237,30 +258,20 @@ namespace MiningSimulator.Ores
             {
                 return effectType switch
                 {
-                    MiningItemEffectType.NpcDamage => Text("NPC DMG", "DMG NPC"),
                     MiningItemEffectType.PlayerAttackSpeed => Text("ATTACK SPEED", "TỐC ĐÁNH"),
                     MiningItemEffectType.PlayerExperience => Text("PLAYER XP", "XP PLAYER"),
                     MiningItemEffectType.PlayerDamage => Text("PLAYER DMG", "DMG PLAYER"),
                     MiningItemEffectType.MoneyReward => Text("MONEY", "VÀNG"),
-                MiningItemEffectType.NpcMoveSpeed => Text("NPC SPEED", "TỐC NPC"),
-                MiningItemEffectType.MiningSpeed => Text("MINING SPEED", "TỐC ĐÀO"),
-                MiningItemEffectType.OreLuckyCritical => Text("CRITICAL", "CHÍ MẠNG"),
-                MiningItemEffectType.EventChance => Text("EVENT CHANCE", "TỈ LỆ SỰ KIỆN"),
                     _ => Text("BUFF", "BUFF")
                 };
             }
 
             return effectType switch
             {
-                MiningItemEffectType.NpcDamage => Text("NPC damage", "Sát thương NPC"),
                 MiningItemEffectType.PlayerAttackSpeed => Text("Player attack speed", "Tốc độ đánh người chơi"),
                 MiningItemEffectType.PlayerExperience => Text("Player XP received", "XP người chơi nhận được"),
                 MiningItemEffectType.PlayerDamage => Text("Player damage", "Sát thương người chơi"),
                 MiningItemEffectType.MoneyReward => Text("Money earned", "Vàng nhận được"),
-                MiningItemEffectType.NpcMoveSpeed => Text("NPC move speed", "Tốc chạy NPC"),
-                MiningItemEffectType.MiningSpeed => Text("Mining speed", "Tốc độ đào"),
-                MiningItemEffectType.OreLuckyCritical => Text("Ore/Lucky critical damage", "Chí mạng quặng/Lucky Block"),
-                MiningItemEffectType.EventChance => Text("Good and bad event chance", "Tỉ lệ sự kiện tốt và xấu"),
                 _ => Text("Effect", "Hiệu ứng")
             };
         }
@@ -357,7 +368,8 @@ namespace MiningSimulator.Ores
 
         private static void HandleLeanLocalizationChanged()
         {
-            if (!initialized || applyingLeanLanguage)
+            // A new scene registers its default language before the saved selection is applied.
+            if (!initialized || applyingLeanLanguage || MenuSceneHandoff.ChangingScene)
             {
                 return;
             }

@@ -65,7 +65,7 @@ namespace MiningSimulator.Ores
             if (!choiceOpen && player && player.PendingOrbDrafts > 0) OpenOrbDraft();
             SanctuaryInput();
             if(choiceOpen && choicePanel && !choicePanel.gameObject.activeInHierarchy)ClosePending();
-            if(choiceOpen){if(!coordinator)Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
+            if(choiceOpen){if(!coordinator&&!CoopRoom.Playing)Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
 
         }
         private void Bind()
@@ -100,9 +100,9 @@ namespace MiningSimulator.Ores
             switch(offer.id){
                 case SurvivorUpgradeId.Burn when rustLayout:
                     var ignite = player.AbilityData.common.ignite;
-                    return $"{ignite.flatDamage.At(player.UpgradeLevel(offer.id) + 1):0.##} + {ignite.enemyMaxHealthPercent:0.##}% max HP / {ignite.tickInterval:0.##}s";
+                    return $"{GameplayNumberFormatter.FormatDamage(ignite.flatDamage.At(player.UpgradeLevel(offer.id) + 1))} + {GameplayNumberFormatter.Format(ignite.enemyMaxHealthPercent)}% max HP / {GameplayNumberFormatter.Format(ignite.tickInterval)}s";
                 case SurvivorUpgradeId.ChargedCube when rustLayout:
-                    return $"{player.AbilityData.epic.chargedCube.chargeSeconds:0.##} s";
+                    return $"{GameplayNumberFormatter.Format(player.AbilityData.epic.chargedCube.chargeSeconds)} s";
 
                 case SurvivorUpgradeId.PhysicalDamage:before=c.EffectiveDamage;after=player.CalculateSurvivorDamage(c.BaseDamage,offer.amount);unit=" damage";break;
                 case SurvivorUpgradeId.AttackSpeed:before=c.ShotsPerSecond;after=c.OrbShotsPerSecond(offer.amount);unit=" /s";break;
@@ -113,13 +113,19 @@ namespace MiningSimulator.Ores
                 case SurvivorUpgradeId.Armor:before=player.Armor;after=before*ratio;break;
                 case SurvivorUpgradeId.MagicResistance:before=player.MagicResistance;after=before*ratio;break;
                 case SurvivorUpgradeId.Regeneration:before=player.RegenAmount;after=before*ratio;unit=" HP/tick";break;
-                case SurvivorUpgradeId.MoveSpeed:before=player.WalkSpeed;after=before+(player.CoreData?player.CoreData.walkSpeed:3)*offer.amount*.01f;return $"Walk {before:0.###} → {after:0.###} m/s  ·  Run {before+3:0.###} → {after+3:0.###} m/s";
+                case SurvivorUpgradeId.MoveSpeed:before=player.WalkSpeed;after=before+(player.CoreData?player.CoreData.walkSpeed:3)*offer.amount*.01f;return $"Walk {GameplayNumberFormatter.Format(before)} → {GameplayNumberFormatter.Format(after)} m/s  ·  Run {GameplayNumberFormatter.Format(before+3)} → {GameplayNumberFormatter.Format(after+3)} m/s";
                 case SurvivorUpgradeId.LifeSteal:before=bonus;after=before+offer.amount;unit="% life steal";break;
                 default:return "";
             }
-            if(Mathf.Approximately(before,after))return offer.id==SurvivorUpgradeId.AttackSpeed?$"{before:0.###}{unit} (speed cap reached)":$"{before:0.###} → {after:0.###}{unit} (needs base stat)";
-            return rustLayout ? $"{before:0.##} → {after:0.##}{(offer.id==SurvivorUpgradeId.PhysicalDamage?"":unit)}"
-                : $"{before:0.###} → {after:0.###}{unit}  (+{after-before:0.###})";
+            if (offer.id == SurvivorUpgradeId.PhysicalDamage)
+            {
+                string start = GameplayNumberFormatter.FormatDamage(before), end = GameplayNumberFormatter.FormatDamage(after);
+                if (Mathf.Approximately(before, after)) return $"{start} → {end}{unit} (needs base stat)";
+                return rustLayout ? $"{start} → {end}" : $"{start} → {end}{unit}  (+{GameplayNumberFormatter.FormatDamage(after - before)})";
+            }
+            if(Mathf.Approximately(before,after))return offer.id==SurvivorUpgradeId.AttackSpeed?$"{GameplayNumberFormatter.Format(before)}{unit} (speed cap reached)":$"{GameplayNumberFormatter.Format(before)} → {GameplayNumberFormatter.Format(after)}{unit} (needs base stat)";
+            return rustLayout ? $"{GameplayNumberFormatter.Format(before)} → {GameplayNumberFormatter.Format(after)}{unit}"
+                : $"{GameplayNumberFormatter.Format(before)} → {GameplayNumberFormatter.Format(after)}{unit}  (+{GameplayNumberFormatter.Format(after-before)})";
         }
         private static Color Hex(string value){ColorUtility.TryParseHtmlString("#"+value,out var color);return color;}
         private static void Hide(Transform parent,string name){var t=parent.Find(name);if(t)t.gameObject.SetActive(false);}
@@ -158,8 +164,9 @@ namespace MiningSimulator.Ores
         public bool TryDrop(Vector3 position, bool boss, MonsterRewardData species=null)
         {
             if (!data || data.abilityCard == null || !data.abilityCard.prefab) return false;
+            if (!boss && Random.value * 100f >= DropChances(false, species).y) return false;
             if (data.survivorUpgrades && !CanOfferAbilities) return false;
-            return (boss || Random.value * 100f < DropChances(false, species).y) && Spawn(data.abilityCard, position);
+            return Spawn(data.abilityCard, position);
         }
         public GameObject Spawn(MiningCardData.Tier tier, Vector3 position)
             => Spawn(tier, position, null);
@@ -225,7 +232,7 @@ namespace MiningSimulator.Ores
             if(controller){controllerWasEnabled=controller.enabled;controller.enabled=false;}}
             choiceOpen=true;
             AudioListener.pause=true;
-            if(!coordinator)Time.timeScale=0f;
+            if(!coordinator&&!CoopRoom.Playing)Time.timeScale=0f;
             if(coordinator!=null) coordinator.OpenPanel(choicePanel); else choicePanel.gameObject.SetActive(true);
             Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
             PanelAudio(true);
@@ -264,18 +271,18 @@ namespace MiningSimulator.Ores
                 case GameData.Player.Script.GunSpecialChoice.SharpRounds:
                     return string.Format(CardText("BLUE_SHARP_ROUNDS","Sharp rounds\n{0}% damage every {1}s for {2}s"),(s.sharpRounds.bleedDamageFraction*100).ToString("0.##"),s.sharpRounds.bleedTickInterval.ToString("0.##"),s.sharpRounds.bleedDuration.ToString("0.##"));
                 case GameData.Player.Script.GunSpecialChoice.Nail:
-                    return string.Format(CardText("BLUE_NAIL","Nail\n+{0}% enemy max HP as magic damage\nUnlimited stacks"),s.nail.nailMaxHealthPercent.ToString("0.#######"));
+                    return string.Format(CardText("BLUE_NAIL","Nail\n+{0}% enemy max HP as magic damage\nUnlimited stacks"),GameplayNumberFormatter.Format(s.nail.nailMaxHealthPercent, MiningLocalization.CurrentLanguage == MiningLanguage.Vietnamese, showTiny: true));
                 case GameData.Player.Script.GunSpecialChoice.FasterMatter:
                     return string.Format(CardText("BLUE_FASTER_MATTER","Faster Matter\n+{0}% fire rate for all guns"),s.fasterMatter.fireRateBonusPercent.ToString("0.##"));
                 case GameData.Player.Script.GunSpecialChoice.BulletFly:
-                    string damage=s.bulletFly.bulletFlyDamage==null?"":string.Join(", ",System.Array.ConvertAll(s.bulletFly.bulletFlyDamage,d=>d.ToString("0.##")));
-                    return string.Format(CardText("BLUE_BULLET_FLY","Bullet Fly\nBase true damage: {0}; + player level × {4} per bullet\nAfter surviving {1} hits: -{2}% per later volley, up to -{3}%"),damage,s.bulletFly.survivingHitsBeforeReduction,(s.bulletFly.reductionPerVolley*100).ToString("0.##"),(s.bulletFly.maximumReduction*100).ToString("0.##"),s.bulletFly.damagePerPlayerLevel.ToString("0.##"));
+                    string damage=s.bulletFly.bulletFlyDamage==null?"":string.Join(", ",System.Array.ConvertAll(s.bulletFly.bulletFlyDamage,d=>GameplayNumberFormatter.FormatDamage(d)));
+                    return string.Format(CardText("BLUE_BULLET_FLY","Bullet Fly\nBase true damage: {0}; + player level × {4} per bullet\nAfter surviving {1} hits: -{2}% per later volley, up to -{3}%"),damage,s.bulletFly.survivingHitsBeforeReduction,(s.bulletFly.reductionPerVolley*100).ToString("0.##"),(s.bulletFly.maximumReduction*100).ToString("0.##"),GameplayNumberFormatter.FormatDamage(s.bulletFly.damagePerPlayerLevel));
                 case GameData.Player.Script.GunSpecialChoice.Hunter:
                     return string.Format(CardText("BLUE_HUNTER","Hunter\nEvery {0} kills grants +{1} permanent max HP\nUp to +{2} HP"),s.hunter.hunterKillsPerReward,s.hunter.hunterHealthPerReward,s.hunter.hunterMaxHealth);
                 case GameData.Player.Script.GunSpecialChoice.BloodTears:
                     return string.Format(CardText("BLUE_BLOOD_TEARS","Blood Tears\nHeal for {0}% of damage you deal to enemies"),(s.bloodTears.bloodTearsHealFraction*100).ToString("0.##"));
                 case GameData.Player.Script.GunSpecialChoice.GiantBomb:
-                    return string.Format(CardText("BLUE_GIANT_BOMB","Giant Bomb\nEvery {0} hits on an enemy releases a shockwave\nDamage: {1} + current gun damage"),s.giantBomb.giantBombHits,s.giantBomb.giantBombBaseDamage.ToString("0.##"));
+                    return string.Format(CardText("BLUE_GIANT_BOMB","Giant Bomb\nEvery {0} hits on an enemy releases a shockwave\nDamage: {1} + current gun damage"),s.giantBomb.giantBombHits,GameplayNumberFormatter.FormatDamage(s.giantBomb.giantBombBaseDamage));
                 case GameData.Player.Script.GunSpecialChoice.CantDie:
                     return string.Format(CardText("ORANGE_CANT_DIE","Cant Die\nRecover {0}% max HP over {1}s when fatally hit; enemies ignore you\nCooldown: {2}s"),(s.orange.cantDie.recoveryHealthFraction*100).ToString("0.##"),s.orange.cantDie.recoverySeconds,s.orange.cantDie.cooldownSeconds);
                 case GameData.Player.Script.GunSpecialChoice.Cannon:

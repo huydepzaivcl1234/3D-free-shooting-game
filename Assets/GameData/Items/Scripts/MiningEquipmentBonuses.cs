@@ -29,7 +29,7 @@ namespace MiningSimulator.Ores
             if (healingBonusPercent > 0f) lines.Add(string.Format(MiningLocalization.Text("Healing +{0}%", "Hồi máu +{0}%"), healingBonusPercent.ToString("0.##")));
             if (regenIntervalReductionPercent > 0f) lines.Add(string.Format(MiningLocalization.Text("Regen interval -{0}%", "Thời gian hồi máu -{0}%"), regenIntervalReductionPercent.ToString("0.##")));
             if (burnDamagePerTick > 0f && burnDurationSeconds > 0f)
-                lines.Add(string.Format(MiningLocalization.Text("Burn {0} HP / {1}s for {2}s", "Đốt {0} máu / {1}s trong {2}s"), burnDamagePerTick.ToString("0.##"), burnTickSeconds.ToString("0.##"), burnDurationSeconds.ToString("0.##")));
+                lines.Add(string.Format(MiningLocalization.Text("Burn {0} HP / {1}s for {2}s", "Đốt {0} máu / {1}s trong {2}s"), GameplayNumberFormatter.FormatDamage(burnDamagePerTick), burnTickSeconds.ToString("0.##"), burnDurationSeconds.ToString("0.##")));
             return string.Join("\n", lines);
         }
     }

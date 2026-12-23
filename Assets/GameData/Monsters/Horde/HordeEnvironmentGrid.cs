@@ -6,6 +6,32 @@ using UnityEngine;
 
 namespace MiningSimulator.Ores
 {
+    internal struct HordeObstacle
+    {
+        public float4 circle; // base position and horizontal radius
+        public float top;
+
+        public void Slide(ref float3 next, float3 previous, float height, float radius, int id)
+        {
+            float clearance = circle.w + radius;
+            if (next.y >= top || next.y + height <= circle.y ||
+                math.distancesq(next.xz, circle.xz) >= clearance * clearance) return;
+
+            float2 step = next.xz - previous.xz;
+            float2 normal = math.normalizesafe(previous.xz - circle.xz,
+                math.normalizesafe(-step, new float2(1, 0)));
+            float2 tangent = new float2(-normal.y, normal.x);
+            // A head-on approach has no tangential component. Pick a consistent side
+            // until the direct path clears the obstacle.
+            float side = math.dot(step, tangent);
+            float sign = math.abs(side) > .00001f ? math.sign(side) : ((id & 1) == 0 ? 1f : -1f);
+            float2 radial = math.dot(step, normal) < 0f
+                ? normal * clearance + tangent * (sign * math.length(step))
+                : next.xz - circle.xz;
+            next.xz = circle.xz + math.normalizesafe(radial, normal) * clearance;
+        }
+    }
+
     internal struct HordeEnvironmentGrid : IDisposable
     {
         internal const float CellSize = .5f;
@@ -14,7 +40,7 @@ namespace MiningSimulator.Ores
         internal const int MaximumCircleObstacles = 512;
         internal NativeArray<byte> wallFlags;
         internal NativeArray<ushort> obstacleCells;
-        internal NativeArray<float4> circleObstacles;
+        internal NativeArray<HordeObstacle> circleObstacles;
         internal float2 origin;
         internal int width, depth;
 
@@ -33,7 +59,7 @@ namespace MiningSimulator.Ores
                 grid.groundNormals = new NativeArray<float3>(count, Allocator.Persistent);
                 grid.wallFlags = new NativeArray<byte>(count, Allocator.Persistent);
                 grid.obstacleCells = new NativeArray<ushort>(count, Allocator.Persistent);
-                grid.circleObstacles = new NativeArray<float4>(MaximumCircleObstacles, Allocator.Persistent);
+                grid.circleObstacles = new NativeArray<HordeObstacle>(MaximumCircleObstacles, Allocator.Persistent);
                 using var allocatedCommands = new NativeArray<RaycastCommand>(count, Allocator.TempJob);
                 var commands = allocatedCommands;
                 using var hits = new NativeArray<RaycastHit>(count, Allocator.TempJob);
@@ -75,13 +101,13 @@ namespace MiningSimulator.Ores
             return math.all(c >= 0) && c.x < width && c.y < depth ? c.y * width + c.x : -1;
         }
 
-        internal void SetCircleObstacles(Vector4[] points, int count, float largestBody)
+        internal void SetCircleObstacles(HordeObstacle[] points, int count, float largestBody)
         {
             for (int i=0; i<obstacleCells.Length; i++) obstacleCells[i] = 0;
             for (int i=0; i<count; i++)
             {
-                float4 point = points[i];
-                circleObstacles[i] = point;
+                float4 point = points[i].circle;
+                circleObstacles[i] = points[i];
                 float pad = point.w + largestBody + .5f;
                 int2 min = math.max(0,(int2)math.floor((point.xz-origin-pad)/CellSize));
                 int2 max = math.min(new int2(width-1,depth-1),(int2)math.floor((point.xz-origin+pad)/CellSize));
@@ -91,17 +117,42 @@ namespace MiningSimulator.Ores
                         int cell = z*width+x;
                         int previous = obstacleCells[cell]-1;
                         float2 center = origin + (new float2(x,z)+.5f)*CellSize;
-                        if (previous<0 || math.distancesq(center,point.xz)<math.distancesq(center,circleObstacles[previous].xz))
+                        if (previous<0 || math.distancesq(center,point.xz)<math.distancesq(center,circleObstacles[previous].circle.xz))
                             obstacleCells[cell] = (ushort)(i+1);
                     }
             }
         }
 
-        internal float Ground(float3 p)
+        internal static float HeightOnCell(float3 p, int cell, float2 origin, int width,
+            NativeArray<float> heights, NativeArray<float3> normals)
         {
-            int i = Cell(p, origin, width, depth);
-            return i < 0 ? float.NaN : groundHeights[i];
+            if (cell < 0) return float.NaN;
+            float h = heights[cell];
+            float3 n = normals[cell];
+            if (n.y <= MonsterTerrainRules.WallNormalY || n.y >= .99999f) return h;
+            // Inside the sampled cell, evaluate its tangent plane instead of stepping between ray heights.
+            float2 center = origin + (new float2(cell % width, cell / width) + .5f) * CellSize;
+            return h - math.dot(p.xz - center, n.xz) / n.y;
         }
+
+        internal static bool CanFollowRamp(float3 from, float3 to, float ground, float floor,
+            float3 fromNormal, float3 toNormal)
+        {
+            const float contactTolerance = .04f;
+            if (!(math.abs(from.y - ground) <= contactTolerance) || !math.isfinite(floor) ||
+                fromNormal.y <= MonsterTerrainRules.WallNormalY || toNormal.y <= MonsterTerrainRules.WallNormalY)
+                return false;
+            float2 step = to.xz - from.xz;
+            float riseA = -math.dot(step, fromNormal.xz) / fromNormal.y;
+            float riseB = -math.dot(step, toNormal.xz) / toNormal.y;
+            if (math.max(math.abs(riseA), math.abs(riseB)) < .00001f) return false;
+            float rise = floor - ground;
+            return rise >= math.min(riseA, riseB) - contactTolerance &&
+                rise <= math.max(riseA, riseB) + contactTolerance;
+        }
+
+        internal float Ground(float3 p) =>
+            HeightOnCell(p, Cell(p, origin, width, depth), origin, width, groundHeights, groundNormals);
 
         internal float3 GroundNormal(float3 p)
         {

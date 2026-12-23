@@ -30,10 +30,13 @@ public sealed class ArmorAndRelativeLevelTests
             health.ConfigureDefenses(100, 300);
             health.Respawn();
             Assert.That(health.DealDamage(100, CombatDamageType.Physical), Is.EqualTo(50));
-            Assert.That(health.Health, Is.EqualTo(50));
+            // Health deliberately reports the authored preview maximum outside Play Mode.
+            var runtimeHealth = typeof(CharacterHealth).GetField("health",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.That(runtimeHealth.GetValue(health), Is.EqualTo(50f));
             Assert.That(health.DealDamage(100, CombatDamageType.Magic), Is.EqualTo(25));
             Assert.That(health.DealDamage(1000, CombatDamageType.True), Is.EqualTo(25));
-            Assert.That(health.Health, Is.Zero);
+            Assert.That(runtimeHealth.GetValue(health), Is.EqualTo(0f));
         }
         finally { Object.DestroyImmediate(root); }
     }

@@ -198,10 +198,10 @@ private void Refresh()
             UpdateBar(xp, experience);
             UpdateHighlight(hpHighlight, health);
             UpdateHighlight(xpHighlight, experience);
-            hpText.text = $"{Mathf.CeilToInt(chest.Health.Health)} / {Mathf.CeilToInt(chest.Health.MaxHealth)} HP";
+            hpText.text = GameplayNumberFormatter.FormatHealthPair(chest.Health.Health, chest.Health.MaxHealth) + " HP";
             xpText.text = $"{experience * 100f:0}% XP";
             incomeText.text = string.Format(MiningLocalization.TextKey("BASE_CHEST_INCOME", "+{0:0.##}/{1:0.##}s"),
-                chest.Data.Gold(chest.Level), 1f / Mathf.Max(.01f, chest.Data.ticksPerSecond));
+                MiningMoneyFormatter.Format(chest.Data.Gold(chest.Level)), 1f / Mathf.Max(.01f, chest.Data.ticksPerSecond));
             armorText.text = chest.Health.Armor.ToString("0.##");
             resistanceText.text = chest.Health.MagicResistance.ToString("0.##");
         }
@@ -215,7 +215,7 @@ private void UpdateHighlight(UnityEngine.UI.Image image, float progress)
 
 private void ShowMoney(float amount)
         {
-            moneyText.text=$"+{amount:0.##}";
+            moneyText.text = "+" + MiningMoneyFormatter.Format(amount);
             moneyText.fontSize = Mathf.Max(1f, chest.Data.moneyPopupFontSize);
             moneyIcon.rectTransform.sizeDelta = Vector2.one * Mathf.Max(1f, chest.Data.moneyPopupIconSize);
             float width=moneyText.GetPreferredValues(moneyText.text).x;
@@ -329,7 +329,7 @@ private void OnDestroy(){if(chest!=null){chest.Changed-=Refresh;}MiningLocalizat
 
         private void RefreshRepairCost()
         {
-            repairCostLabel.text = chest.RepairCost.ToString("0.##");
+            repairCostLabel.text = MiningMoneyFormatter.Format(chest.RepairCost);
             float width = Mathf.Min(100f, repairCostLabel.GetPreferredValues(repairCostLabel.text).x);
             float iconWidth = repairCoin.sprite != null ? 16f : 0f;
             float gap = iconWidth > 0 ? 4f : 0f;
@@ -347,7 +347,9 @@ private void UpdateBar(UnityEngine.UI.Image fill, float progress)
         {
             fill.fillAmount = progress;
             fill.enabled = progress > 0f;
-            fill.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 492f * progress);
+            var track = (RectTransform)fill.rectTransform.parent;
+            float width = Mathf.Max(0f, track.rect.width - 2f * fill.rectTransform.anchoredPosition.x);
+            fill.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width * progress);
         }
 }
 }

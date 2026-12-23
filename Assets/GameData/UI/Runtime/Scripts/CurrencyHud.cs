@@ -17,7 +17,7 @@ namespace MiningSimulator.Ores
 
         private void OnEnable()
         {
-            wallet ??= FindFirstObjectByType<PlayerWallet>();
+            wallet ??= FindAnyObjectByType<PlayerWallet>();
             gameData ??= wallet != null ? wallet.GameData : null;
             MiningLocalization.LanguageChanged += RefreshMoneyText;
             if (wallet != null)

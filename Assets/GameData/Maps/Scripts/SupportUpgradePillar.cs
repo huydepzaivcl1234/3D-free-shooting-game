@@ -66,6 +66,7 @@ namespace MiningSimulator.Ores
         private readonly Vector3[] arc = new Vector3[RingSegments + 1];
         private float elapsed, chargeCenterHeight;
         private bool claimed;
+        internal bool NeedsActivation => !claimed && !ChargesOnEnter;
         private AudioSource chargeSound;
         private bool chargeSoundPlaying;
 
@@ -102,9 +103,9 @@ namespace MiningSimulator.Ores
             if (ChargesOnEnter) BuildChargeNumber();
             if (kind == ForestShrineKind.Lantern && player)
                 lanternLoot = FindAnyObjectByType<SurvivorDailyLoot>(FindObjectsInactive.Include);
-            if (kind is ForestShrineKind.Greed or ForestShrineKind.Challenge or ForestShrineKind.Succ)
+            if (kind is ForestShrineKind.Greed or ForestShrineKind.Challenge)
                 flashProperties = new MaterialPropertyBlock();
-            if (!ringMaterial) return;
+            if (kind == ForestShrineKind.Succ || !ringMaterial) return;
 
             groundRing = CreateLine("Activation radius", golden ? .18f : .12f, ShrineColor);
             groundRing.positionCount = RingSegments;
@@ -114,8 +115,7 @@ namespace MiningSimulator.Ores
             {
                 float angle = i * (2f * Mathf.PI / RingSegments);
                 Vector3 point = transform.position + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * Radius;
-                if (arena.TrySample(point, out var ground, out _)) point.y = ground.y;
-                groundRing.SetPosition(i, point + Vector3.up * .075f);
+                groundRing.SetPosition(i, GroundRingPoint(arena, point, .075f));
             }
 
             float diameter = settings ? Mathf.Max(.1f, settings.progressDiameter) : .88f * Mathf.Abs(transform.lossyScale.x);
@@ -147,16 +147,23 @@ namespace MiningSimulator.Ores
             for (int i = 0; i < vertices.Length; i++)
             {
                 Vector3 point = ring.TransformPoint(vertices[i]);
-                if (arena.TrySample(point, out var surface, out _))
-                {
-                    point.y = surface.y + .12f;
-                    vertices[i] = ring.InverseTransformPoint(point);
-                }
+                vertices[i] = ring.InverseTransformPoint(GroundRingPoint(arena, point, .12f));
             }
             terrainChargeRing.vertices = vertices;
             terrainChargeRing.RecalculateBounds();
             filter.sharedMesh = terrainChargeRing;
         }
+
+        private Vector3 GroundRingPoint(IProceduralArena arena, Vector3 point, float lift)
+        {
+            bool sampled = arena.TrySample(point, out var ground, out var normal);
+            point.y = ResolveGroundRingHeight(transform.position.y, sampled, ground.y, normal.y) + lift;
+            return point;
+        }
+
+        // Nearby plateau samples are visible through the same XZ lookup; they are not the shrine floor.
+        internal static float ResolveGroundRingHeight(float baseY, bool sampled, float sampleY, float up)
+            => sampled && up >= .707f && Mathf.Abs(sampleY - baseY) <= .55f ? sampleY : baseY;
 
         private void OnDisable() => StopChargeSound();
 
@@ -187,8 +194,7 @@ namespace MiningSimulator.Ores
             {
                 shockwave.enabled = remaining > 0f;
                 shockwave.transform.localScale = Vector3.one * (Mathf.Lerp(.23f,1.3f,1f-remaining) / transform.lossyScale.x);
-                flashProperties.SetColor("_Tint", Kind == ForestShrineKind.Succ
-                    ? new Color(.03f,1.45f,2.5f,remaining) : new Color(.95f,.18f,2f,remaining));
+                flashProperties.SetColor("_Tint", new Color(.95f,.18f,2f,remaining));
                 shockwave.SetPropertyBlock(flashProperties);
             }
             if (remaining <= 0f) feedbackUntil = 0f;
@@ -383,7 +389,8 @@ namespace MiningSimulator.Ores
         {
             if (!chargeLabel) return;
             if (!view || !view.isActiveAndEnabled) view = Camera.main;
-            bool visible = !claimed && view && (player.transform.position-transform.position).sqrMagnitude <= 28f*28f;
+            bool visible = !claimed && !NeedsActivation && view &&
+                (player.transform.position-transform.position).sqrMagnitude <= 28f*28f;
             if (chargeLabel.enabled != visible) chargeLabel.enabled = visible;
             if (!visible) return;
             int percent = ChargePercent;

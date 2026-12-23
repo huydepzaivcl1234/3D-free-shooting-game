@@ -9,8 +9,8 @@ namespace GameData.Player.Script
 {
     public sealed partial class SurvivorChestRewardPanel
     {
-        private const int ShrineChoiceCount = 3, ShrineIconCount = 12;
-        private static readonly Color ShrineTeal = new Color32(67, 181, 159, 255);
+        private const int ShrineChoiceCount = 3, ShrineIconCount = 19;
+        private static readonly Color ShrineTeal = new Color32(116, 252, 201, 255);
         private static readonly Color ShrineGold = new Color32(250, 195, 90, 255);
         private static readonly Color ShrineDanger = new Color32(255, 119, 103, 255);
 
@@ -20,7 +20,7 @@ namespace GameData.Player.Script
             internal readonly string NameKey, Fallback;
             internal readonly int IconIndex;
 
-            internal ShrineStat(SurvivorUpgradeId id, string nameKey, string fallback, int iconIndex = -1)
+            internal ShrineStat(SurvivorUpgradeId id, string nameKey, string fallback, int iconIndex)
             {
                 Id = id;
                 NameKey = nameKey;
@@ -35,18 +35,18 @@ namespace GameData.Player.Script
             new(SurvivorUpgradeId.BlessAttackSpeed, "DRAFT_BUILD_ATTACK_SPEED", "Attack Speed", 3),
             new(SurvivorUpgradeId.BlessPrecision, "DRAFT_STAT_BlessPrecision", "Crit Chance", 1),
             new(SurvivorUpgradeId.BlessCrit, "DRAFT_STAT_BlessCrit", "Crit Damage", 2),
-            new(SurvivorUpgradeId.BlessProjectileSpeed, "DRAFT_BUILD_PROJECTILE_SPEED", "Projectile Speed"),
-            new(SurvivorUpgradeId.ChaosSize, "DRAFT_TOTAL_WEAPON_SIZE", "Weapon Size"),
+            new(SurvivorUpgradeId.BlessProjectileSpeed, "DRAFT_BUILD_PROJECTILE_SPEED", "Projectile Speed", 12),
+            new(SurvivorUpgradeId.ChaosSize, "DRAFT_TOTAL_WEAPON_SIZE", "Weapon Size", 13),
             new(SurvivorUpgradeId.MaxHealth, "SHRINE_STAT_MAX_HP", "Max HP", 4),
             new(SurvivorUpgradeId.Regeneration, "PLAYER_STATS_REGEN_SPEED", "HP Regen", 5),
             new(SurvivorUpgradeId.Armor, "PLAYER_STATS_ARMOR", "Armor", 6),
-            new(SurvivorUpgradeId.MagicResistance, "PLAYER_STATS_MAGIC_RESISTANCE", "Magic Resistance"),
-            new(SurvivorUpgradeId.ChaosEvasion, "DRAFT_TOTAL_EVASION", "Evasion"),
-            new(SurvivorUpgradeId.BlessLifeSteal, "DRAFT_STAT_BlessLifeSteal", "Life Steal"),
+            new(SurvivorUpgradeId.MagicResistance, "PLAYER_STATS_MAGIC_RESISTANCE", "Magic Resistance", 14),
+            new(SurvivorUpgradeId.ChaosEvasion, "DRAFT_TOTAL_EVASION", "Evasion", 15),
+            new(SurvivorUpgradeId.BlessLifeSteal, "DRAFT_STAT_BlessLifeSteal", "Life Steal", 16),
             new(SurvivorUpgradeId.BlessSpeed, "PLAYER_STATS_MOVEMENT_SPEED", "Movement Speed", 7),
             new(SurvivorUpgradeId.BlessLuck, "DRAFT_STAT_BlessLuck", "Luck", 10),
-            new(SurvivorUpgradeId.BlessCurse, "DRAFT_TOTAL_DIFFICULTY", "Difficulty"),
-            new(SurvivorUpgradeId.AttackRange, "DRAFT_BUILD_ATTACK_RANGE", "Attack Range"),
+            new(SurvivorUpgradeId.BlessCurse, "DRAFT_TOTAL_DIFFICULTY", "Difficulty", 17),
+            new(SurvivorUpgradeId.AttackRange, "DRAFT_BUILD_ATTACK_RANGE", "Attack Range", 18),
             new(SurvivorUpgradeId.ChaosPickupRange, "DRAFT_TOTAL_PICKUP", "Pickup Range", 11),
             new(SurvivorUpgradeId.ChaosXpGain, "DRAFT_TOTAL_XP", "XP Gain", 9),
             new(SurvivorUpgradeId.ChaosGoldGain, "DRAFT_TOTAL_GOLD", "Gold Gain", 8)
@@ -156,8 +156,14 @@ namespace GameData.Player.Script
         private void RefreshShrine()
         {
             Color accent = goldenShrine ? ShrineGold : ShrineTeal;
-            PaintShrineFrame(shrineHeader, goldenShrine ? ShrineFrame.Golden : ShrineFrame.Charge, 1.6f,
-                Color.Lerp(Ink, accent, .28f));
+            shrineHeader.color=Color.clear;
+            if (goldenShrine && goldBanner)
+            {
+                shrineHeader.color=Color.white;
+                shrineHeader.sprite = goldBanner;
+                shrineHeader.type = Image.Type.Sliced;
+                shrineHeader.pixelsPerUnitMultiplier = 1.6f;
+            }
             shrineTitle.color = Cream;
             shrineTitle.text = goldenShrine ? L("SHRINE_TITLE_GOLDEN", "Golden Charge Shrine") : L("SHRINE_TITLE_CHARGE", "Charge Shrine");
             shrineSubtitle.text = L("SHRINE_CHOOSE_STAT", "Choose a stat bonus");
@@ -170,13 +176,12 @@ namespace GameData.Player.Script
                 var entry = ShrineStats[stat];
                 shrineButtons[i].GetComponent<ShrineOfferHover>().SetAccent(accent);
                 bool danger = entry.Id == SurvivorUpgradeId.BlessCurse;
-                var sprite = entry.IconIndex >= 0 ? shrineStatIcons[entry.IconIndex] : null;
+                var sprite = shrineStatIcons[entry.IconIndex];
                 shrineIconViews[i].sprite = sprite;
                 shrineIconViews[i].enabled = sprite != null;
                 shrineButtons[i].interactable = !closing;
-                shrineEdges[i].color = shrineEdges[i].sprite
-                    ? Color.Lerp(Color.white, danger ? ShrineDanger : accent, danger ? .36f : .16f)
-                    : danger ? ShrineDanger : accent;
+                shrineEdges[i].color = danger ? new Color32(255, 126, 124, 255)
+                    : goldenShrine ? new Color32(186, 160, 120, 255) : new Color32(207, 235, 245, 255);
                 shrineNames[i].color = danger ? ShrineDanger : Cream;
                 shrineBadges[i].color = accent;
                 shrineBadges[i].text = goldenShrine ? L("SHRINE_TIER_GOLDEN", "GOLDEN") : L("SHRINE_TIER_COMMON", "COMMON");
@@ -194,7 +199,13 @@ namespace GameData.Player.Script
 
         private void CacheShrineIcons()
         {
-            foreach (var sprite in Resources.LoadAll<Sprite>("ChargeShrineStatIcons16"))
+            CacheIcons(Resources.LoadAll<Sprite>("ChargeShrineStatIcons16"));
+            CacheIcons(Resources.LoadAll<Sprite>("ChargeShrineExtra"));
+        }
+
+        private void CacheIcons(Sprite[] icons)
+        {
+            foreach (var sprite in icons)
             {
                 // Sprite name prefixes are the sheet's row-major cell indices.
                 string name = sprite.name;
@@ -204,9 +215,7 @@ namespace GameData.Player.Script
             }
         }
 
-        private enum ShrineFrame { Outer, Charge, Golden, Option, Socket, Crimson }
-
-        private readonly Sprite[] shrineFrames = new Sprite[6];
+        private Sprite goldBanner;
         private readonly Image[][] rewardColumns = new Image[3][];
         private readonly Dictionary<(Material source, float size), Material> shrineShadowMaterials = new();
         private readonly List<(TMP_Text label, Material original, Material shadow)> shrineTextShadows = new();
@@ -215,26 +224,8 @@ namespace GameData.Player.Script
         {
             foreach (var sprite in Resources.LoadAll<Sprite>("ChargeShrineFrames"))
             {
-                int index = sprite.name switch
-                {
-                    "OuterPanelFrame" => (int)ShrineFrame.Outer,
-                    "ChargeHeaderBanner" => (int)ShrineFrame.Charge,
-                    "GoldenHeaderBanner" => (int)ShrineFrame.Golden,
-                    "OptionPlaqueFrame" => (int)ShrineFrame.Option,
-                    "RecessedSocketFrame" => (int)ShrineFrame.Socket,
-                    "CrimsonButtonFrame" => (int)ShrineFrame.Crimson,
-                    _ => -1
-                };
-                if (index >= 0) shrineFrames[index] = sprite;
+                if (sprite.name == "GoldenHeaderBanner") goldBanner = sprite;
             }
-        }
-
-        private void PaintShrineFrame(Image image, ShrineFrame frame, float borderScale, Color fallback, bool active = true)
-        {
-            image.sprite = active ? shrineFrames[(int)frame] : null;
-            image.type = image.sprite ? Image.Type.Sliced : Image.Type.Simple;
-            image.pixelsPerUnitMultiplier = borderScale;
-            image.color = image.sprite ? Color.white : fallback;
         }
 
         private RectTransform MakeRewardColumn(int column, string name, Vector2 position, Vector2 size)
@@ -281,66 +272,71 @@ namespace GameData.Player.Script
         {
             foreach (var column in rewardColumns)
             {
-                PaintShrineFrame(column[0], ShrineFrame.Outer, 1.9f, FrameEdge, active);
-                for (int i = 1; i < column.Length; i++) column[i].enabled = !column[0].sprite;
+                bool center=column==rewardColumns[1];
+                if(!center) StoneSettings.Trim(column[0],Finish.Ink);
+                column[0].enabled=!center;
+                for (int i = 1; i < column.Length; i++) column[i].enabled=false;
             }
-            foreach (var slot in weapons) SetSocket(slot);
-            foreach (var slot in abilities) SetSocket(slot);
             foreach (var entry in shrineTextShadows)
                 entry.label.fontSharedMaterial = active ? entry.shadow : entry.original;
-
-            void SetSocket(InventorySlot slot)
-            {
-                PaintShrineFrame(slot.frame, ShrineFrame.Socket, 2.5f, FrameEdge, active);
-                slot.inset.enabled = !slot.frame.sprite;
-            }
         }
 
         private void BuildShrine(RectTransform parent)
         {
             CacheShrineIcons();
             shrineContent = MakeRect(parent, "Charge Shrine Offers", Vector2.zero, Vector2.zero);
-            shrineHeader = MakeImage(shrineContent, "Charge Shrine Header", new Vector2(0, 263), new Vector2(564, 54), Ink);
-            shrineTitle = MakeLabel(shrineHeader.transform, "Shrine Title", new Vector2(9, 0), new Vector2(522, 42), 26);
-            shrineTitle.alignment = TextAlignmentOptions.MidlineLeft;
-            shrineSubtitle = MakeLabel(shrineContent, "Direction", new Vector2(0, 207), new Vector2(522, 34), 20);
-            shrineSubtitle.alignment = TextAlignmentOptions.MidlineLeft;
+            OutpostArt.Stage(shrineContent, OutpostStage.Shrine, 618, 698, 0, -9);
+            shrineHeader = MakeImage(shrineContent, "Charge Shrine Header", new Vector2(53, 192), new Vector2(298, 54), Ink);
+            OutpostArt.Put(shrineContent,OutpostSceneArt.Shrine,-142,167,128);
+            shrineTitle = MakeLabel(shrineHeader.transform, "Shrine Title", Vector2.zero, new Vector2(287, 52), 32);
+            shrineTitle.enableAutoSizing = true;
+            shrineTitle.fontSizeMin = 17;
+            shrineTitle.fontSizeMax = 32;
+            shrineTitle.alignment = TextAlignmentOptions.Center;
+            shrineSubtitle = MakeLabel(shrineContent, "Direction", new Vector2(53, 146), new Vector2(288, 39), 20);
+            shrineSubtitle.alignment = TextAlignmentOptions.Center;
+            shrineSubtitle.color=new Color32(146,242,229,255);
 
             for (int i = 0; i < shrineButtons.Length; i++)
             {
-                var edge = MakeImage(shrineContent, "Stat Offer " + (i + 1), new Vector2(0, 130 - i * 111),
-                    new Vector2(524, 92), ShrineTeal);
+                var edge = MakeImage(shrineContent, "Stat Offer " + (i + 1), new Vector2(0, 65 - i * 100),
+                    new Vector2(396, 87), ShrineTeal);
                 edge.enabled = false;
                 var button = MakeButton(edge.transform, "Choose Stat", Vector2.zero, edge.rectTransform.sizeDelta,
                     ShrineTeal, out var label);
                 var plaque = (Image)button.targetGraphic;
-                PaintShrineFrame(plaque, ShrineFrame.Option, 1.65f, ShrineTeal);
+                StoneSettings.Trim(plaque,Finish.Glass);
                 shrineEdges[i] = plaque;
                 label.enabled = false;
                 shrineButtons[i] = button;
                 button.gameObject.AddComponent<ShrineOfferHover>();
                 int choice = i;
                 button.onClick.AddListener(() => ResolveShrine(choice));
-                var socket = MakeImage(button.transform, "Stat Icon Socket", new Vector2(-215, 0), new Vector2(44, 44), Ink);
-                PaintShrineFrame(socket, ShrineFrame.Socket, 2.5f, Ink);
-                var iconView = MakeImage(socket.transform, "Stat Icon", Vector2.zero, new Vector2(32, 32), Color.white);
+                var socket = MakeImage(button.transform, "Stat Icon Socket", new Vector2(-158, 0), new Vector2(64, 64), Ink);
+                socket.color=Color.clear;
+                var iconView = MakeImage(socket.transform, "Stat Icon", Vector2.zero, new Vector2(48, 48), Color.white);
                 iconView.preserveAspect = true;
                 iconView.enabled = false;
                 shrineIconViews[i] = iconView;
-                var badge = MakeImage(button.transform, "Tier Badge", new Vector2(-113, 24), new Vector2(107, 25), Ink);
+                var badge = MakeImage(button.transform, "Tier Badge", new Vector2(-66, 22), new Vector2(107, 25), Ink);
+                badge.color=Color.clear;
                 shrineBadges[i] = MakeLabel(badge.transform, "Tier", Vector2.zero, new Vector2(103, 23), 14);
-                var stat = MakeLabel(button.transform, "Stat", new Vector2(41, -5), new Vector2(414, 36), 24);
+                shrineBadges[i].alignment=TextAlignmentOptions.MidlineLeft;
+                var stat = MakeLabel(button.transform, "Stat", new Vector2(31, -4), new Vector2(300, 34), 22);
+                stat.enableAutoSizing = true;
+                stat.fontSizeMin = 14;
+                stat.fontSizeMax = 22;
                 stat.alignment = TextAlignmentOptions.MidlineLeft;
                 shrineNames[i] = stat;
-                var detail = MakeLabel(button.transform, "Difficulty Preview", new Vector2(41, -29), new Vector2(414, 20), 14);
+                var detail = MakeLabel(button.transform, "Difficulty Preview", new Vector2(31, -28), new Vector2(300, 20), 14);
                 detail.alignment = TextAlignmentOptions.MidlineLeft;
                 detail.color = ShrineDanger;
                 shrineDetails[i] = detail;
             }
 
-            shrineIgnore = MakeButton(shrineContent, "Ignore Offers", new Vector2(0, -220), new Vector2(524, 47),
+            shrineIgnore = MakeButton(shrineContent, "Ignore Offers", new Vector2(0, -228), new Vector2(196, 46),
                 new Color32(70, 41, 44, 255), out shrineIgnoreLabel);
-            PaintShrineFrame((Image)shrineIgnore.targetGraphic, ShrineFrame.Crimson, 1.9f, new Color32(70, 41, 44, 255));
+            StoneSettings.Trim((Image)shrineIgnore.targetGraphic,Finish.Ink);
             shrineIgnore.onClick.AddListener(() => ResolveShrine(-1));
             for (int i = 0; i < shrineButtons.Length; i++)
             {

@@ -35,20 +35,25 @@ namespace MiningSimulator.Ores
             }
         }
         public static bool TryRoll<T>(IReadOnlyList<T> entries,SequentialRaritySettings settings,
-            Func<T,MiningItemRarity> rarity,Func<T,float> weight,out int index,Func<float> sample=null,float rarityMultiplier=1f,bool boostUncommon=true)
+            Func<T,MiningItemRarity> rarity,Func<T,float> weight,out int index,Func<float> sample=null,float rarityMultiplier=1f,bool boostUncommon=true,
+            bool fallbackToLowestAvailable=false)
         {
             index=-1;if(entries==null||settings==null)return false;
             Span<double> sums = stackalloc double[5];
             Totals(entries, rarity, weight, sums);
-            int selected=-1;
+            int selected=-1, lowestAvailable=-1;
             for(int r=4;r>=0;r--)
             {
                 // Empty/exhausted tables are skipped rather than granting an invalid reward.
                 if(sums[r]<=0)continue;
                 float chance=settings.Chance((MiningItemRarity)r);
                 if (r > (boostUncommon ? 0 : 1)) chance = Mathf.Min(100f, chance * rarityMultiplier);
-                if(chance>=100||(chance>0&&Next(sample)<chance*.01)){selected=r;break;}
+                if (!(chance > 0f)) continue;
+                lowestAvailable = r;
+                if(chance>=100||Next(sample)<chance*.01){selected=r;break;}
             }
+            // Some drafts require a full hand even when their Common pool has been exhausted.
+            if (selected < 0 && fallbackToLowestAvailable) selected = lowestAvailable;
             if(selected<0)return false;
             double roll=Next(sample)*sums[selected];int last=-1;
             for(int i=0;i<entries.Count;i++)

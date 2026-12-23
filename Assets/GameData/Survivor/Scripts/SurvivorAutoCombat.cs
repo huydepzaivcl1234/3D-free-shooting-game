@@ -21,7 +21,7 @@ namespace GameData.Player.Script
         public void PlayIgnite(Vector3 position)
         {
             float now = Time.unscaledTime;
-            if (!audioManager || audioManager.SfxGain <= 0f || now < nextIgniteSound) return;
+            if (now < nextIgniteSound || !audioManager || audioManager.SfxGain <= 0f) return;
             var rule = Stats ? Stats.AbilityData.common.ignite : SurvivorAbilityData.Fallback.common.ignite;
             if (rule.sounds == null || rule.sounds.Length == 0) return;
             var clip = rule.sounds[rule.sounds.Length == 1 ? 0 : Random.Range(0, rule.sounds.Length)];
@@ -51,6 +51,24 @@ namespace GameData.Player.Script
         private readonly List<Bolt> bolts=new();
         private readonly Dictionary<GameObject, Stack<Bolt>> freeBolts = new();
         private int allocatedBolts;
+        private float nextBoltTrim;
+
+        private void TrimIdleBolts()
+        {
+            nextBoltTrim = Time.unscaledTime + .5f;
+            int keep = data ? Mathf.Max(8, data.poolCapacity) : 8;
+            int budget = 4;
+            foreach (var bucket in freeBolts.Values)
+            {
+                while (allocatedBolts > keep && bucket.Count > 0)
+                {
+                    var bolt = bucket.Pop();
+                    if (bolt.go) Destroy(bolt.go);
+                    allocatedBolts--;
+                    if (--budget == 0) return;
+                }
+            }
+        }
         private Mesh boltMesh;
         private readonly List<CharacterHealth> splash=new();
         private int enemyLayerMask;
@@ -62,6 +80,9 @@ namespace GameData.Player.Script
         private List<CharacterHealth> volleyTargets;
         private Material material,impactMaterial;
         private readonly List<ImpactFlash> impacts=new();
+        // Freed slots reappear only in StepImpactFlashes or ClearBolts. A volley
+        // should not traverse two full pools for every impact in the same frame.
+        private int nextParticle, nextFlash;
         private sealed class ImpactParticles {public GameObject go;public ParticleSystem[] particles;public float remaining,duration;}
         private readonly List<ImpactParticles> impactParticles=new();
         public int ImpactParticlesPlayed {get;private set;}
@@ -100,6 +121,102 @@ namespace GameData.Player.Script
         private int PoolLimit=>Mathf.Max(data.poolCapacity,ProjectileCount*Mathf.CeilToInt(AttackRange/Mathf.Max(.1f,ProjectileSpeed)/AttackInterval+2)+(Stats?Mathf.Clamp(Stats.AbilityData.common.orbBarrage.orbCount,1,99):5));
         public float ProjectileSpeed=>BaseProjectileSpeed*(Stats?Stats.GunBulletSpeedMultiplier:1);
         public bool CanAttack=>enabled&&data&&health&&health.Health>0&&Time.timeScale>0&&!(cards&&cards.IsChoosing)&&!(ui&&ui.BlocksGameplay)&&!(menu&&menu.IsOpen);
+        // The authored normal orb is three additive, unlit meshes with identical
+        // transforms. Only that exact layout can share matrices. Other appearances,
+        // animated prefabs and hardware without instancing keep the pooled path.
+        private GameObject normalBatchPrefab;
+        private readonly Mesh[] orbMesh = new Mesh[3];
+        private readonly Material[] orbMaterial = new Material[3];
+        private Matrix4x4[] boltMatrices;
+        private readonly OrbVisualCells orbCells = new();
+        private readonly MaterialPropertyBlock[] denseTints = new MaterialPropertyBlock[3];
+        private readonly Color[] orbTints = new Color[3];
+
+        private void PrepareBoltBatch()
+        {
+            if (!SystemInfo.supportsInstancing || !data.normalProjectilePrefab) return;
+            var prefab = data.normalProjectilePrefab;
+            var root = prefab.transform;
+            if (!prefab.activeSelf || root.childCount != 3 || root.localPosition != Vector3.zero ||
+                root.localRotation != Quaternion.identity || root.localScale != Vector3.one ||
+                prefab.GetComponentsInChildren<Component>(true).Length != 10) return;
+            for (int i = 0; i < 3; i++)
+            {
+                var t = root.GetChild(i);
+                if (!t.gameObject.activeSelf || t.gameObject.layer != 0 || t.localPosition != Vector3.zero ||
+                    t.localRotation != Quaternion.identity || t.localScale != Vector3.one ||
+                    !t.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh ||
+                    filter.sharedMesh.subMeshCount != 1 ||
+                    !t.TryGetComponent<MeshRenderer>(out var mr) || !mr.enabled ||
+                    mr.sharedMaterials.Length != 1) return;
+                var mat = mr.sharedMaterial;
+                if (!mat || !mat.enableInstancing || !mat.shader || !mat.shader.isSupported ||
+                    mat.shader.name != "Survivor/Projectile Glow" || mat.GetFloat("_DstBlend") != 1 ||
+                    mat.GetFloat("_ZWrite") != 0) return;
+                orbMesh[i] = filter.sharedMesh;
+                orbMaterial[i] = mat;
+                denseTints[i] = new MaterialPropertyBlock();
+                orbTints[i] = mat.GetColor("_Color");
+            }
+            boltMatrices = new Matrix4x4[511];
+            normalBatchPrefab = prefab;
+        }
+
+        private void DrawBatchedBolts()
+        {
+            if (!normalBatchPrefab || bolts.Count == 0 || !pool) return;
+            bool grouped = orbCells.Begin(weaponView, bolts.Count);
+            Matrix4x4 view = weaponView ? weaponView.worldToCameraMatrix : Matrix4x4.identity;
+            float focal = weaponView ? Mathf.Abs(weaponView.projectionMatrix.m11) * .5f : 0f;
+            float coverage = 0f;
+            int n = 0, seen = 0;
+            foreach (var b in bolts)
+            {
+                if (b == null || b.prefab != normalBatchPrefab || !b.transform) continue;
+                var matrix = b.transform.localToWorldMatrix;
+                seen++;
+                if (grouped && orbCells.Match(matrix.GetColumn(3), matrix.GetColumn(2).magnitude * .5f, n) >= 0)
+                    continue;
+                // Sum projected area, not a fixed projectile count. Five tiny
+                // unupgraded orbs should look identical to the original prefab.
+                float depth = -view.MultiplyPoint3x4(matrix.GetColumn(3)).z;
+                if (depth > .01f)
+                {
+                    float size = matrix.GetColumn(2).magnitude * .5f * focal / depth;
+                    coverage += size * size;
+                }
+                boltMatrices[n++] = matrix;
+                if (n < boltMatrices.Length) continue;
+                DrawBoltPage(n, seen, coverage);
+                n = seen = 0;
+                coverage = 0f;
+                grouped = orbCells.Begin(weaponView, bolts.Count);
+            }
+            if (n > 0) DrawBoltPage(n, seen, coverage);
+        }
+
+        private void DrawBoltPage(int n, int seen, float coverage)
+        {
+            float gain = seen > 1 ? Mathf.Max(.001f, 1f / (1f + 1250f * Mathf.Max(0f, coverage - .012f))) : 1f;
+            for (int i = 0; i < 3; i++)
+            {
+                if (gain < 1f)
+                {
+                    var tint = orbTints[i];
+                    tint.a *= gain;
+                    denseTints[i].SetColor("_Color", tint);
+                }
+                var rp = new RenderParams(orbMaterial[i])
+                {
+                    shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off,
+                    receiveShadows = false,
+                    lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off,
+                    matProps = gain < 1f ? denseTints[i] : null
+                };
+                Graphics.RenderMeshInstanced(rp, orbMesh[i], 0, boltMatrices, n);
+            }
+        }
+
         private sealed class Bolt {public GameObject go,visual,prefab;public Transform transform;public Renderer renderer;public Color color;public TrailRenderer trail;public CharacterHealth target;public float damage,remaining;public bool secondary,canBounce,abilityProc,giant;public CombatDamageType type;public int spawnFrame,critTier;public uint targetLease;}
 
         private float ProjectileCriticalChance(PlayerSupportUpgrades support) =>
@@ -117,6 +234,7 @@ namespace GameData.Player.Script
             cards=FindAnyObjectByType<MiningCardSystem>();ui=FindAnyObjectByType<UiPanelCoordinator>();menu=FindAnyObjectByType<GameMainMenu>();
             if(!data){enabled=false;return;}
             InitializeRapier();
+            PrepareBoltBatch();
             if (data.rocket && Stats) rockets = new HomingRocketSystem(data.rocket, Stats, gameObject);
             pool=new GameObject("Survivor Energy Projectiles");
             var shader=Shader.Find("Universal Render Pipeline/Unlit");
@@ -128,6 +246,7 @@ namespace GameData.Player.Script
         private static Vector3 Point(CharacterHealth target) => SurvivorTargetQuery.HitCenter(target);
         private void Update()
         {
+            if (allocatedBolts > 8 && Time.unscaledTime >= nextBoltTrim) TrimIdleBolts();
             var native = NativeHordeRuntime.ActiveRun;
             if (nativeHitSource != native) { nativeHitSource = native; lastNativeHits = 0; }
             if (native)
@@ -139,7 +258,6 @@ namespace GameData.Player.Script
             StepImpactFlashes(Time.deltaTime);
             if(!CanAttack){nextAttack=Time.time;CurrentTarget=null;if(!health||health.Health<=0){ClearBolts();ClearRapier();rockets?.Clear();}return;}
             StepBolts(Time.deltaTime);
-            var alune=GetComponent<AlunePlayerEffect>();if(alune&&alune.IsStunned){nextAttack=Time.time;CurrentTarget=null;return;}
             TickRapier(native);
             if (rockets != null && Stats.RocketLevel > 0)
                 rockets.Tick(native, transform.position, AttackRangeMultiplier, ShotsPerSecond / BaseFireRate, Time.deltaTime);
@@ -176,13 +294,19 @@ namespace GameData.Player.Script
                 CurrentTarget = null;
                 return;
             }
-            if(!CurrentTarget || Time.time<nextAttack)return;
+            if(!CurrentTarget || Time.time<nextAttack || volleyTargets.Count == 0)return;
+            volleyTargets.Sort((a,b)=>(a.transform.position-transform.position).sqrMagnitude.CompareTo((b.transform.position-transform.position).sqrMagnitude));
+            CurrentTarget = volleyTargets[0];
+            if (data.energyOrb)
+            {
+                FireLegacyOrbStream();
+                return;
+            }
             float interval=AttackInterval;
             // Preserve cadence across target changes; a new encounter fires immediately.
             nextAttack=Time.time-nextAttack>interval?Time.time+interval:nextAttack+interval;
             VolleysFired++;
             if(audioManager&&shotSfx){audioManager.PlayWorldSfx(shotSfx,Origin,shotVolume);ShotSoundsPlayed++;}
-            volleyTargets.Sort((a,b)=>(a.transform.position-transform.position).sqrMagnitude.CompareTo((b.transform.position-transform.position).sqrMagnitude));CurrentTarget=volleyTargets[0];
             Launch(CurrentTarget, EffectiveDamage, origin: Origin);
             int extra = TrueProjectileCount;
             for (int i = 0; i < extra; i++)
@@ -229,12 +353,15 @@ namespace GameData.Player.Script
 
         private void FireNativeExtras(NativeHordeRuntime native, Vector3 origin, Vector3 direction, float lifetime)
         {
-            if (!Stats) return;
-            var rule = Stats.AbilityData.epic.trueBarrage;
-            for (int i = 0; i < TrueProjectileCount; i++)
-                native.Fire(origin, direction, ProjectileSpeed, ProjectileRadius,
-                    EffectiveDamage * rule.attackDamagePercent * .01f, lifetime, gameObject,
-                    CombatDamageType.True, visual: ProjectilePrefab);
+            int count = TrueProjectileCount;
+            if (count == 0) return;
+            float damage = EffectiveDamage * Stats.AbilityData.epic.trueBarrage.attackDamagePercent * .01f;
+            float speed = ProjectileSpeed, radius = ProjectileRadius;
+            var visual = ProjectilePrefab;
+            var source = gameObject;
+            for (int i = 0; i < count; i++)
+                if (!native.Fire(origin, direction, speed, radius, damage, lifetime, source,
+                    CombatDamageType.True, visual: visual)) break;
         }
 
         public Vector3 BonusProjectileOrigin(int index,int count,CharacterHealth target)
@@ -308,8 +435,7 @@ namespace GameData.Player.Script
         {
             if (!target || !target.IsTargetable || !pool) return;
             var prefab = ProjectilePrefab;
-            int limit = PoolLimit;
-            Bolt bolt=RentBolt(prefab, limit);
+            Bolt bolt=RentBolt(prefab, out int limit);
             if(bolt==null)
             {
                 if(allocatedBolts>=limit)return;
@@ -333,7 +459,15 @@ namespace GameData.Player.Script
                 bolt=new Bolt{go=go,transform=go.transform,renderer=go.GetComponent<Renderer>(),trail=trail};
                 allocatedBolts++;
             }
-            if(bolt.prefab!=prefab){if(bolt.visual)Destroy(bolt.visual);bolt.visual=prefab?Instantiate(prefab,bolt.transform,false):null;bolt.prefab=prefab;}
+            // Keep each authoritative transform for CaptureBolts / RestoreBolts,
+            // even when its three transparent child meshes share a draw call.
+            bool batched = normalBatchPrefab && prefab == normalBatchPrefab;
+            if (bolt.prefab != prefab)
+            {
+                if (bolt.visual) Destroy(bolt.visual);
+                bolt.visual = !batched && prefab ? Instantiate(prefab, bolt.transform, false) : null;
+                bolt.prefab = prefab;
+            }
             bolt.renderer.enabled=!prefab;bolt.trail.enabled=!prefab;
             Vector3 start=origin??Origin;
             bolt.spawnFrame=Time.frameCount;bolt.go.SetActive(true);bolt.transform.position=start;var direction=Point(target)-start;if(direction.sqrMagnitude>.0001f)bolt.transform.rotation=Quaternion.LookRotation(direction);
@@ -342,22 +476,37 @@ namespace GameData.Player.Script
             bolt.critTier = critTier;
             float radius = ProjectileRadius * (giant ? 1.35f : 1f);
             bolt.transform.localScale = Vector3.one * radius * 2f;
-            bolt.trail.time = data.projectileTrailSeconds;
-            bolt.trail.startWidth = radius * data.projectileTrailWidth;
+
             Color color=abilityProc?Color.cyan:type==CombatDamageType.True?Color.white:type==CombatDamageType.Magic?new Color(.55f,.65f,1f):secondary?new Color(1f,.9f,.3f):data.projectileColor;
             if(prefab)color=prefab==data.iceProjectilePrefab?new Color(.5f,.95f,1):prefab==data.fireProjectilePrefab?new Color(1,.6f,.08f):prefab==data.toxicProjectilePrefab?new Color(.5f,1,.08f):new Color(.5f,.7f,1);
-            boltColor??=new MaterialPropertyBlock();boltColor.SetColor("_BaseColor",color);bolt.color=color;bolt.renderer.SetPropertyBlock(boltColor);
-            bolt.trail.SetPropertyBlock(boltColor);bolt.trail.startColor=bolt.trail.endColor=Color.white;
-            bolt.remaining=Mathf.Max(.03f,Vector3.Distance(Point(target),start)/ProjectileSpeed);bolt.trail.Clear();
+            bolt.color=color;
+            // A prefab renders its own meshes. Only the fallback projectile
+            // needs color blocks and updates for its procedural trail.
+            if (!prefab)
+            {
+                bolt.trail.time = data.projectileTrailSeconds;
+                bolt.trail.startWidth = radius * data.projectileTrailWidth;
+                boltColor ??= new MaterialPropertyBlock();
+                boltColor.SetColor("_BaseColor",color);
+                bolt.renderer.SetPropertyBlock(boltColor);
+                bolt.trail.SetPropertyBlock(boltColor);
+                bolt.trail.startColor = bolt.trail.endColor = Color.white;
+                bolt.trail.Clear();
+            }
+            bolt.remaining=Mathf.Max(.03f,direction.magnitude/ProjectileSpeed);
             bolts.Add(bolt);
         }
 
         private GameObject PrefabKey(GameObject prefab) => prefab ? prefab : pool;
 
-        private Bolt RentBolt(GameObject prefab, int limit)
+        private Bolt RentBolt(GameObject prefab, out int limit)
         {
+            // A pooled match does not depend on stats. Calculate the ceiling
+            // only when considering a new instance or reusing a different shape.
+            limit = 0;
             if (freeBolts.TryGetValue(PrefabKey(prefab), out var matching) && matching.Count > 0)
                 return matching.Pop();
+            limit = PoolLimit;
             if (allocatedBolts < limit) return null;
             foreach (var bucket in freeBolts.Values)
                 if (bucket.Count > 0) return bucket.Pop();
@@ -369,10 +518,18 @@ namespace GameData.Player.Script
             var bolt = bolts[index];
             bolts[index] = null;
             bolt.target = null;
+            if (!bolt.go || !pool)
+            {
+                // The scene may dispose of the effect root before the player.
+                if (bolt.go) bolt.go.SetActive(false);
+                allocatedBolts = Mathf.Max(0, allocatedBolts - 1);
+                return;
+            }
             bolt.go.SetActive(false);
             var key = PrefabKey(bolt.prefab);
             if (!freeBolts.TryGetValue(key, out var bucket))
                 freeBolts.Add(key, bucket = new Stack<Bolt>());
+            nextBoltTrim = Time.unscaledTime + 15f;
             bucket.Push(bolt);
         }
 
@@ -451,6 +608,8 @@ namespace GameData.Player.Script
 
         private float nextHordeImpactSound;
 
+        internal bool CanPlayHordeImpact => Time.unscaledTime >= nextHordeImpactSound;
+
         internal void PlayHordeImpact(Vector3 point)
         {
             if (Time.unscaledTime < nextHordeImpactSound) return;
@@ -475,7 +634,12 @@ namespace GameData.Player.Script
         private void ShowImpactParticles(Vector3 point,Vector3 incoming)
         {
             if(!data.impactParticlePrefab||!pool)return;
-            ImpactParticles slot=null;foreach(var item in impactParticles)if(!item.go.activeSelf){slot=item;break;}
+            ImpactParticles slot = null;
+            while (nextParticle < impactParticles.Count)
+            {
+                var item = impactParticles[nextParticle++];
+                if (!item.go.activeSelf) { slot = item; break; }
+            }
             if(slot==null){
                 if(impactParticles.Count>=Mathf.Max(8,data.poolCapacity))return;
                 var go=Instantiate(data.impactParticlePrefab,pool.transform);go.name="Attack hit particles";go.SetActive(false);
@@ -489,7 +653,12 @@ namespace GameData.Player.Script
         private void ShowImpactFlash(Vector3 point,Color color,float sizeOverride=0)
         {
             if(data.impactFlashSeconds<=0||!impactMaterial)return;
-            ImpactFlash flash=null;foreach(var item in impacts)if(!item.go.activeSelf){flash=item;break;}
+            ImpactFlash flash = null;
+            while (nextFlash < impacts.Count)
+            {
+                var item = impacts[nextFlash++];
+                if (!item.go.activeSelf) { flash = item; break; }
+            }
             if(flash==null){
                 if(impacts.Count>=Mathf.Max(8,data.poolCapacity))return;
                 var go=GameObject.CreatePrimitive(PrimitiveType.Sphere);go.name="Projectile hit flash";go.transform.SetParent(pool.transform,false);
@@ -506,6 +675,7 @@ namespace GameData.Player.Script
         }
         private void StepImpactFlashes(float dt)
         {
+            nextParticle = nextFlash = 0;
             foreach(var effect in impactParticles)if(effect.go.activeSelf){effect.remaining-=dt;if(effect.remaining<=0)effect.go.SetActive(false);}
             foreach(var flash in impacts){
                 if(!flash.go.activeSelf)continue;flash.remaining=Mathf.Max(0,flash.remaining-dt);
@@ -529,7 +699,7 @@ namespace GameData.Player.Script
             if(CurrentTarget){Gizmos.color=attackRangeColor;Gizmos.DrawLine(Origin,Point(CurrentTarget));}
             Gizmos.color=previous;
         }
-        private void ClearBolts(){foreach(var effect in impactParticles)if(effect.go)effect.go.SetActive(false);foreach(var flash in impacts)if(flash.go)flash.go.SetActive(false);for(int i=0;i<bolts.Count;i++)if(bolts[i]!=null)ReleaseBolt(i);bolts.Clear();}
+        private void ClearBolts(){nextParticle = nextFlash = 0;foreach(var effect in impactParticles)if(effect.go)effect.go.SetActive(false);foreach(var flash in impacts)if(flash.go)flash.go.SetActive(false);for(int i=0;i<bolts.Count;i++)if(bolts[i]!=null)ReleaseBolt(i);bolts.Clear();}
         private void OnDisable(){rockets?.Clear();ClearRapier();CurrentTarget=null;ClearBolts();}
         private void OnDestroy(){rockets?.Dispose();DisposeRapier();if(pool)Destroy(pool);if(material)Destroy(material);if(impactMaterial)Destroy(impactMaterial);}
     }

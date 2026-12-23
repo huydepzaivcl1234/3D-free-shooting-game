@@ -21,7 +21,6 @@ public static class SkullclawPlayValidation
     private static bool movedVictim, sawJump, reviewPaused, finishedJump;
     private static string pendingResult;
         private static bool killed;
-        private static bool rightTrailSeen, leftTrailSeen;
         private static bool missedFirst, reentered;
         private static float firstFinished;
     private static float killedAt;
@@ -72,7 +71,6 @@ public static class SkullclawPlayValidation
             Array.Clear(hits, 0, hits.Length); maxHeight = maxTravel = 0f;
             movedVictim = sawJump = reviewPaused = finishedJump = false;
             killed = false;
-            rightTrailSeen = leftTrailSeen = false;
             missedFirst = reentered = false; firstFinished = -1f;
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "__Skullclaw Test Floor__";

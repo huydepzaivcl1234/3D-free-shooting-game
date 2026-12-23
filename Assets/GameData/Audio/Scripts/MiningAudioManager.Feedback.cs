@@ -43,6 +43,70 @@ namespace MiningSimulator.Ores
             PlaySfxWithPitch(supportChestBanishSfx, .44f, 1f);
         }
 
+        private AudioClip skinPurchaseSfx, potBreakSfx, bossShrineSfx;
+        private double nextPotBreakSfxTime;
+
+        internal void PlaySkinPurchaseSfx()
+        {
+            if (!audioData || SfxGain <= 0f) return;
+            if (!skinPurchaseSfx) skinPurchaseSfx = Resources.Load<AudioClip>("SurvivorSkinCashPayout");
+            PlaySfxWithPitch(skinPurchaseSfx, .64f, 1f);
+        }
+
+        internal void PlayPotBreakSfx(Vector3 position)
+        {
+            double now = Time.unscaledTimeAsDouble;
+            if (!audioData || SfxGain <= 0f || now < nextPotBreakSfxTime) return;
+            if (!potBreakSfx) potBreakSfx = Resources.Load<AudioClip>("SurvivorTerracottaPotBreak");
+            if (!potBreakSfx) return;
+            nextPotBreakSfxTime = now + .075;
+            PlayWorldSfx(potBreakSfx, position, .62f, 1f);
+        }
+
+        internal void PlayBossShrineSfx(Vector3 position)
+        {
+            if (!audioData || SfxGain <= 0f) return;
+            if (!bossShrineSfx) bossShrineSfx = Resources.Load<AudioClip>("SurvivorBossShrineLaugh");
+            PlayWorldSfx(bossShrineSfx, position, .55f, 1f);
+        }
+
+        private AudioClip challengeShrineSfx, bossCurseShrineSfx;
+
+        internal void PlayChallengeShrineSfx(Vector3 position)
+        {
+            if (!audioData || SfxGain <= 0f) return;
+            if (!challengeShrineSfx) challengeShrineSfx = Resources.Load<AudioClip>("SurvivorChallengeShrine");
+            PlayWorldSfx(challengeShrineSfx, position, .58f, .93f);
+        }
+
+        internal void PlayBossCurseShrineSfx(Vector3 position)
+        {
+            if (!audioData || SfxGain <= 0f) return;
+            if (!bossCurseShrineSfx) bossCurseShrineSfx = Resources.Load<AudioClip>("SurvivorBossCurseShrine");
+            PlayWorldSfx(bossCurseShrineSfx, position, .58f, .8f);
+        }
+
+        // Delivery feedback stays audible even when Kite retrieves a distant chest.
+        private double nextKiteGreeting;
+
+        internal void PlayKiteGreeting()
+        {
+            double now = Time.unscaledTimeAsDouble;
+            if (!audioData || !audioData.KiteGreetingSfx || SfxGain <= 0f || now < nextKiteGreeting) return;
+            nextKiteGreeting = now + audioData.KiteGreetingSfx.length;
+            PlaySfxWithPitch(audioData.KiteGreetingSfx, .50f, 1f);
+        }
+
+        internal void PlayKiteLift()
+        {
+            if (audioData && SfxGain > 0f) PlaySfxWithPitch(audioData.KiteLiftSfx, .57f, 1f);
+        }
+
+        internal void PlayKiteLanding()
+        {
+            if (audioData && SfxGain > 0f) PlaySfxWithPitch(audioData.KiteLandingSfx, .63f, 1f);
+        }
+
         internal void PlaySettingsVolumePreview()
         {
             if (audioData) PlaySfxWithPitch(audioData.MainMenuHoverSfx, .30f, 1f);
@@ -92,19 +156,10 @@ namespace MiningSimulator.Ores
 
         private void HandlePeriodChanged(MiningTimePeriod period)
         {
-            ambienceFadedForPeriodChange = false;
-
             if (period == MiningTimePeriod.Day)
             {
-                PlaySunriseRooster();
-            }
-
-            if (!shopThemeActive && !mainMenuMusicActive)
-            {
-                PlayWorldAmbience(true);
+                if (audioData) PlaySfx(audioData.SunriseRoosterSfx);
             }
         }
-
-        /// <summary>Crossfades from menu or shop music to the active world ambience.</summary>
     }
 }

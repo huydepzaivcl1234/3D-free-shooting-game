@@ -9,6 +9,9 @@ namespace MiningSimulator.Ores
         private TowerRuntime owner;
         private TowerData definition;
         private Transform player;
+        private CharacterHealth playerHealth;
+        private BoxCollider ownerBody;
+        private Canvas panelCanvas;
         private Camera viewer;
         private RectTransform panel;
         private CanvasGroup group;
@@ -24,7 +27,7 @@ namespace MiningSimulator.Ores
         public RectTransform Panel => panel;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetPanel() => openedPanel = null;
-        public void Bind(TowerRuntime tower) { owner = tower; definition = tower.Data; Build(); }
+        public void Bind(TowerRuntime tower) { owner = tower; ownerBody = tower.GetComponent<BoxCollider>(); definition = tower.Data; Build(); }
         public void BindPreview(TowerData data, Transform followPlayer, Camera camera)
         { definition = data; player = followPlayer; viewer = camera; previewMode = true; Build(); opened = true; }
         public void Show(Transform followPlayer)
@@ -32,7 +35,7 @@ namespace MiningSimulator.Ores
             if (opened) return;
             if (owner == null || !owner.IsAlive || Vector3.Distance(followPlayer.position, owner.transform.position) > 4f) return;
             if (openedPanel != null && openedPanel != this) openedPanel.Close();
-            openedPanel = this; player = followPlayer; viewer = Camera.main; opened = true;
+            openedPanel = this; player = followPlayer; playerHealth = player.GetComponent<CharacterHealth>(); viewer = Camera.main; opened = true;
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
         }
         public void Close()
@@ -47,7 +50,7 @@ namespace MiningSimulator.Ores
             if (panel != null || definition == null) return;
             panel=TowerFantasyUi.Frame("TowerStats",transform,new Vector2(520,810),Vector2.zero,TowerFantasyUi.Background,16);
             panel.localScale=Vector3.one*.004f;
-            var canvas=panel.gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.worldCamera=viewer!=null?viewer:Camera.main;
+            var canvas=panelCanvas=panel.gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.worldCamera=viewer!=null?viewer:Camera.main;
             panel.gameObject.AddComponent<UnityEngine.UI.GraphicRaycaster>();
             group=panel.gameObject.AddComponent<CanvasGroup>();group.alpha=0;group.blocksRaycasts=false;
             title=TowerFantasyUi.Label(panel,"Title",new Vector2(-58,320),new Vector2(354,50),34,TowerFantasyUi.Cream,true);
@@ -69,7 +72,7 @@ namespace MiningSimulator.Ores
             }
             if(!previewMode)
             {
-                wallet = FindFirstObjectByType<PlayerWallet>();
+                wallet = FindAnyObjectByType<PlayerWallet>();
                 var upgrade=TowerFantasyUi.Rect("Upgrade",panel,new Vector2(472,48),new Vector2(0,-316));
                 var upgradeGraphic=TowerFantasyUi.Box(upgrade,TowerFantasyUi.Teal,10);upgradeGraphic.raycastTarget=true;
                 upgradeButton=upgrade.gameObject.AddComponent<UnityEngine.UI.Button>();upgradeButton.targetGraphic=upgradeGraphic;
@@ -92,10 +95,10 @@ namespace MiningSimulator.Ores
             float hp=owner!=null?owner.Health.Health:definition.health;
             float max=owner!=null?owner.Health.MaxHealth:definition.health;
             title.text=definition.displayName;levelLabel.text=$"LV. {(owner!=null?owner.Level:definition.level)}";
-            hpLabel.text=$"{hp:0.#} / {max:0.#} HP";
+            hpLabel.text=GameplayNumberFormatter.FormatHealthPair(hp, max) + " HP";
             TowerFantasyUi.SetHealth(hpFill,hp/Mathf.Max(1,max));
             hpLabel.color=hp/max<=.2f?TowerFantasyUi.Critical:TowerFantasyUi.Cream;
-            statValues[0].text=$"{(owner!=null?owner.Damage:definition.damage):0.##}";
+            statValues[0].text = GameplayNumberFormatter.FormatDamage(owner != null ? owner.Damage : definition.damage);
             statValues[1].text=$"{(owner!=null?owner.AttackSpeed:definition.attackSpeed):0.##} / s";
             statValues[2].text=$"{(owner!=null?owner.Range:definition.range):0.#} m";
             statValues[3].text=$"{definition.projectileSpeed:0.#} m / s";
@@ -113,17 +116,17 @@ namespace MiningSimulator.Ores
             // Closed panels have no visual work. Keep this component alive for Show().
             if (!opened && visibility <= .001f) return;
             if (!previewMode && opened && (owner == null || !owner.IsAlive || player == null ||
-                Vector3.Distance(player.position,owner.transform.position)>5f || player.GetComponent<CharacterHealth>()?.Health<=0)) Close();
+                Vector3.Distance(player.position,owner.transform.position)>5f || (playerHealth && playerHealth.Health <= 0))) Close();
             visibility = Mathf.MoveTowards(visibility, opened ? 1 : 0, Time.unscaledDeltaTime * 6);
             panel.gameObject.SetActive(visibility > .001f);
             group.alpha=visibility;group.interactable=group.blocksRaycasts=!previewMode&&opened&&visibility>.9f;
-            if (viewer == null) viewer=Camera.main;
+            if (!viewer || !viewer.isActiveAndEnabled) viewer=Camera.main;
             if (viewer != null)
             {
-                panel.GetComponent<Canvas>().worldCamera=viewer;
+                if (panelCanvas.worldCamera != viewer) panelCanvas.worldCamera = viewer;
                 panel.rotation=viewer.transform.rotation;
             }
-            float top = owner != null ? owner.GetComponent<BoxCollider>().bounds.max.y-transform.position.y : 1.5f;
+            float top = owner && ownerBody ? ownerBody.bounds.max.y-transform.position.y : 1.5f;
             panel.position=transform.position+Vector3.up*(top+1.65f)+(previewMode?Vector3.right*3.5f:Vector3.zero);
             panel.localScale=Vector3.one*(.004f*Mathf.Lerp(.85f,1,visibility));
             if(Time.unscaledTime>=nextRefresh){nextRefresh=Time.unscaledTime+.1f;Refresh();}

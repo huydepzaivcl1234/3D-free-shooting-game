@@ -14,6 +14,7 @@ namespace MiningSimulator.Ores
         public Color ink = new Color32(241, 231, 208, 255);
         public Color muted = new Color32(184, 175, 163, 255);
         public Color accent = new Color32(61, 230, 210, 255);
+        public Sprite goldCurrency;
         public Font pixelFont;
         public TMP_FontAsset bodyFont;
         public TMP_FontAsset headingFont;
