@@ -409,7 +409,7 @@ namespace MiningSimulator.Ores
             }
             positions[i] = point;
             float elite = isEliteFlags[i] != 0 && !species[speciesId].skullBoss ? EliteStats : 1f;
-            float healthScale = ally ? 1f : CoopRoom.HostileHealthScale;
+            float healthScale = ally ? 1f : CoopRoom.HostileHealthScale * FortuneRun.EnemyHP;
             currentHPs[i] = maxHPs[i] = healthScale * math.max(1f, (baseHealth ?? rewards.combat.maxHealth) * healthFactor * inherit * (variant is StageEnemyVariant.Elite or StageEnemyVariant.EliteBoss or StageEnemyVariant.Challenge ? EliteHealth : elite) + bonus);
             float baseDamage = rewards is BreadMonsterData bread ? bread.AttackDamageAtLevel(level) : rewards.combat.damage;
             damages[i] = baseDamage * damageFactor * inherit * elite + bonus;
@@ -426,6 +426,7 @@ namespace MiningSimulator.Ores
                 resistance[i] = skull.magicResistance;
                 damages[i] = 0f;
             }
+            if (!ally) { armor[i] += FortuneRun.Armor; resistance[i] += FortuneRun.Resist; }
             PrepareDefense(i);
             barSlots[id] = -1;
             pendingBars[id] = default;
@@ -433,7 +434,7 @@ namespace MiningSimulator.Ores
             verticalVelocities[i] = attackCooldowns[i] = movementDebt[i] = 0f;
             yaw[i] = yRotation;
             animTimers[i] = (math.hash(new uint2((uint)id, (uint)version)) & 0xffffu) * (1f / 65536f);
-            speedMultipliers[i] = math.max(0f, speedMultiplier);
+            speedMultipliers[i] = math.max(0f, speedMultiplier) * (ally ? 1 : FortuneRun.EnemySpeed);
             climbing[i] = 0;
             isVisible[i] = 1;
             farLod[i] = 0;
@@ -640,7 +641,7 @@ namespace MiningSimulator.Ores
 
         private float ApplyHit(in AreaDamageContext area, int dense, EnemyHandle target, float amount,
             CombatDamageType type, GameObject source, float3 impulse, int critTier, bool abilityProc,
-            bool weaponHit, bool countAirborne, float? armorStrike, bool deferBarDamage, out float poison)
+            bool weaponHit, bool countAirborne, float? armorStrike, bool deferBarDamage, out float poison, float fixedDamage = 0)
         {
             poison = 0f;
             if (dense < 0) return 0f;
@@ -666,7 +667,7 @@ namespace MiningSimulator.Ores
                     resolved += ResolvePrepared(dense, bonus * vulnerability, CombatDamageType.Physical);
                 }
             }
-            double applied = math.min(previous, resolved);
+            double applied = math.min(previous, fixedDamage > 0 ? fixedDamage : resolved);
             float dealt = (float)applied;
             if (hostile && CoopRoom.Guest && !variants[dense].IsPersonalEncounter()) return CoopRoom.Current.Hit(target, dealt);
             if (dealt <= 0f) return 0f;
@@ -1217,7 +1218,7 @@ namespace MiningSimulator.Ores
                     prefab = species[speciesIds[i]].prefabName, level = levels[i], summon = summons[i] != 0, kind = affiliations[i] == 0 ? 3 : 4, position = positions[i],
                     speciesId = MonsterSpawnZone.SavedSpeciesId(species[speciesIds[i]].rewards),
                     rotation = Quaternion.Euler(0, math.degrees(yaw[i]), 0), scale = Vector3.one * (scales[i] * tuning[speciesIds[i]].modelScale),
-                    directorVariant = variants[i], challengeId = challengeIds[i], nativeGhostAppearance = ghostAppearances[i], isElite = isEliteFlags[i] != 0, unifiedEliteStats = true, health = currentHPs[i], maxHealth = maxHPs[i], hasNativeSpeedMultiplier = true, nativeSpeedMultiplier = speedMultipliers[i],
+                    directorVariant = variants[i], challengeId = challengeIds[i], nativeGhostAppearance = ghostAppearances[i], isElite = isEliteFlags[i] != 0, unifiedEliteStats = true, health = currentHPs[i], maxHealth = maxHPs[i], hasNativeSpeedMultiplier = true, nativeSpeedMultiplier = speedMultipliers[i] / (affiliations[i]==0 ? FortuneRun.EnemySpeed : 1f),
                     armor = armor[i], resistance = resistance[i], damage = damages[i], cooldown = attackCooldowns[i],
                     clip = animStates[i], phase = animTimers[i]
                 });

@@ -34,11 +34,11 @@ namespace MiningSimulator.Ores
             label.fontSharedMaterial = outlined;
         }
         private Sprite xpSprite;
-        private string levelFormat, stageFormat, enemyFormat, complete;
+        private string levelFormat, complete;
         private Image clockIcon;
         private Sprite clockNormal, clockOvertime;
         private float barTarget, displayedGold = -1f, alertRemaining;
-        private int level = -1, stage = -1, enemies = -1, cap = -1, seconds = -1;
+        private int level = -1, seconds = -1;
         private bool overtime, completed;
 
         private void Awake()
@@ -56,14 +56,10 @@ namespace MiningSimulator.Ores
             StoneSettings.StyleCombatBar(xpFill, levelText, timerText, stageText, enemyText, goldText);
             WarmLabel(levelText);
             WarmLabel(timerText);
-            WarmLabel(stageText);
-            WarmLabel(enemyText);
             WarmLabel(goldText);
             WarmLabel(alertText);
             OutlineReadout(timerText);
             OutlineReadout(levelText);
-            OutlineReadout(stageText);
-            OutlineReadout(enemyText);
             OutlineReadout(goldText);
 
             RefreshLanguage();
@@ -109,11 +105,9 @@ namespace MiningSimulator.Ores
         private void RefreshLanguage()
         {
             levelFormat = MiningLocalization.TextKey("HORDE_HUD_LEVEL", "LV. {0}");
-            stageFormat = MiningLocalization.TextKey("HORDE_HUD_STAGE", "STAGE {0}");
-            enemyFormat = MiningLocalization.TextKey("HORDE_HUD_ENEMIES", "ENEMIES {0} / {1}");
             complete = MiningLocalization.TextKey("HORDE_HUD_COMPLETE", "RUN COMPLETE");
             alertText.SetText(MiningLocalization.TextKey("HORDE_HUD_SWARM", "FINAL SWARM!"));
-            stage = enemies = level = seconds = -1;
+            level = seconds = -1;
             displayedGold = -1f;
             if (stats) SetXP(stats.Experience, stats.ExperienceRequired, stats.Level);
             SetGold(wallet ? wallet.CurrentMoney : 0f);
@@ -157,20 +151,6 @@ namespace MiningSimulator.Ores
                 if (completed) timerText.SetText(complete);
                 else timerText.SetText("{0:00}:{1:00}", (float)(seconds / 60), (float)(seconds % 60));
             }
-            if (stage != director.CurrentStage)
-            {
-                stage = director.CurrentStage;
-                stageText.SetText(stageFormat, stage);
-            }
-
-            int nowEnemies = director.HudEnemyCount, nowCap = director.HudEnemyCap;
-            if (enemies != nowEnemies || cap != nowCap)
-            {
-                enemies = nowEnemies;
-                cap = nowCap;
-                enemyText.SetText(enemyFormat, (float)enemies, (float)cap);
-            }
-
             float dt = Time.unscaledDeltaTime;
             if (xpFill.fillAmount != barTarget)
                 xpFill.fillAmount = Mathf.MoveTowards(xpFill.fillAmount, barTarget, dt * 2.5f);

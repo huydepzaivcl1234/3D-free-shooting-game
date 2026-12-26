@@ -114,6 +114,8 @@ namespace MiningSimulator.Ores
         {
             yield return Fade(0, 1, .18f);
             yield return work;
+            if (loadingRun && SceneManager.GetActiveScene().path == GameplayScenePath)
+                yield return ScoutArrival.Play(transform);
             yield return UnloadMenuDuringGameplay();
             if (changeTheme) MiningLocalization.InitializeRuntime();
             // Present the new camera once behind the cover before revealing it.

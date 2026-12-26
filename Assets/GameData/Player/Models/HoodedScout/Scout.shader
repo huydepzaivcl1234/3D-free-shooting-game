@@ -3,6 +3,7 @@ Shader "Just Survival/Scout"
     Properties
     {
         _BaseMap("Leather and armour", 2D) = "white" {}
+        [HideInInspector] _HitFlash("Impact", Range(0,1)) = 0
         _BaseColor("Tunic", Color) = (1,1,1,1)
         [HideInInspector] _ScoutTunic("Tunic mask", Float) = 1
         [HideInInspector] _Cull("Cull", Float) = 2
@@ -24,6 +25,7 @@ Shader "Just Survival/Scout"
             SAMPLER(sampler_BaseMap);
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
+                float _HitFlash;
             CBUFFER_END
             struct V {float4 pos:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; half4 mask:COLOR;};
             struct F {float4 pos:SV_POSITION; float3 world:TEXCOORD0; float2 uv:TEXCOORD1; half3 n:TEXCOORD2; half2 mf:TEXCOORD3;};
@@ -46,7 +48,9 @@ Shader "Just Survival/Scout"
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.world));
                 half3 n = normalize(i.n);
                 half3 lit = max(.97h, SampleSH(n)) + sun.color * saturate(dot(n,sun.direction)) * sun.shadowAttenuation;
-                return half4(MixFog(c * min(1.65h,lit),i.mf.y),1);
+                half3 shaded = c * min(1.65h,lit);
+                half3 impact = lerp(half3(1.35h,.08h,.025h),half3(1.9h,1.45h,1.12h),_HitFlash);
+                return half4(MixFog(lerp(shaded,impact,_HitFlash),i.mf.y),1);
             }
             ENDHLSL
         }

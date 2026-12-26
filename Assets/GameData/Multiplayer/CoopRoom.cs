@@ -43,9 +43,9 @@ namespace MiningSimulator.Ores
         UdpClient discovery;
         GameMainMenu menu;
         const ushort Port = 41268;
-        const int Version = 0x4A53010A;
+        const int Version = 0x4A53010B;
         const char Prefix = '9';
-        enum Msg : byte { Hello=1, Welcome, Ready, Start, Pose, Crowd, Hit, Death, Drop, Bye, Chest, Away, Return, Accepted, Finish }
+        enum Msg : byte { Hello=1, Welcome, Ready, Start, Pose, Crowd, Hit, Death, Drop, Bye, Chest, Away, Return, Accepted, Finish, Fortune }
         static float Now => Time.realtimeSinceStartup;
 
         // Session identifiers are uppercase alphanumeric. A leading base-36 one

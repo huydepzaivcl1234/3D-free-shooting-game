@@ -45,17 +45,17 @@ namespace MiningSimulator.Ores
             timer.rectTransform.anchoredPosition = new Vector2(0, -22);
             timer.color = Ink;
 
+            stage.gameObject.SetActive(false);
+            enemies.gameObject.SetActive(false);
             var counters = (RectTransform)stage.transform.parent;
-            counters.anchoredPosition = new Vector2(0, -77);
-            counters.sizeDelta = new Vector2(530, 36);
             counters.GetComponent<Image>().enabled = false;
-            stage.color = Gold;
-            enemies.color = Ink;
             gold.color = Gold;
-            stage.rectTransform.anchoredPosition = new Vector2(-188, -3);
-            enemies.rectTransform.anchoredPosition = new Vector2(-5, -3);
-            gold.rectTransform.anchoredPosition = new Vector2(209, -3);
-            gold.rectTransform.sizeDelta = new Vector2(110, 29);
+            var amount = gold.rectTransform;
+            amount.SetParent(badge, false);
+            amount.anchorMin = amount.anchorMax = new Vector2(0f, .5f);
+            amount.pivot = new Vector2(1f, .5f);
+            amount.anchoredPosition = Vector2.zero;
+            amount.sizeDelta = new Vector2(138, 38);
         }
     }
 }

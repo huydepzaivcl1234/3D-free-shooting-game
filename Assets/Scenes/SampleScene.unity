@@ -8108,6 +8108,15 @@ MonoBehaviour:
     staticBoulder: 0
     wideFootprint: 1
     verticalScale: 1
+  - prefab: {fileID: 8861756046395678387, guid: 31bb36eec7e4b2542868cdf27e3557c4, type: 3}
+    count: 10
+    clearance: 1.48
+    spacing: 6
+    scale: {x: 1, y: 1}
+    solidTrunk: 0
+    staticBoulder: 0
+    wideFootprint: 1
+    verticalScale: 1
   forestGroundCover: {fileID: 823368504856813295, guid: 6f2c43f79e590d64ebf1f3fda7ad975a, type: 3}
   forestArch: {fileID: 919132149155446097, guid: 23a3ddf3835b3cd41a18af821c048b88, type: 3}
   forestArchMaterial: {fileID: 2100000, guid: 108935f09a7519f4293ad8f93b31642c, type: 2}

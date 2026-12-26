@@ -10,12 +10,10 @@ namespace MiningSimulator.Ores
         [SerializeField] private FoeBossData foeBossData;
         private static FoeBossData defaultFoeBossData;
         private readonly List<GodBossController> portalGodBosses = new(3);
-        private FoeBossController shrineFoe;
+        private readonly List<FoeBossController> shrineFoes = new(4);
         private bool godPortalEncounter;
-        private float nextFoeMinionCheck;
         private readonly Vector3[] foeSummonPoints = new Vector3[3];
 
-        internal FoeBossController ActiveFoe => shrineFoe;
         internal int PortalGodCount => portalGodBosses.Count;
 
         private FoeBossData FoeData => foeBossData ? foeBossData :
@@ -24,11 +22,11 @@ namespace MiningSimulator.Ores
 
         private bool HasFoeShrines => FoeData && FoeData.prefab;
         private bool HasGodPortals => UsesStageDirector && godBossData && godBossData.prefab;
-        private bool HasActiveShrineBoss => HasFoeShrines ? shrineFoe != null : godBoss != null;
+        private bool HasActiveShrineBoss => !HasFoeShrines && godBoss != null;
 
         private bool TrySummonFoe(GodShrineState shrine)
         {
-            if (!HasFoeShrines || !GodShrineWindowOpen || shrineFoe || shrine == null || shrine.used || SkullCutoffReached)
+            if (!HasFoeShrines || !GodShrineWindowOpen || shrine == null || shrine.used || SkullCutoffReached)
                 return false;
             if (!TryPlaceEncounterBoss(FoeData.prefab.GetComponent<CharacterController>(), shrine.point, 4f, 13f,
                     out var point, out var rotation)) return false;
@@ -39,7 +37,7 @@ namespace MiningSimulator.Ores
                 legacyPool.Return(foe.gameObject);
                 return false;
             }
-            shrineFoe = foe;
+            shrineFoes.Add(foe);
             foe.Initialize(this, player, FoeBossData.CompletedMinutes(spawnElapsedSeconds));
             GameData.Player.Script.SurvivorMonsterDiscovery.Announce(foe, FoeData.prefab, "Foe Creature", true);
             foe.Defeated += OnFoeDefeated;
@@ -54,7 +52,7 @@ namespace MiningSimulator.Ores
         private void OnFoeDefeated(FoeBossController foe)
         {
             foe.Defeated -= OnFoeDefeated;
-            if (shrineFoe == foe) shrineFoe = null;
+            shrineFoes.Remove(foe);
             var p = foe.transform.position;
             var loot = foe.Data.rewards;
             if (loot)
@@ -70,7 +68,8 @@ namespace MiningSimulator.Ores
 
         internal void ForgetFoe(FoeBossController boss)
         {
-            if (shrineFoe == boss) shrineFoe = null;
+            boss.Defeated -= OnFoeDefeated;
+            shrineFoes.Remove(boss);
         }
 
         private bool TryReserveBossSlot()
@@ -160,16 +159,16 @@ namespace MiningSimulator.Ores
 
         internal bool CanAttemptFoeSummon(FoeBossController foe)
         {
-            if (shrineFoe != foe || DebugSpawningPaused || SkullCutoffReached || Time.time < nextFoeMinionCheck)
+            if (!foe || !shrineFoes.Contains(foe) || DebugSpawningPaused || SkullCutoffReached || Time.time < foe.NextMinionCheck)
                 return false;
-            nextFoeMinionCheck = Time.time + .4f;
+            foe.NextMinionCheck = Time.time + .4f;
             return PrepareNativeHorde() && nativeHorde.Enemies.CountSummonsWithTag(FoeSummonTag) + 3 <=
                 Mathf.Max(3, foe.Data.maxLivingFoeSummons);
         }
 
         internal int SummonFoeMinions(FoeBossController foe)
         {
-            if (!foe || foe != shrineFoe || DebugSpawningPaused || SkullCutoffReached || !PrepareNativeHorde()) return 0;
+            if (!foe || !shrineFoes.Contains(foe) || DebugSpawningPaused || SkullCutoffReached || !PrepareNativeHorde()) return 0;
             if (nativeHorde.Enemies.CountSummonsWithTag(FoeSummonTag) + 3 > Mathf.Max(3, foe.Data.maxLivingFoeSummons)) return 0;
             var entry = RollMonsterEntry();
             var species = entry == null ? null : NativeSpeciesFor(entry.prefab);
@@ -224,10 +223,13 @@ namespace MiningSimulator.Ores
         private void CaptureFoeEncounter(SavedWorld save)
         {
             save.godPortalEncounter = godPortalEncounter;
-            if (!shrineFoe || !shrineFoe.Health || shrineFoe.Health.Health <= 0) return;
-            var record = new SavedMonster { kind = FoeSaveKind, appearance = shrineFoe.MinutesAtSummon };
-            record.CaptureHealth(shrineFoe.Health);
-            save.monsters.Add(record);
+            foreach (var foe in shrineFoes)
+            {
+                if (!foe || !foe.Health || foe.Health.Health <= 0) continue;
+                var record = new SavedMonster { kind = FoeSaveKind, appearance = foe.MinutesAtSummon };
+                record.CaptureHealth(foe.Health);
+                save.monsters.Add(record);
+            }
         }
 
         private bool RestoreFoeEncounter(SavedMonster record, SavedWorld save, WorldNavigationGrid navigation)
@@ -236,7 +238,7 @@ namespace MiningSimulator.Ores
             ResolvePortalRecord(record, save.runtime, navigation, FoeData.prefab.GetComponent<CharacterController>());
             var foe = RentEnemy(FoeData.prefab, record.position, record.rotation, loading: true);
             if (!foe) return false;
-            shrineFoe = foe;
+            shrineFoes.Add(foe);
             foe.Initialize(this, player, Mathf.Max(0, record.appearance));
             record.RestoreHealth(foe.Health);
             foe.Defeated += OnFoeDefeated;
@@ -245,10 +247,11 @@ namespace MiningSimulator.Ores
 
         private void ResetFoeAndPortalEncounters()
         {
-            if (shrineFoe)
+            while (shrineFoes.Count > 0)
             {
-                var boss = shrineFoe;
-                shrineFoe = null;
+                var boss = shrineFoes[^1];
+                shrineFoes.RemoveAt(shrineFoes.Count - 1);
+                if (!boss) continue;
                 boss.Defeated -= OnFoeDefeated;
                 if (player && player.TryGetComponent<FoePoisonStatus>(out var poison)) poison.ClearSource(boss.gameObject);
                 legacyPool.Return(boss.gameObject);
@@ -262,8 +265,6 @@ namespace MiningSimulator.Ores
                 legacyPool.Return(boss.gameObject);
             }
             godPortalEncounter = false;
-            nextFoeMinionCheck = 0f;
         }
     }
 }
-

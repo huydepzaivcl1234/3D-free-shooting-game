@@ -79,8 +79,8 @@ namespace GameData.Player.Script
         internal void Release()
         {
             foreach (var r in hidden) if (r) r.forceRenderingOff = false;
-            pivot.SetActive(false);
-            Object.Destroy(pivot);
+            // Scene unload can release the standalone snapshot before the player.
+            if (pivot) { pivot.SetActive(false); Object.Destroy(pivot); }
             foreach (var mesh in baked) Object.Destroy(mesh);
         }
     }

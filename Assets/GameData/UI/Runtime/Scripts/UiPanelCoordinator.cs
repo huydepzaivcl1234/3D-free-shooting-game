@@ -194,6 +194,7 @@ namespace MiningSimulator.Ores
 
         private void Update()
         {
+            if (FortuneRun.Rolling) return;
             if (!pauseMenu || !pauseMenu.HasSharedSettings || pauseMenu.IsOpen || MenuSceneHandoff.InTransition ||
                 Keyboard.current?.escapeKey.wasPressedThisFrame != true ||
                 gameObject.scene.path != MenuSceneHandoff.GameplayScenePath) return;

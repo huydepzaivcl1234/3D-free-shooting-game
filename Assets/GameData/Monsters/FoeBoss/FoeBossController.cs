@@ -38,6 +38,7 @@ namespace MiningSimulator.Ores
         private float cueSwingAt;
 
         public CharacterHealth Health => health;
+        internal float NextMinionCheck;
         public int MinutesAtSummon { get; private set; }
         public Action CurrentAction => action;
         public event System.Action<FoeBossController> Defeated;
@@ -80,6 +81,7 @@ namespace MiningSimulator.Ores
             terrain.Reset();
             action = Action.Pursue;
             clock = nextCombo = nextPath = gravity = 0;
+            NextMinionCheck = 0f;
             nextSummon = 3.5f;
             nextToxic = 2f;
             punchCue?.Reset();
@@ -271,7 +273,7 @@ namespace MiningSimulator.Ores
                 direction = Vector3.ProjectOnPlane(destination - transform.position, Vector3.up).normalized;
             }
             Face(direction, dt);
-            float speed = data.moveSpeed * (health.EnemyStatus ? health.EnemyStatus.MovementMultiplier : 1f);
+            float speed = FortuneRun.EnemySpeed * data.moveSpeed * (health.EnemyStatus ? health.EnemyStatus.MovementMultiplier : 1f);
             Move(direction * speed, target, dt);
             Play(RunState);
         }
@@ -537,4 +539,3 @@ namespace MiningSimulator.Ores
         }
     }
 }
-

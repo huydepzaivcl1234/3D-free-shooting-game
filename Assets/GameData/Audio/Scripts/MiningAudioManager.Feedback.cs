@@ -4,27 +4,6 @@ namespace MiningSimulator.Ores
 {
     public sealed partial class MiningAudioManager
     {
-
-
-
-
-
-
-        private AudioClip playerHurtSfx;
-        private double nextPlayerHurtSfxTime;
-
-        private void HandlePlayerDamaged(CharacterHealth target, float dealt, GameObject source, bool basicAttack, CombatDamageType type)
-        {
-            if (dealt <= 0f || target.IsMonster || target.IsPeriodicDamage || !target.CompareTag("Player")) return;
-            double now = Time.unscaledTimeAsDouble;
-            if (!audioData || SfxGain <= 0f || now < nextPlayerHurtSfxTime) return;
-            if (!playerHurtSfx)
-                playerHurtSfx = Resources.Load<AudioClip>("SurvivorPlayerHurt");
-            if (!playerHurtSfx) return;
-            nextPlayerHurtSfxTime = now + .14;
-            PlaySfxWithPitch(playerHurtSfx, .62f, 1f);
-        }
-
         private AudioClip supportChestRevealSfx, supportChestBanishSfx;
 
         internal void PlaySupportChestRevealSfx()

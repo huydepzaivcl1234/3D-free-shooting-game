@@ -97,9 +97,9 @@ namespace MiningSimulator.Ores
         private PlayerStats PlayerStats => IsMonster ? null : playerStats != null ? playerStats : playerStats = GetComponent<PlayerStats>();
         private PlayerStatsData Stats => PlayerStats != null ? PlayerStats.Data : null;
         private bool HasPlayerStats => PlayerStats != null && (PlayerStats.CoreData != null || Stats != null);
-        public float Armor => CombatDamage.NonNegative(HasPlayerStats ? PlayerStats.Armor : armor) +
+        public float Armor => (IsMonster && !IsSupportAlly ? FortuneRun.Armor : 0) + CombatDamage.NonNegative(HasPlayerStats ? PlayerStats.Armor : armor) +
             (HasPlayerStats && EquipmentBonuses != null ? CombatDamage.NonNegative(EquipmentBonuses.armor) : 0f)+(Abilities?Abilities.ArmorBonus:0);
-        public float MagicResistance => CombatDamage.NonNegative(HasPlayerStats ? PlayerStats.MagicResistance : magicResistance) +
+        public float MagicResistance => (IsMonster && !IsSupportAlly ? FortuneRun.Resist : 0) + CombatDamage.NonNegative(HasPlayerStats ? PlayerStats.MagicResistance : magicResistance) +
             (HasPlayerStats && EquipmentBonuses != null ? CombatDamage.NonNegative(EquipmentBonuses.magicResistance) : 0f)+(Abilities?Abilities.MagicResistanceBonus:0);
         public float ResistanceScale => HasPlayerStats ? PlayerStats.ResistanceScale : resistanceScale;
         public void ConfigureDefenses(float armorRating, float magicRating, float scale = 100f)
@@ -109,7 +109,7 @@ namespace MiningSimulator.Ores
             resistanceScale = Mathf.Max(.01f, CombatDamage.NonNegative(scale));
         }
         private float spawnedMaxHealth;
-        public float MaxHealth => IsMonster && !IsSupportAlly ? BaseSpawnHealth * CoopRoom.HostileHealthScale : BaseSpawnHealth;
+        public float MaxHealth => IsMonster && !IsSupportAlly ? BaseSpawnHealth * CoopRoom.HostileHealthScale * FortuneRun.EnemyHP : BaseSpawnHealth;
         internal float BaseSpawnHealth
         {
             get
@@ -192,7 +192,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         public void Respawn()
         {
             contactInvulnerableUntil = fallRecoveryGraceUntil = CoopRoom.Playing && PlayerStats ? Time.timeAsDouble + 2d : 0d;
-            RestoreContactTint();
+            impact?.Clear();
             LastDamageSource = null;
             health = initializedMaxHealth = MaxHealth;
             regenTimer = 0f;
@@ -221,19 +221,21 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
         }
 
         // One damage event for a normal strike plus its unmitigated on-hit bonus.
-        public float DealDamageWithTrueBonus(float amount, CombatDamageType type, GameObject source, float trueBonus, bool basicAttack=false, bool periodic=false,bool abilityProc=false, int critTier=0, bool contact=false, bool weaponHit=false, bool deferBarDamage=false)
+        public float DealDamageWithTrueBonus(float amount, CombatDamageType type, GameObject source, float trueBonus, bool basicAttack=false, bool periodic=false,bool abilityProc=false, int critTier=0, bool contact=false, bool weaponHit=false, bool deferBarDamage=false, float exactLoss=0)
         {
             if(source&&source.TryGetComponent<GameData.Player.Script.SurvivorEnemyStatus>(out var status))amount=Mathf.Max(0,amount-status.DamageReduction);
             if(EnemyStatus)amount*=EnemyStatus.DamageTakenMultiplier;
             var attackerStats = IsMonster && !IsSupportAlly ? CombatDamage.AttackerStats(source) : null;
             float outgoing = CombatDamage.OutgoingMultiplier(attackerStats,
                 godOwner || foeOwner || combatOwner && (combatOwner.IsBoss || combatOwner.DirectorVariant != StageEnemyVariant.Normal));
+            if ((HasPlayerStats || IsSupportAlly) && source != gameObject) outgoing *= FortuneRun.EnemyDamage;
             amount *= outgoing;
             trueBonus *= outgoing;
             amount = CombatDamage.Resolve(amount, type, Armor, MagicResistance, ResistanceScale);
             float supplementalTrue = CombatDamage.NonNegative(trueBonus);
             amount += supplementalTrue;
             if (PlayerStats != null) amount *= (1f - PlayerStats.ConsumableDamageReduction) * PlayerStats.SkullDamageTakenMultiplier;
+            if(exactLoss>0) amount=exactLoss;
             if (Time.timeAsDouble < fallRecoveryGraceUntil || !damageEnabled || amount <= 0f || health <= 0f || survival&&survival.ReprieveActive) return 0f;
             float evasion = !IsMonster && !periodic && PlayerStats ? PlayerStats.EvasionChance : 0f;
             if (evasion > 0f && (evasion >= 1f || Random.value < evasion))
@@ -241,9 +243,9 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
                 return 0f;
             }
             if (contact) amount = Mathf.Max(1f, amount);
-            if(Abilities){amount=Abilities.ReceiveHit(amount,source);if(amount<=0)return 0;}
+            if(exactLoss<=0 && Abilities){amount=Abilities.ReceiveHit(amount,source);if(amount<=0)return 0;}
             var support = PlayerStats?.Support;
-            if (support)
+            if (exactLoss<=0 && support)
             {
                 amount = support.AbsorbWithTemporaryShield(amount);
                 if (amount <= 0f) return 0f;
@@ -253,6 +255,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             health = Mathf.Max(0f, health - amount);
             if(health<=0&&survival&&survival.TryPreventDeath())health=Mathf.Min(1,MaxHealth);
             float dealt=previous-health;
+            if (impact is not null && dealt > 0f) impact.Hit(dealt, health, periodic);
             if (attackerStats) attackerStats.RecordHostileDamage(dealt);
             CombatDamage.ApplyBlessingLeech(attackerStats, dealt);
             if (dealt > 0f && health > 0f && support) support.RecordDamageTaken(dealt);
@@ -353,7 +356,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             }
         }
 
-        private void OnDisable() { RestoreContactTint(); CombatEnabled = false; activeMonsters.Remove(this);activeSupportAllies.Remove(this);activeLegacyMonsters.Remove(this);if (!pooledLocalization) MiningLocalization.LanguageChanged -= RefreshLabel; }
+        private void OnDisable() { impact?.Clear(); CombatEnabled = false; activeMonsters.Remove(this);activeSupportAllies.Remove(this);activeLegacyMonsters.Remove(this);if (!pooledLocalization) MiningLocalization.LanguageChanged -= RefreshLabel; }
         private void OnDestroy()
         {
             if (pooledLocalization) MiningLocalization.LanguageChanged -= RefreshLabel;
@@ -361,7 +364,6 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
 
         private void Update()
         {
-            TickContactFlash(Time.deltaTime);
             if (!hordeOwner) TickHealth(Time.deltaTime);
             TickHealthFill(Time.deltaTime);
         }
@@ -413,7 +415,7 @@ public void ConfigureMaximumHealth(float value, bool preserveDamage = true)
             burnDamage = ApplyBurnDamage;
             if (GetComponent<PlayerStats>() != null)
             {
-                InitializeContactFeedback();
+                if (Application.isPlaying && CompareTag("Player")) impact = gameObject.AddComponent<PlayerImpactFeedback>();
                 equipmentItems = FindAnyObjectByType<MiningItemSystem>(FindObjectsInactive.Include);
             }
             health = MaxHealth;

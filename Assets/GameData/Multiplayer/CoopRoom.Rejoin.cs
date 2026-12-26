@@ -217,7 +217,7 @@ namespace MiningSimulator.Ores
 
         System.Collections.IEnumerator ShowDecision()
         {
-            while(MenuSceneHandoff.InTransition || RunCheckpoint.IsRestoring)yield return null;
+            while(MenuSceneHandoff.InTransition || RunCheckpoint.IsRestoring || FortuneRun.Rolling)yield return null;
             if(!deciding || !GameSave.InRoom)yield break;
             previousScale=Time.timeScale;
             previousLock=Cursor.lockState;

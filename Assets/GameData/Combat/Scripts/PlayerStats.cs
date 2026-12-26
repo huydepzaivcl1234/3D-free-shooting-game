@@ -211,8 +211,8 @@ namespace MiningSimulator.Ores
         internal float DownhillSpeedMultiplier { get; set; } = 1f;
         private float GroundWalkSpeed => ((coreData ? coreData.walkSpeed : 3f) * MovementMultiplier +
             (itemEffects ? Mathf.Max(0, itemEffects.PlayerMoveSpeedBonus) : 0)) * OvertimeMultiplier;
-        public float WalkSpeed => GroundWalkSpeed * DownhillSpeedMultiplier * SkullSpeedMultiplier;
-        public float RunSpeed => SkullSpeedMultiplier * DownhillSpeedMultiplier * (GroundWalkSpeed + 3f * OvertimeMultiplier) *
+        public float WalkSpeed => FortuneRun.PlayerSpeed * GroundWalkSpeed * DownhillSpeedMultiplier * SkullSpeedMultiplier;
+        public float RunSpeed => FortuneRun.PlayerSpeed * SkullSpeedMultiplier * DownhillSpeedMultiplier * (GroundWalkSpeed + 3f * OvertimeMultiplier) *
             (Support ? Support.SprintMultiplier : 1f);
         public int BossesDefeated {get;private set;}
         public void RecordBossKill()
@@ -250,8 +250,8 @@ namespace MiningSimulator.Ores
         private float DamagePotionMultiplier => itemEffects != null ? itemEffects.PlayerDamageMultiplier : 1f;
         private float AttackSpeedPotionMultiplier => itemEffects != null ? itemEffects.PlayerAttackSpeedMultiplier : 1f;
         public float MaxHealth=>CalculateMaxHealth();
-        public float CalculateMaxHealth(float addedPercent=0) => (((((coreData != null ? Mathf.Max(1f, coreData.maxHealth) :
-            data != null ? Mathf.Max(1, data.maxHealth + Mathf.Max(0, data.healthPerLevel) * (Level - 1)) : 100) * (1f + CardHealthPercent * .01f) + CardHealth) * (1f + RuneUpgrades.Bonus(RuneStat.Health) * .01f) * (itemEffects != null ? itemEffects.PlayerHealthMultiplier : 1f) + (coreData==null&&gunSpecials?gunSpecials.HunterBonusHealth:0))*(1f+(addedPercent+UpgradeBonus(SurvivorUpgradeId.MaxHealth))*.01f))*(1+(HasTitan?AbilityData.epic.titanBlessing.maxHealthPercent*.01f:0))+TitanFlatHealth) * OvertimeMultiplier + appetiteMaxHealth;
+        public float CalculateMaxHealth(float addedPercent=0) => FortuneRun.PlayerHP * ( (((((coreData != null ? Mathf.Max(1f, coreData.maxHealth) :
+            data != null ? Mathf.Max(1, data.maxHealth + Mathf.Max(0, data.healthPerLevel) * (Level - 1)) : 100) * (1f + CardHealthPercent * .01f) + CardHealth) * (1f + RuneUpgrades.Bonus(RuneStat.Health) * .01f) * (itemEffects != null ? itemEffects.PlayerHealthMultiplier : 1f) + (coreData==null&&gunSpecials?gunSpecials.HunterBonusHealth:0))*(1f+(addedPercent+UpgradeBonus(SurvivorUpgradeId.MaxHealth))*.01f))*(1+(HasTitan?AbilityData.epic.titanBlessing.maxHealthPercent*.01f:0))+TitanFlatHealth) * OvertimeMultiplier + appetiteMaxHealth);
         public float ResistanceScale => Mathf.Max(.01f, coreData != null ? coreData.resistanceScale : data != null ? data.resistanceScale : 100f);
         public float RegenAmount => (Mathf.Max(0, coreData != null ? coreData.regenAmount : data != null ? data.regenAmount : 0f)+legacyRegenFlat+UpgradeBonus(SurvivorUpgradeId.ChaosRegen))*(1+UpgradeBonus(SurvivorUpgradeId.Regeneration)*.01f) * OvertimeMultiplier;
         public float RegenInterval => Mathf.Max(.1f, coreData != null ? coreData.regenInterval : data != null ? data.regenInterval : 5f);
@@ -330,6 +330,7 @@ namespace MiningSimulator.Ores
         private sealed class SavedProgress
         {
             public float[] chaosTotals;
+            public FortuneLedger fortune;
             public int version = 9;
             public float legacyPhysicalPercent,legacyArmorFlat,legacyMagicFlat,legacyRegenFlat;
             public int appetiteKills; public float appetiteMaxHealth; public bool appetiteUnlocked;
@@ -361,6 +362,8 @@ namespace MiningSimulator.Ores
             if (coreData != null) SetProgress(coreData.startingLevel, coreData.startingExperience, coreData.experienceRequired);
             else if (data != null) SetProgress(data.startingLevel, data.startingExperience, data.experienceRequired);
             LoadProgress();ApplyBodySize();
+            if (Application.isPlaying && CompareTag("Player") && GetComponent<SurvivorAutoCombat>())
+                gameObject.AddComponent<FortuneRun>();
             dirty = false;
         }
         public void AddExperience(float amount)
@@ -429,6 +432,7 @@ namespace MiningSimulator.Ores
                 savedRunDamage = RunDamage = double.IsFinite(saved.runDamage) ? System.Math.Max(0d, saved.runDamage) : 0d;
                 appetiteKills = Mathf.Max(0, saved.appetiteKills);
                 appetiteMaxHealth = SafeBonus(saved.appetiteMaxHealth);
+                fortune = saved.fortune ?? new FortuneLedger();
                 appetiteUnlocked = saved.appetiteUnlocked;
                 orbDrafts = Mathf.Max(0, saved.orbDrafts);
                 orbBanishMask = saved.orbBanishMask;
@@ -484,7 +488,7 @@ namespace MiningSimulator.Ores
             if (!Application.isPlaying || (!dirty && (!checkpoint || savedRunDamage == RunDamage)) || saveBlocked || (data == null && coreData == null) ||
                 (!checkpoint && MonsterSpawnZone.UsesCheckpointSaves)) return;
             GameSave.SetString(ProgressSaveKey, JsonUtility.ToJson(new SavedProgress
-            { runDamage=RunDamage, appetiteKills=appetiteKills, appetiteMaxHealth=appetiteMaxHealth, appetiteUnlocked=appetiteUnlocked, legacyPhysicalPercent=legacyPhysicalPercent,legacyArmorFlat=legacyArmorFlat,legacyMagicFlat=legacyMagicFlat,legacyRegenFlat=legacyRegenFlat,bossesDefeated=BossesDefeated,upgradeLevels=upgradeLevels,upgradeTotals=upgradeTotals,level = Level, experience = Experience, requiredExperience = ExperienceRequired,
+            { fortune=fortune, runDamage=RunDamage, appetiteKills=appetiteKills, appetiteMaxHealth=appetiteMaxHealth, appetiteUnlocked=appetiteUnlocked, legacyPhysicalPercent=legacyPhysicalPercent,legacyArmorFlat=legacyArmorFlat,legacyMagicFlat=legacyMagicFlat,legacyRegenFlat=legacyRegenFlat,bossesDefeated=BossesDefeated,upgradeLevels=upgradeLevels,upgradeTotals=upgradeTotals,level = Level, experience = Experience, requiredExperience = ExperienceRequired,
                 orbDrafts = orbDrafts, orbBanishMask = orbBanishMask, orbRerollsUsed = orbRerollsUsed, orbBanishesUsed = orbBanishesUsed, chaosRarity = chaosRarity,
                 blessingSlots = blessingSlots, legacyChaosDrafts = legacyChaosDrafts, chaosTotals = chaosTotals,
                 cardDamage = CardDamage, cardHealth = CardHealth, cardAttackSpeed = CardAttackSpeed,
@@ -507,7 +511,7 @@ namespace MiningSimulator.Ores
                 var defaults = player.Data;
                 player.RuneUpgrades.Reset();
                 player.savedRunDamage = player.RunDamage = 0d;
-                player.ResetSkullWeakness(); player.appetiteKills = 0; player.appetiteMaxHealth = 0f; player.appetiteUnlocked = false;
+                player.fortune = new FortuneLedger(); player.ResetSkullWeakness(); player.appetiteKills = 0; player.appetiteMaxHealth = 0f; player.appetiteUnlocked = false;
                 System.Array.Clear(player.upgradeLevels,0,player.upgradeLevels.Length);System.Array.Clear(player.upgradeTotals,0,player.upgradeTotals.Length);
                 System.Array.Clear(player.chaosTotals, 0, player.chaosTotals.Length);
                 player.BlessingCount = 0;

@@ -28,7 +28,7 @@ namespace MiningSimulator.Ores
             [SerializeField] internal LegacyTraversal cliffTraversal;
             public bool hasLifetime;
             public void CaptureHealth(CharacterHealth h){id=RunStateFields.Id(h);health=h.Health;maxHealth=h.MaxHealth;armor=h.Armor;resistance=h.MagicResistance;resistanceScale=h.ResistanceScale;position=h.transform.position;rotation=h.transform.rotation;scale=h.transform.lossyScale;}
-            public void RestoreHealth(CharacterHealth h){if(!string.IsNullOrEmpty(id))h.WorldSaveId=id;h.ConfigureSpawnHealth(maxHealth);h.RestoreSavedHealth(health);h.ConfigureDefenses(armor,resistance,resistanceScale);}
+            public void RestoreHealth(CharacterHealth h){if(!string.IsNullOrEmpty(id))h.WorldSaveId=id;h.ConfigureSpawnHealth(maxHealth / FortuneRun.EnemyHP);h.RestoreSavedHealth(health);h.ConfigureDefenses(armor-FortuneRun.Armor,resistance-FortuneRun.Resist,resistanceScale);}
         }
         [Serializable] private sealed class SavedWorld
         {

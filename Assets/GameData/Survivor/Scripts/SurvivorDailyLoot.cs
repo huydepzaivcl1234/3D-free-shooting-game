@@ -96,7 +96,7 @@ namespace GameData.Player.Script
             if (HasPendingSupportReward)
             {
                 CommitFreeSupportPickup();
-                SurvivorChestRewardPanel.ShowPending(this);
+                if (!CoopRoom.Playing) SurvivorChestRewardPanel.ShowPending(this);
                 return;
             }
             var keyboard = Keyboard.current;
@@ -104,7 +104,7 @@ namespace GameData.Player.Script
             if (keyboard?.qKey.wasPressedThisFrame == true && cards && cards.CanOpenStoredAbility &&
                 cards.OpenQueued(true)) return;
 
-            if (keyboard?.eKey.wasPressedThisFrame != true) return;
+            if (interactionFrame == Time.frameCount || keyboard?.eKey.wasPressedThisFrame != true) return;
             var target = NearbyChest();
             if (!target)
             {
@@ -114,7 +114,8 @@ namespace GameData.Player.Script
                 return;
             }
             interactionFrame = Time.frameCount;
-            SurvivorChestRewardPanel.Show(this, target);
+            if (CoopRoom.Playing) TryOpen(target);
+            else SurvivorChestRewardPanel.Show(this, target);
         }
 
         internal float NextGoldPrice => data ? PaidChestGoldPrice(data, progress.paidOpenCount) : 0f;
@@ -160,6 +161,12 @@ namespace GameData.Player.Script
 
         internal void CommitFreeSupportPickup()
         {
+            // Resolve only after the pickup has left the world, including courier deliveries.
+            if (CoopRoom.Playing && HasPendingSupportReward)
+            {
+                interactionFrame = Time.frameCount;
+                if (TryResolveSupportReward(false)) freeRewardNeedsSave = false;
+            }
             if (!freeRewardNeedsSave) return;
             freeRewardNeedsSave = false;
             Save();

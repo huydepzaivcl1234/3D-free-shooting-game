@@ -15,7 +15,7 @@ MonoBehaviour:
   species: {fileID: 11400000, guid: 87955aa4a90ed764cbce85a463317969, type: 2}
   triggerSeconds: 1800
   clearDelay: 5
-  health: 10000000
+  health: 100000000
   armor: 100000
   magicResistance: 100000
   initialSpeed: 0.12

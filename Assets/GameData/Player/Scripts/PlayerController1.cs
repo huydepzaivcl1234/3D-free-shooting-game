@@ -169,7 +169,7 @@ namespace GameData.Player.Script
 
         private void OnJumpPressed()
         {
-            if (isActiveAndEnabled && Time.timeScale > 0f) _jumpRequested = true;
+            if (isActiveAndEnabled && Time.timeScale > 0f && !MiningSimulator.Ores.ScoutArrival.Playing) _jumpRequested = true;
         }
 
         private void Update()
@@ -366,7 +366,7 @@ namespace GameData.Player.Script
             bool running = _inputManager.Run && (_runMana == null || _runMana.CanRun);
             float targetSpeed = Mathf.Max(0f, running ? runSpeed : walkSpeed);
             float animationSpeed = running ? RunAnimationSpeed : WalkAnimationSpeed;
-            Vector2 movementInput = Vector2.ClampMagnitude(_inputManager.Move, 1f);
+            Vector2 movementInput = MiningSimulator.Ores.ScoutArrival.Playing ? Vector2.zero : Vector2.ClampMagnitude(_inputManager.Move, 1f);
 
             // Camera-relative world input is independent of which enemy the actor faces.
             Vector3 worldMove=_topDown&&_topDown.enabled?_topDown.MovementDirection(movementInput):transform.TransformDirection(new Vector3(movementInput.x,0,movementInput.y));
@@ -381,7 +381,7 @@ namespace GameData.Player.Script
                 targetSpeed = (running ? _playerStats.RunSpeed : _playerStats.WalkSpeed);
             }
             if (_slide)
-                _slide.UpdatePosture(_inputManager.Slide && !JumpInputBlocked,
+                _slide.UpdatePosture(_inputManager.Slide && !JumpInputBlocked && !MiningSimulator.Ores.ScoutArrival.Playing,
                     _grounded, worldMove, targetSpeed);
             Vector3 localMove=transform.InverseTransformDirection(worldMove);
             movementInput=new Vector2(localMove.x,localMove.z);

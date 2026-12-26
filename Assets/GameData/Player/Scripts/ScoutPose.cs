@@ -9,6 +9,44 @@ namespace MiningSimulator.Ores
         public AnimatorOverrideController motions;
         public AnimationClip breathingIdle, backstep;
 
+        static readonly int FlashId = Shader.PropertyToID("_HitFlash");
+        static readonly int TintId = Shader.PropertyToID("_BaseColor");
+        Material outfit;
+
+        void Awake() => PrepareOutfit();
+
+        // Skin selection can run before Awake when the preview is inactive.
+        void PrepareOutfit()
+        {
+            if (outfit) return;
+            var body = GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (!body || !body.sharedMaterial || !body.sharedMaterial.HasProperty(FlashId)) return;
+            outfit = new Material(body.sharedMaterial);
+            outfit.SetFloat(FlashId, 0f);
+            body.sharedMaterial = outfit;
+        }
+
+        internal void Dye(Color color)
+        {
+            PrepareOutfit();
+            if (outfit) outfit.SetColor(TintId, color);
+        }
+
+        internal void CopyDye(ScoutPose source)
+        {
+            if (source.outfit) Dye(source.outfit.GetColor(TintId));
+        }
+
+        internal void Flash(float amount)
+        {
+            if (outfit) outfit.SetFloat(FlashId, amount);
+        }
+
+        void OnDestroy()
+        {
+            if (outfit) Destroy(outfit);
+        }
+
         internal static void Attach(Transform owner)
         {
             if (!owner) return;

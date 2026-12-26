@@ -65,7 +65,7 @@ namespace MiningSimulator.Ores
             get
             {
                 if (!started || dayNight == null || scheduledDay != dayNight.DayNumber) return false;
-                if ((godBoss && godBoss.Health && godBoss.Health.Health > 0f) || shrineFoe || portalGodBosses.Count > 0 ||
+                if ((godBoss && godBoss.Health && godBoss.Health.Health > 0f) || shrineFoes.Count > 0 || portalGodBosses.Count > 0 ||
                 (nativeHorde && nativeHorde.HostileCount > 0)) return false;
                 foreach (var monster in alive)
                     if (monster && monster.isActiveAndEnabled && !monster.IsDespawning &&
@@ -529,7 +529,7 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
         }
         private void Update()
         {
-            if(restoringWorld)return;
+            if(restoringWorld || FortuneRun.Rolling)return;
             if (skullDefeated)
             {
                 // A completed run stays ended until Play launches a fresh run.
@@ -908,7 +908,8 @@ public bool TryGetPatrolPoint(Vector3 origin,out Vector3 point)
                 foreach (var bridge in zone.horde)
                     if (bridge && bridge.Health && bridge.Health.Health > 0f) count++;
                 if (zone.godBoss && zone.godBoss.Health && zone.godBoss.Health.Health > 0f) count++;
-                if (zone.shrineFoe && zone.shrineFoe.Health && zone.shrineFoe.Health.Health > 0f) count++;
+                foreach (var foe in zone.shrineFoes)
+                    if (foe && foe.Health && foe.Health.Health > 0f) count++;
                 count += zone.portalGodBosses.Count;
                 foreach (var monster in zone.alive)
                     if (monster != null && !monster.IsDespawning && monster.Health != null && monster.Health.Health > 0f)

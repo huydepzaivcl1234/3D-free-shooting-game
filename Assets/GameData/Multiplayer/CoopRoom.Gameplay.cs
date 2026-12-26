@@ -73,6 +73,8 @@ namespace MiningSimulator.Ores
         internal float Elapsed { get; private set; }
         internal static bool HasPartner => Playing && Current.avatar && Current.alive;
         internal static float3 Partner => Current.remote;
+        internal bool IsReturning => returning;
+        internal GameObject PartnerAvatar => avatar;
         GameObject avatar;
         Animator animator, sender;
         static readonly int VelocityX = Animator.StringToHash("X_velocity");
@@ -164,7 +166,7 @@ namespace MiningSimulator.Ores
             {
                 if(!avatar)CreateAvatar(player.transform);
                 var t=avatar.transform;
-                float blend=1-Mathf.Exp(-Time.unscaledDeltaTime*18);
+                float blend=FortuneRun.Rolling?0:1-Mathf.Exp(-Time.unscaledDeltaTime*18);
                 var delta=remote-t.position;
                 t.position=delta.sqrMagnitude>36?remote:t.position+delta*blend;
                 t.rotation=Quaternion.Slerp(t.rotation,Quaternion.Euler(0,heading,0),blend);
@@ -189,7 +191,7 @@ namespace MiningSimulator.Ores
                 driver.EndSend(w);
             }
             if(lastPose>0 && Now-lastPose>2f)return;
-            if(!authority && Now>=nextCleanup)
+            if(!authority && !FortuneRun.Rolling && Now>=nextCleanup)
             {
                 nextCleanup=Now+.5f;
                 for(int i=0;i<Limit;i++)
@@ -243,6 +245,7 @@ namespace MiningSimulator.Ores
 
         void Receive(Msg kind,ref DataStreamReader r)
         {
+            if(kind==Msg.Fortune){ReceiveFortune(ref r);return;}
             if(kind==Msg.Chest && !authority) { ReceiveChest(ref r); return; }
             if(kind==Msg.Pose&&r.Length==51)
             {
@@ -295,6 +298,7 @@ namespace MiningSimulator.Ores
             int stride=kind==Msg.Crowd?48:8;
             if(r.Length<5||(r.Length-5)%stride!=0)return;
             int tick=r.ReadInt();
+            bool frozen=FortuneRun.Rolling;
             for(int i=5;i<r.Length;i+=stride)
             {
                 var h=new EnemyHandle(r.ReadInt(),r.ReadInt());
@@ -306,6 +310,16 @@ namespace MiningSimulator.Ores
                     continue;
                 }
                 if(kind==Msg.Death && a.server!=h && a.server.generation>h.generation)continue;
+                // Keep the guest's visible handles and transforms fixed throughout the spin.
+                // Live snapshots still renew the timeout. Death or reuse expires the old
+                // handle for the first cleanup after resume, even if no more packets arrive.
+                if(frozen)
+                {
+                    a.packet=tick;
+                    a.seen=kind==Msg.Crowd && a.server==h ? Now : float.NegativeInfinity;
+                    for(int skip=8;skip<stride;skip++)r.ReadByte();
+                    continue;
+                }
                 if(a.server!=h||kind==Msg.Death)
                 {
                     if(a.local.generation!=0)world.Despawn(a.local);

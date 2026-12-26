@@ -42,7 +42,7 @@ namespace MiningSimulator.Ores
         [Min(0f), SerializeField] [HideInInspector, UnityEngine.Serialization.FormerlySerializedAs("moveSpeed")] private float legacy_moveSpeed = 1.5f;
         private float BaseMoveSpeed => (CombatData != null ? CombatData.moveSpeed : legacy_moveSpeed) *
             (zone && !IsGodSummon ? zone.StageMoveMultiplier : 1);
-        private float moveSpeed => (IsSupportAlly ? supportMoveSpeed : BaseMoveSpeed) *
+        private float moveSpeed => (IsSupportAlly ? supportMoveSpeed : BaseMoveSpeed * FortuneRun.EnemySpeed) *
             (health && health.EnemyStatus ? health.EnemyStatus.MovementMultiplier : 1);
         [Min(0f), SerializeField] [HideInInspector, UnityEngine.Serialization.FormerlySerializedAs("detectionRange")] private float legacy_detectionRange = 6f;
         private float detectionRange => CombatData != null ? CombatData.detectionRange : legacy_detectionRange;

@@ -6,6 +6,12 @@
 !/Packages/
 !/ProjectSettings/
 
+# Keep the unused VFX Graph sources recoverable outside Unity's import tree.
+!/ArtSource/
+/ArtSource/*
+!/ArtSource/Adjustable Slash VFX Pack/
+!/ArtSource/Adjustable Slash VFX Pack.meta
+
 # Unity .gitignore Template
 # Source: https://github.com/github/gitignore/blob/main/Unity.gitignore
 # Last synced: 2026-07-02

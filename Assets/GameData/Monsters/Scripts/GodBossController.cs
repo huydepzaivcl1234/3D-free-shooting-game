@@ -275,7 +275,7 @@ namespace MiningSimulator.Ores
             if (distance >= data.startRunningDistance) running = true;
             else if (distance <= data.stopRunningDistance) running = false;
             if(animate)SetAnimation(running ? "Run" : "Walk", 1);
-            float speed = (running ? data.runSpeed : data.walkSpeed) *
+            float speed = FortuneRun.EnemySpeed * (running ? data.runSpeed : data.walkSpeed) *
                 (health.EnemyStatus ? health.EnemyStatus.MovementMultiplier : 1f);
             if (terrainMotor.TryPursue(TargetPosition, data.meleeRange, false, out var direct))
             {

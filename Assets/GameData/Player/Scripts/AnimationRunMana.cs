@@ -46,7 +46,7 @@ namespace GameData.Player.Script
         public float CurrentMana { get; private set; }
         internal event System.Action<float> Spent;
         public float MaximumMana => Mathf.Max(1f, CoreData != null ? CoreData.maxStamina : maximumMana) *
-            (playerStats ? playerStats.OvertimeMultiplier : 1f);
+            (playerStats ? playerStats.OvertimeMultiplier : 1f) + MiningSimulator.Ores.FortuneRun.ExtraMana;
         public bool IsRunningAnimation { get; private set; }
         public bool IsDepleted => CurrentMana <= 0f;
         public bool CanRun => CurrentMana > 0f && !exhausted;
@@ -98,6 +98,7 @@ namespace GameData.Player.Script
             IsRunningAnimation = false;
         }
 
+        internal void GainFortuneStamina() => CurrentMana = Mathf.Min(MaximumMana,CurrentMana + 10);
         public void Refill()
         {
             potionReserve = 0;

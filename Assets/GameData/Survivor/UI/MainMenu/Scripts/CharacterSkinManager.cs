@@ -76,6 +76,12 @@ namespace MiningSimulator.Ores
                 for (int i = 0; i < slots.Length; i++)
                 {
                     if (slots[i] != original && (!slots[i] || !slots[i].HasProperty("_ScoutTunic"))) continue;
+                    if (slots[i] && slots[i].HasProperty("_ScoutTunic") &&
+                        renderer.GetComponentInParent<ScoutPose>(true) is { } scout)
+                    {
+                        scout.Dye(skin.bodyTint);
+                        continue;
+                    }
                     renderer.GetPropertyBlock(properties, i);
                     properties.SetColor(BaseColor, skin.bodyTint);
                     renderer.SetPropertyBlock(properties, i);

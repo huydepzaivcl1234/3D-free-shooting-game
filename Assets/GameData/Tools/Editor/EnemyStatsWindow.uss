@@ -1,0 +1,67 @@
+.enemy-stats {
+    --surface: #22272b; --rail: #1c2024; --card: #2b3035; --edge: #41494e;
+    --ink: #eef4f3; --muted: #bac5c7; --accent: #84e2c3; --selected: #29483e;
+    --error: #ffad9f; --tag: #343e42;
+    flex-grow: 1; background-color: var(--surface); color: var(--ink); font-size: 13px;
+}
+.enemy-stats.light {
+    --surface: #f4f6f5; --rail: #e7edeb; --card: #ffffff; --edge: #bbc8c4;
+    --ink: #182a26; --muted: #405b52; --accent: #14644c; --selected: #c4e8dc;
+    --error: #932c20; --tag: #d9e6e0;
+}
+.head, .body, .strip, .tabs, .entry, .foot { flex-direction: row; }
+.head, .strip, .foot { align-items: center; }
+.head { padding: 12px 16px; border-bottom-width: 1px; border-bottom-color: var(--edge); }
+.grow, .detail, .form, .list, .body, .status { flex-grow: 1; }
+.body, .detail, .form, .list { min-height: 0; }
+.eyebrow, .section-label { -unity-font-style: bold; font-size: 10px; letter-spacing: 1.2px; color: var(--accent); }
+.title { font-size: 22px; -unity-font-style: bold; margin-top: 2px; color: var(--ink); }
+.asset-title { font-size: 19px; -unity-font-style: bold; color: var(--ink); }
+.side { background-color: var(--rail); width: 210px; min-width: 180px; padding: 12px 8px; border-right-width: 1px; border-right-color: var(--edge); }
+.section-label { margin: 2px 4px 8px 4px; }
+#enemy-search, #enemy-filter { margin: 2px 2px 5px 2px; min-height: 23px; }
+#enemy-search { width: auto; min-width: 0; }
+.muted { color: var(--muted); font-size: 11px; margin: 3px 4px 6px 4px; }
+.entry { min-height: 31px; justify-content: space-between; align-items: center; padding: 4px 6px; margin: 1px 1px;
+    background-color: rgba(0,0,0,0); border-width: 0; border-left-width: 3px; border-left-color: rgba(0,0,0,0); border-radius: 3px; }
+.entry:hover { background-color: var(--tag); } .entry.chosen { border-left-color: var(--accent); background-color: var(--selected); }
+.entry-name { color: var(--ink); -unity-text-align: middle-left; flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { color: var(--muted); background-color: var(--tag); font-size: 10px; border-radius: 4px; padding: 2px 4px; }
+.detail { min-width: 0; }
+.strip { padding: 12px 14px 8px 14px; }
+.tabs { padding: 0 12px; border-bottom-width: 1px; border-bottom-color: var(--edge); }
+.tab { color: var(--muted); border-width: 0; background-color: rgba(0,0,0,0); padding: 5px 10px; margin: 0px 2px; border-bottom-width: 2px; border-bottom-color: rgba(0,0,0,0); border-radius: 0; }
+.tab:hover { background-color: var(--tag); } .tab-on { color: var(--accent); border-bottom-color: var(--accent); -unity-font-style: bold; }
+.form { padding: 8px 12px 6px 12px; }
+.hint, .notice, .note { white-space: normal; color: var(--muted); font-size: 12px; }
+.hint { padding: 6px 2px 10px 2px; }
+.notice { background-color: var(--selected); padding: 7px 9px; margin-bottom: 7px; }
+.note { margin: 3px 2px 8px 2px; }
+.card, .other { border-radius: 5px; background-color: var(--card); border-width: 1px; border-color: var(--edge); padding: 8px 10px; margin-bottom: 8px; }
+.card-title { -unity-font-style: bold; color: var(--accent); font-size: 13px; margin: 1px 2px 5px 2px; }
+.number { min-height: 24px; margin: 2px 0; align-items: center; }
+.number > .unity-base-field__label { color: var(--ink); width: 51%; min-width: 0; white-space: normal; -unity-text-align: middle-left; }
+.number .unity-text-input { min-height: 22px; }
+.invalid .unity-text-input { border-color: var(--error); }
+.error { color: var(--error); font-size: 11px; white-space: normal; margin: 1px 0 4px 0; }
+.foot { background-color: var(--rail); border-top-width: 1px; border-top-color: var(--edge); padding: 6px 12px; }
+.status { color: var(--muted); font-size: 11px; }
+.quiet, .save { margin: 2px; padding: 4px 10px; }
+.save { -unity-font-style: bold; }
+
+/* Only the list/form scroll. Keep the header and action target at full height when docked. */
+.head, .strip, .tabs, .foot, .side, .card, .other, .hint, .notice, .entry { flex-shrink: 0; }
+.body, .detail, .list, .form { flex-basis: 0; }
+.strip { min-height: 55px; } .tabs { min-height: 29px; }
+.foot { min-height: 36px; } .quiet, .save, .link { min-height: 24px; flex-shrink: 0; }
+.entry-name { min-width: 0; } .badge { flex-shrink: 0; }
+.link { align-self: flex-start; }
+
+.mode { flex-direction: row; flex-shrink: 0; margin: 0 8px; }
+.mode-btn { padding: 5px 10px; min-height: 28px; color: var(--muted); background-color: var(--rail); border-color: var(--edge); }
+.mode-on { background-color: var(--selected); color: var(--accent); -unity-font-style: bold; border-color: var(--accent); }
+.exact { color: var(--muted); font-size: 11px; margin-left: 51%; margin-top: -1px; margin-bottom: 2px; white-space: normal; }
+.model-preview { flex-direction: row; align-items: center; margin-bottom: 10px; }
+.model-thumbnail { width: 128px; height: 104px; background-color: var(--rail); border-width: 1px; border-color: var(--edge); border-radius: 4px; margin-right: 12px; flex-shrink: 0; }
+.asset-ref { min-height: 26px; margin: 5px 0; }
+.asset-ref > .unity-base-field__label { width: 45%; min-width: 0; color: var(--ink); white-space: normal; }
